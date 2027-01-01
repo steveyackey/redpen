@@ -27,7 +27,7 @@ def compact(js):
     return "\n".join(line for line in lines if line and not line.startswith("//")) + "\n"
 
 # Every page with `page_script: true` loads these, so their compressed size has a limit.
-limits = {"PAGE_JS": 1024, "SEARCH_PANEL_JS": 4096}
+limits = {"PAGE_JS": 1024, "SEARCH_PANEL_JS": 4096, "PLAYGROUND_JS": 4096}
 
 targets = [
     ("editor", "The visual editor app", [
@@ -39,6 +39,7 @@ targets = [
         ("SEARCH_PAGE_JS", ["search.js", "results.js", "search-page.js"]),
         ("SEARCH_PANEL_JS", ["search.js", "results.js", "panel.js"]),
         ("PAGE_JS", ["loader.js"]),
+        ("PLAYGROUND_JS", ["playground.js"]),
         ("PAGE_SCRIPT_HTML", ["../theme/templates/partials/page-script.html"]),
         ("SEARCH_PANEL_HTML", ["../theme/templates/partials/search-panel.html"]),
     ]),

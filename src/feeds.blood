@@ -173,7 +173,7 @@ pub fn doc_lastmod(d: Doc) -> str {
     if parse_timestamp(date) is .Some(_) { date.clone() } else { "" }
 }
 
-priv fn headers_text(cfg: SiteConfig, markdown_paths: Vec<str>, bundle_paths: Vec<str>) -> str {
+priv fn headers_text(cfg: SiteConfig, markdown_paths: Vec<str>, bundle_paths: Vec<str>, playground: bool = false) -> str {
     let out = """
 /*
   X-Content-Type-Options: nosniff
@@ -182,11 +182,11 @@ priv fn headers_text(cfg: SiteConfig, markdown_paths: Vec<str>, bundle_paths: Ve
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 
 """
-    if cfg.page_script || cfg.fingerprint { out.push("/$ASSETS_DIR/*\n  Cache-Control: public, max-age=31536000, immutable\n") }
+    if cfg.page_script || cfg.fingerprint || playground { out.push("/$ASSETS_DIR/*\n  Cache-Control: public, max-age=31536000, immutable\n") }
     // Patterns, not one rule per file: Cloudflare Pages reads only the first 100 rules.
     for i in 1u64..std.num.max(1u64, cfg.languages.len()) {
         let at = cfg.languages[i].code
-        if cfg.page_script { out.push("/$at/$ASSETS_DIR/*\n  Cache-Control: public, max-age=31536000, immutable\n") }
+        if cfg.page_script || playground { out.push("/$at/$ASSETS_DIR/*\n  Cache-Control: public, max-age=31536000, immutable\n") }
         if cfg.search_index { out.push("/$at/search-index.json\n  Content-Type: application/json; charset=utf-8\n") }
     }
     if !markdown_paths.is_empty() {

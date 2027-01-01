@@ -9,6 +9,8 @@ struct NewApi {
     title: str
     url: str
     endpoints: u64
+    /// Where the site is, without a path, or empty when `site.yaml` doesn't say.
+    site: str
 }
 
 /// `path` as seen from the folder `root`, both as they were typed. Nothing when the two can't be compared.
@@ -57,8 +59,8 @@ priv fn new_api(root: str, path: str) -> Result<NewApi, str> needs { std.sys.Fs,
         let about = excerpt_from_markdown(api_markdown(s.text(info, "summary")), LEAD_LEN)
         if about.is_empty() { about = excerpt_from_markdown(api_markdown(s.text(info, "description")), LEAD_LEN) }
         std.sys.Fs.make_dir_all("$root/${cfg.docs_dir}/$slug")?
-        std.sys.write_text("$root/$file", "---\ntitle: ${scaffold_yaml_quote(title)}\ndescription: ${scaffold_yaml_quote(about)}\nsection_title: ${scaffold_yaml_quote(title)}\nsidebar_label: Overview\norder: 1\nopenapi: ${scaffold_yaml_quote(named)}\n---\n")?
-        .Ok(NewApi { file: file, openapi: named, title: title, url: "/${place_prefix(cfg, DocPlace { kind: .Doc, version: "", lang: "" })}/$slug/", endpoints: s.ops.len() })
+        std.sys.write_text("$root/$file", "---\ntitle: ${scaffold_yaml_quote(title)}\ndescription: ${scaffold_yaml_quote(about)}\nsection_title: ${scaffold_yaml_quote(title)}\nsidebar_label: Overview\norder: 1\nopenapi: ${scaffold_yaml_quote(named)}\nplayground: true\n---\n")?
+        .Ok(NewApi { file: file, openapi: named, title: title, url: "/${place_prefix(cfg, DocPlace { kind: .Doc, version: "", lang: "" })}/$slug/", endpoints: s.ops.len(), site: if path_start(cfg.base_url) == u64.MAX { "" } else { cfg.base_url[0u64..path_start(cfg.base_url)].clone() } })
     } catch {
         std.sys.IoError { kind, path: at } => .Err(cli_io_message(kind, at)),
         std.Malformed { at } => .Err("malformed input at byte $at"),
@@ -84,6 +86,6 @@ priv fn cmd_new_api(names: Vec<str>, json: bool) -> u8 needs { std.sys.Fs, std.s
         cli_print("${value_json(Value.Map(m))}\n")
         return 0u8
     }
-    cli_print("created ${done.file}\nIt shows the ${done.endpoints} endpoints in ${done.openapi} at ${done.url}. Write an introduction in it if you like: until then, readers see the description from the OpenAPI file.\n")
+    cli_print("created ${done.file}\nIt shows the ${done.endpoints} endpoints in ${done.openapi} at ${done.url}. Write an introduction in it if you like: until then, readers see the description from the OpenAPI file.\nEach endpoint has a \"Try it\" button, which sends requests from the reader's browser. Your API has to allow requests from ${if done.site.is_empty() { "the address of your site" } else { done.site }} for that (CORS). To leave the button out, delete the line `playground: true`.\n")
     0u8
 }

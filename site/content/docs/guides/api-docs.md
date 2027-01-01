@@ -8,7 +8,7 @@ updated: "2026-12-31"
 
 *New in 0.37*
 
-If your API has an OpenAPI file, redpen makes its reference from it: a start page and a page for each endpoint, inside your docs. They have your menu, your search, and your look, and need no JavaScript.
+If your API has an OpenAPI file, redpen makes its reference from it: a start page and a page for each endpoint, inside your docs. They have your menu, your search, and your look, and need no JavaScript. If you like, readers can also [send requests](#let-readers-try-it) from them.
 
 ## Add your API
 
@@ -18,12 +18,13 @@ Put the file anywhere in the folder of your site, and name it:
 redpen new api openapi.yaml
 ```
 
-This writes one page, `content/docs/api/index.md`. The two lines that matter are these, and you can put them into any page of your docs yourself:
+This writes one page, `content/docs/api/index.md`. These are the lines that matter, and you can put them into any page of your docs yourself:
 
 ```yaml title="content/docs/api/index.md"
 ---
 title: "Planets API"
 openapi: "/openapi.yaml"
+playground: true
 ---
 ```
 
@@ -39,6 +40,36 @@ A name that starts with `/` is looked for from the folder of the site, and any o
 - **The file itself** to download, at `/docs/api/openapi.yaml`.
 
 The endpoints are in the menu, grouped by their tags, or by the first part of their path when there are none. They are in the search, the sitemap, and have [Markdown copies](seo-and-agents.md). `llms.txt` names the start page only, whose copy lists every endpoint with its address.
+
+## Let readers try it
+
+With `playground: true`, each endpoint has a **Try it** button. It opens a form with the values of the example, and **Send** shows the real answer. Delete the line, and the button is gone.
+
+- **The request goes straight from the reader's browser to your API.** Nothing is sent before they press Send, and no other server sees the request or the key.
+- **The server is a field.** It starts with the first of the `servers` in your file, and readers can type the address of their own, such as `http://localhost:8080`.
+- **Keys stay in the browser tab,** for one API and one server, until the tab is closed. Readers can give a token, an API key, or a user name and password. For OAuth, they paste a token.
+- **Values:** a list has one value in each line, and a form has one `name=value` in each line.
+
+### Allow requests from your docs
+
+Browsers let a page read an answer only when the API allows it (CORS). Most APIs need one setting for that, with the address of your docs:
+
+| Your API runs on | Setting |
+| --- | --- |
+| Express | `app.use(cors({ origin: "https://docs.example.com" }))`, with the package `cors` |
+| FastAPI | `app.add_middleware(CORSMiddleware, allow_origins=["https://docs.example.com"], allow_methods=["*"], allow_headers=["*"])` |
+| ASP.NET Core | `app.UseCors(p => p.WithOrigins("https://docs.example.com").AllowAnyMethod().AllowAnyHeader())`, after `builder.Services.AddCors()` |
+
+Until then, the form says that no answer came, and why that may be.
+
+### What a browser can't send
+
+- **Cookies, and headers such as `User-Agent` and `Host`:** the form names them. The examples in code send them.
+- **Requests to an `http://` address from an `https://` site:** most browsers allow that only for `localhost`, and Safari not even there.
+- **Redirects** are not followed, because the key would go to a server that the reader didn't choose.
+- **Live streams** show when they have ended.
+
+The form sends the first content type that the page shows. It uses your theme's colors. Without JavaScript, the button isn't there.
 
 ## What the file decides
 

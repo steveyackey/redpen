@@ -27,7 +27,7 @@ priv fn pv_site(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     pv_write(root, "docs/index.md", "title: Docs", "Start.")?
     pv_write(root, "docs/guide/one.md", "title: One\norder: 1", "First.")?
     pv_write(root, "docs/guide/two.md", "title: Two\norder: 2", "Second.")?
-    pv_write(root, "docs/api/index.md", "title: The API\nopenapi: /openapi.yaml", "Calls.")?
+    pv_write(root, "docs/api/index.md", "title: The API\nopenapi: /openapi.yaml\nplayground: true", "Calls.")?
     write_text_file(root, "openapi.yaml", PV_API)?
     write_text_file(root, "static/style.css", "a{}")?
     write_text_file(root, "static/robots.txt", "static wins\n")?
@@ -127,9 +127,11 @@ test "preview: updating in place gives the same site as loading it again" {
         write_text_file(root, "openapi.yaml", PV_API.replace("List things", "Every thing"))?
         assert Preview.touched(p) && Preview.refresh_touched(mut p) == .Pages
         assert (Preview.render(mut p, "docs/api/list-things/index.html")? ?? "").contains("Every thing")
+        assert (Preview.render(mut p, "docs/api/list-things/index.html")? ?? "").contains(PLAY_START) && Preview.has_output(p, play_path())
         assert pv_drift(mut p)? == Vec.new<str>()
         pv_write(root, "docs/api/index.md", "title: The API\nopenapi: /openapi.yaml", "Calls, revised.")?
         assert Preview.refresh(mut p) == .Pages && pv_drift(mut p)? == Vec.new<str>()
+        assert !Preview.has_output(p, play_path())
         write_text_file(root, "openapi.yaml", "openapi: 3.0.3\npaths: [")?
         assert Preview.touched(p) && Preview.refresh(mut p) == .Pages && (p.error ?? "").contains("openapi.yaml")
         assert Preview.has_output(p, "docs/api/add-thing/index.html")

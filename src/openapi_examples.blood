@@ -165,6 +165,8 @@ struct ApiCall {
     form: Vec<(str, str)>
     /// The form can have files.
     multipart: bool
+    /// The body is a file.
+    file: bool
     /// The answer is JSON.
     answers_json: bool
 }
@@ -190,17 +192,24 @@ priv fn code_string(text: str) -> str {
 }
 
 priv fn curl_code(c: ApiCall) -> str {
-    let has_body = !c.body.is_empty() || !c.form.is_empty()
+    let has_body = !c.body.is_empty() || !c.form.is_empty() || c.file
     let parts: Vec<str> = Vec.new()
     let method = if c.method == "HEAD" { " -I" } else if c.method == "GET" && !has_body || c.method == "POST" && has_body { "" } else { " -X ${c.method}" }
     parts.push("curl$method ${shell_quote(c.url)}")
     if c.basic { parts.push("-u 'USER:PASSWORD'") }
     for (name, value) in c.headers { parts.push("-H ${shell_quote("$name: $value")}") }
     if !c.body.is_empty() { parts.push("-d ${shell_quote(c.body)}") }
+    if c.file { parts.push("--data-binary '@file.bin'") }
     for (name, value) in c.form {
         parts.push(if c.multipart { "-F ${shell_quote("$name=${if value == "@" { "@file.bin" } else { value }}")}" } else { "--data-urlencode ${shell_quote("$name=$value")}" })
     }
     std.text.join(parts, " \\\n  ")
+}
+
+/// Whether a name comes more than once. An object in code would keep only the last.
+priv fn has_twice(form: Vec<(str, str)>) -> bool {
+    let names: Set<str> = Set.new()
+    form.any(|f| !names.insert(f.0.clone()))
 }
 
 /// `text`, which starts in the middle of a line, with each further line behind `indent`.
@@ -220,11 +229,14 @@ priv fn js_code(c: ApiCall) -> str {
     for (name, value) in c.headers { headers.push("${code_string(name)}: ${code_string(value)}") }
     if !headers.is_empty() { options.push("headers: {\n    ${std.text.join(headers, ",\n    ")},\n  }") }
     if !c.body.is_empty() { options.push(if c.json { "body: JSON.stringify(${indented(c.body, "  ")})" } else { "body: ${code_string(c.body)}" }) }
+    if c.file { options.push("body: file") }
     if !c.form.is_empty() {
         if c.multipart { options.push("body: form") } else {
             let fields: Vec<str> = Vec.new()
-            for (name, value) in c.form { fields.push("${code_string(name)}: ${code_string(value)}") }
-            options.push("body: new URLSearchParams({\n    ${std.text.join(fields, ",\n    ")},\n  })")
+            let twice = has_twice(c.form)
+            for (name, value) in c.form { fields.push(if twice { "[${code_string(name)}, ${code_string(value)}]" } else { "${code_string(name)}: ${code_string(value)}" }) }
+            let (start, end) = if twice { ("[", "]") } else { ("{", "}") }
+            options.push("body: new URLSearchParams($start\n    ${std.text.join(fields, ",\n    ")},\n  $end)")
         }
     }
     out.push("const response = await fetch(${code_string(c.url)}")
@@ -244,10 +256,12 @@ priv fn python_code(c: ApiCall) -> str {
     for (name, value) in c.headers { if !(c.json && !c.body.is_empty() && ascii_lower(name) == "content-type" && value == "application/json") { headers.push("${code_string(name)}: ${code_string(value)}") } }
     if headers.len() == 1u64 { args.push("headers={${headers[0]}}") } else if !headers.is_empty() { args.push("headers={\n        ${std.text.join(headers, ",\n        ")},\n    }") }
     if !c.body.is_empty() { args.push(if c.json { "json=${indented(python_value(c.body), "    ")}" } else { "data=${code_string(c.body)}" }) }
+    if c.file { args.push("data=open(\"file.bin\", \"rb\")") }
     let fields: Vec<str> = Vec.new()
     let files: Vec<str> = Vec.new()
-    for (name, value) in c.form { if value == "@" { files.push("${code_string(name)}: open(\"file.bin\", \"rb\")") } else { fields.push("${code_string(name)}: ${code_string(value)}") } }
-    if !fields.is_empty() { args.push("data={\n        ${std.text.join(fields, ",\n        ")},\n    }") }
+    let twice = has_twice(c.form)
+    for (name, value) in c.form { if value == "@" { files.push("${code_string(name)}: open(\"file.bin\", \"rb\")") } else { fields.push(if twice { "(${code_string(name)}, ${code_string(value)})" } else { "${code_string(name)}: ${code_string(value)}" }) } }
+    if !fields.is_empty() { args.push(if twice { "data=[\n        ${std.text.join(fields, ",\n        ")},\n    ]" } else { "data={\n        ${std.text.join(fields, ",\n        ")},\n    }" }) }
     if !files.is_empty() { args.push("files={${std.text.join(files, ", ")}}") }
     let call = "requests.${if known { ascii_lower(c.method) } else { "request" }}"
     let list = if args.len() == 1u64 { args[0].clone() } else { "\n    ${std.text.join(args, ",\n    ")},\n" }

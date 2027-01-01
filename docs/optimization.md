@@ -30,7 +30,7 @@
 
 ## Runtime / Lighthouse performance
 
-- **JavaScript is opt-in**: `/search/` (`search_ui: true`) has one small inline script and also renders its full list as HTML; `page_script: true` adds one deferred script to pages.
+- **JavaScript is opt-in**: `/search/` (`search_ui: true`) has one small inline script and also renders its full list as HTML; `page_script: true` adds one deferred script to pages; `playground: true` adds one of less than 4 KB compressed to the pages of an API's endpoints only.
 - **Inline tiny critical CSS** in `<head>` (`theme/static/style.css` embedded or linked); system font stack; no web fonts.
 - **Semantic accessible HTML5:** `lang`, viewport, single `<h1>`, landmarks (`header`/`main`/`footer`), skip link, visible focus styles, color contrast, `prefers-color-scheme` dark mode, reduced motion respected (no animation needed), `aria-current` docs sidebar, `rel="prev"`/`rel="next"` pager, CSS-only `<details>` for mobile sidebar/TOC.
 - **SEO/agent metadata:** charset, viewport, title, meta description, canonical, Open Graph, Twitter card, article published/modified time, tags, RSS autodiscovery, `<link rel="alternate" type="text/markdown">`, JSON-LD (`BlogPosting`, `WebSite` on the home page, docs `TechArticle` + `BreadcrumbList`).

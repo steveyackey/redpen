@@ -21,7 +21,7 @@ test "openapi examples: types inside themselves end, and the JSON is whole" {
     assert example_of(text, "S", .Answer) == "\"1.0\"" && example_of(text, "E", .Answer) == "{\"name\": 1}"
 }
 
-priv fn a_call() -> ApiCall { ApiCall { method: "PATCH", url: "https://api.example/a?x=it's", headers: [("Authorization", "Bearer TOKEN"), ("Content-Type", "application/json")], basic: false, body: "{\n  \"a\": \"it's null\",\n  \"b\": null\n}", json: true, form: Vec.new(), multipart: false, answers_json: true } }
+priv fn a_call() -> ApiCall { ApiCall { method: "PATCH", url: "https://api.example/a?x=it's", headers: [("Authorization", "Bearer TOKEN"), ("Content-Type", "application/json")], basic: false, body: "{\n  \"a\": \"it's null\",\n  \"b\": null\n}", json: true, form: Vec.new(), multipart: false, file: false, answers_json: true } }
 
 test "openapi examples: a request in three languages" {
     let c = a_call()
@@ -56,6 +56,12 @@ test "openapi examples: forms, files, and names with a password" {
     c.multipart = false
     c.form = [("a", "b c")]
     assert curl_code(c).contains("--data-urlencode 'a=b c'") && js_code(c).contains("new URLSearchParams({\n    \"a\": \"b c\",\n  })") && python_code(c).contains("data={\n        \"a\": \"b c\",\n    }")
+    // An object would keep only the last of them.
+    c.form = [("a[]", "1"), ("a[]", "2")]
+    assert js_code(c).contains("new URLSearchParams([\n    [\"a[]\", \"1\"],\n    [\"a[]\", \"2\"],\n  ])") && python_code(c).contains("data=[\n        (\"a[]\", \"1\"),\n        (\"a[]\", \"2\"),\n    ]")
+    c.form = Vec.new()
+    c.file = true
+    assert curl_code(c).contains("--data-binary '@file.bin'") && !curl_code(c).contains("-X") && js_code(c).contains("body: file") && python_code(c).contains("data=open(\"file.bin\", \"rb\")")
     c.method = "QUERY"
     assert python_code(c).contains("requests.request(\n    \"QUERY\",")
 }

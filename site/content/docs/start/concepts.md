@@ -90,7 +90,7 @@ One source tree produces several output families:
 
 ## Invariants
 
-- **JavaScript is opt-in.** Pages are plain HTML and CSS plus `<script type="application/ld+json">` data. `page_script: true` adds one deferred script for instant search and copy buttons, and `search_ui: true` adds `/search/` with a small inline script and a full server-rendered list. `redpen audit` rejects any other script unless you [allow it by name](../reference/audit.md#allow-your-own-scripts).
+- **JavaScript is opt-in.** Pages are plain HTML and CSS plus `<script type="application/ld+json">` data. `page_script: true` adds one deferred script for instant search and copy buttons, and `search_ui: true` adds `/search/` with a small inline script and a full server-rendered list. `playground: true` on a page about an API adds one for ["Try it"](../guides/api-docs.md#let-readers-try-it). `redpen audit` rejects any other script unless you [allow it by name](../reference/audit.md#allow-your-own-scripts).
 - **Raw HTML is escaped by default.** For content you trust, you can enable it in a document with frontmatter `raw_html: true`, or for the whole site with `allow_raw_html: true`. Prefer shortcodes or template markup.
 - **Drafts are excluded everywhere.** A `draft: true` document does not appear in HTML, listings, feeds, sitemap, search, llms outputs, or redirects unless `--drafts` is passed or `drafts: true` is configured. With [`publish_at`](../guides/scheduling.md) it is a draft until that time.
 - **Output is deterministic.** No build timestamps or random orderings are embedded. Only the time of a scheduled post makes a later build differ. Template and tag ordering is stable.

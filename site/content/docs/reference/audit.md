@@ -49,7 +49,7 @@ An HTML file in `static/`, such as a page of your own design, a widget for an if
 | `javascript:` in `srcset` | Any `srcset` candidate URL starting with `javascript:` | `<file>: javascript: URL in srcset` |
 | Refused component links | A `link` field of a component with a `javascript:`, `vbscript:`, or `data:` address, which the build leaves empty | `page '<file>': component <name>: the address in '<field>' can run code…` |
 
-JSON-LD blocks are data, not executable script, and are always allowed. The `/search/` page's inline script is allowed only when `search_ui: true` is present in the site config that `redpen audit` reads. The page script is accepted only with `page_script: true`, and only when its tag and content are exactly those of the redpen version that runs the audit. Auditing an alternate output directory with `-o` still uses `site.yaml` for this decision.
+JSON-LD blocks are data, not executable script, and are always allowed. The `/search/` page's inline script is allowed only when `search_ui: true` is present in the site config that `redpen audit` reads. The page script is accepted only with `page_script: true`, and only when its tag and content are exactly those of the redpen version that runs the audit. The script of ["Try it"](../guides/api-docs.md#let-readers-try-it) is accepted in the same way, on a page that has its form. Auditing an alternate output directory with `-o` still uses `site.yaml` for this decision.
 
 #### Allow your own scripts
 

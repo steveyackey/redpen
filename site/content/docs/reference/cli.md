@@ -329,7 +329,7 @@ Without `PAGE`, adds the language `CODE` to `languages` in `site.yaml` and makes
 redpen new api FILE [--json] [DIR]
 ```
 
-Writes `content/docs/api/index.md`, a page that shows the API in the OpenAPI file `FILE`. When there is such a page already, the new one is named after the title of the API. `FILE` is a path from where you are, or from the site. Nothing is written when the file has a mistake, and the exit code is 1. `--json` prints `{ok, file, openapi, title, url, endpoints}`. See [Docs of an API](../guides/api-docs.md).
+Writes `content/docs/api/index.md`, a page that shows the API in the OpenAPI file `FILE`, with [`playground: true`](../guides/api-docs.md#let-readers-try-it). When there is such a page already, the new one is named after the title of the API. `FILE` is a path from where you are, or from the site. Nothing is written when the file has a mistake, and the exit code is 1. `--json` prints `{ok, file, openapi, title, url, endpoints}`. See [Docs of an API](../guides/api-docs.md).
 
 ## list
 

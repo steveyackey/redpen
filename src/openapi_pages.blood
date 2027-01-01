@@ -10,6 +10,8 @@ struct ApiPlace {
     /// Addresses by `#tag/NAME` and `#operation/ID`.
     links: Map<str, str>
     ui: Map<str, str>
+    /// Whether endpoints have a form to try them.
+    play: bool
 }
 
 /// A page as the build needs it.
@@ -41,7 +43,7 @@ priv fn api_place(s: Spec, base: str, ui: Map<str, str>) -> ApiPlace {
         let id = s.text(op.node, "operationId")
         for key in ["#operation/$id", "#tag/${s.groups[op.group].name}/operation/$id"] { if !id.is_empty() { links.insert(key.clone(), "$base${op.slug}/") } }
     }
-    ApiPlace { base: base.clone(), links: links, ui: if ui.is_empty() { english_words() } else { ui.clone() } }
+    ApiPlace { base: base.clone(), links: links, ui: if ui.is_empty() { english_words() } else { ui.clone() }, play: false }
 }
 
 fn ApiPlace.word(p: ApiPlace, key: str) -> str { escape_html(ui_word(p.ui, key)) }
@@ -201,16 +203,18 @@ fn Spec.endpoint_page(s: Spec, op: ApiOp, p: ApiPlace, mut r: ApiReader) -> ApiP
     if e.body is .Some(b) { p.push_body(s, mut page, b) }
     if !e.answers.is_empty() { p.push_answers(s, mut page, e.answers) }
     page.html.push("</div>")
+    let play = p.play && !op.hook
     let answers: Vec<ApiSample> = Vec.new()
     for a in e.answers { if !a.example.is_empty() && answers.len() < 6u64 { answers.push(ApiSample { title: a.code.clone(), lang: a.lang.clone(), code: a.example.clone() }) } }
     if !e.samples.is_empty() || !answers.is_empty() {
-        page.html.push("<div class=\"api-side\">\n${code_tabs(p.word("api_request"), e.samples)}${code_tabs(p.word("api_response"), answers)}</div>")
+        page.html.push("<div class=\"api-side\">\n${if play { p.play_button(op) } else { "" }}${code_tabs(p.word("api_request"), e.samples)}${code_tabs(p.word("api_response"), answers)}</div>")
         if !e.samples.is_empty() {
             page.markdown.push("## ${ui_word(p.ui, "api_example")}\n\n")
             page.markdown.push(code_fenced(e.samples[0].lang, e.samples[0].code))
         }
         for a in answers { page.markdown.push("${a.title}:\n\n${code_fenced(a.lang, a.code)}") }
     }
+    if play { page.html.push(p.play_html(op, e.play)) }
     page.html.push("</div>\n")
     page.html = number_tabs(page.html)
     page.markdown = settle_api_markdown(page.markdown, p.links)

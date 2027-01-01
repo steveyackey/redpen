@@ -14,6 +14,7 @@ struct ApiEndpoint {
     body: Option<ApiBody>
     answers: Vec<ApiAnswer>
     samples: Vec<ApiSample>
+    play: PlayForm
     deprecated: bool
 }
 
@@ -39,10 +40,13 @@ const SOME_HOST: str = "https://api.example.com"
 /// Examples longer than this would be most of the page.
 const EXAMPLE_BYTES: u64 = 40000
 
-/// The first server of an operation, with the default of each variable.
-fn Spec.server_url(s: Spec, op: ApiOp) -> str {
-    for id in [op.node, op.item, s.root] { for server in s.items_at(id, "servers") { return s.server_address(server) } }
-    ""
+/// The servers of an operation, with the default of each variable.
+fn Spec.server_urls(s: Spec, op: ApiOp) -> Vec<str> {
+    for id in [op.node, op.item, s.root] {
+        let found = s.items_at(id, "servers")
+        if !found.is_empty() { return found.map(|server| s.server_address(server)) }
+    }
+    Vec.new()
 }
 
 fn Spec.server_address(s: Spec, server: yaml.NodeId) -> str {
@@ -66,14 +70,17 @@ priv fn main_content(content: Vec<(str, yaml.NodeId)>) -> Option<u64> {
 }
 
 fn Spec.endpoint(s: Spec, op: ApiOp, mut r: ApiReader) -> ApiEndpoint {
-    let server = if op.hook { "" } else { s.server_url(op) }
-    let call = ApiCall { method: op.method.clone(), url: "", headers: Vec.new(), basic: false, body: "", json: false, form: Vec.new(), multipart: false, answers_json: false }
+    let servers = if op.hook { Vec.new<str>() } else { s.server_urls(op) }
+    let server = if servers.is_empty() { "" } else { servers[0].clone() }
+    let call = ApiCall { method: op.method.clone(), url: "", headers: Vec.new(), basic: false, body: "", json: false, form: Vec.new(), multipart: false, file: false, answers_json: false }
     let query: Vec<str> = Vec.new()
-    let out = ApiEndpoint { about: api_markdown(s.text(op.node, "description")), server: server.clone(), sign_in: Vec.new(), any_sign_in: false, params: Vec.new(), body: .None, answers: Vec.new(), samples: Vec.new(), deprecated: s.flag(op.node, "deprecated") }
+    let out = ApiEndpoint { about: api_markdown(s.text(op.node, "description")), server: server.clone(), sign_in: Vec.new(), any_sign_in: false, params: Vec.new(), body: .None, answers: Vec.new(), samples: Vec.new(), play: PlayForm.new(), deprecated: s.flag(op.node, "deprecated") }
     if !op.hook { s.add_sign_in(op.node, mut out, mut call, mut query, mut r) }
     let path = s.add_params(op, mut out, mut call, mut query, mut r)
     let start = if server.contains("://") { server.clone() } else { "$SOME_HOST$server" }
     call.url = "$start$path"
+    out.play.servers = servers.filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+    out.play.some_server = start.clone()
     s.add_body(op, mut out, mut call, mut r)
     if !query.is_empty() { call.url = "${call.url}${if call.url.contains("?") { "&" } else { "?" }}${std.text.join(query, "&")}" }
     s.add_answers(op, mut out, mut call, mut r)
@@ -107,14 +114,17 @@ fn Spec.add_sign_in(s: Spec, node: yaml.NodeId, mut out: ApiEndpoint, mut call: 
         let ways = s.pairs(choice)
         if ways.is_empty() { continue }
         used += 1u64
+        let together: Vec<(str, yaml.NodeId)> = Vec.new()
         for (name, scopes) in ways {
             let .Some(scheme) = s.sign_in_scheme(name, mut r) else { continue }
+            together.push((name.clone(), scheme))
             if used == 1u64 { s.sign_in_call(scheme, mut call, mut query) }
             if !named.insert(name.clone()) { continue }
             let field = s.sign_in_field(name, scheme, !optional)
             for scope in s.items(scopes) { field.values.push(s.scalar(scope)) }
             out.sign_in.push(field)
         }
+        if !together.is_empty() { out.play.add_choice(s, together) }
     }
     out.any_sign_in = used > 1u64
     // With a choice, no single one is required.
@@ -197,9 +207,11 @@ fn Spec.add_params(s: Spec, op: ApiOp, mut out: ApiEndpoint, mut call: ApiCall, 
             let about = s.text(p, "description")
             if !about.is_empty() { field.about = api_markdown(about) }
             if s.flag(p, "deprecated") && !field.marks.contains("api_deprecated") { field.marks.push("api_deprecated") }
-            fields.push(field)
+            fields.push(field.clone())
             let written = s.written_example(p, mut r)
             let values = s.param_values(name, schema, written, mut r)
+            let many = if schema is .Some(id) { s.shape(id, mut r).0.kinds.contains("array") } else { false }
+            out.play.add_param(place, field, many, values, required && place != "querystring", s.text(p, "style"), s.text(p, "explode"))
             if place == "path" { path = path.replace("{$name}", url_encode(value_list(values, true))) } else if s.flag(p, "required") {
                 if place == "query" { query.append_move(query_parts(name, values, s.text(p, "style"), s.text(p, "explode"))) }
                 if place == "header" { call.headers.push((name.clone(), value_list(values, true))) }
@@ -222,10 +234,15 @@ priv fn value_list(values: Vec<(str, str)>, keys: bool, between: str = ",") -> s
     std.text.join(out, between)
 }
 
+/// What stands between the values of a parameter that go as one, and whether each goes by itself instead.
+priv fn query_style(style: str, explode: str) -> (str, bool) {
+    let between = if style == "spaceDelimited" { " " } else if style == "pipeDelimited" { "|" } else { "," }
+    (between.clone(), if explode.is_empty() { between == "," } else { is_true(explode) })
+}
+
 /// A parameter in an address, in the way that its `style` and `explode` ask for.
 priv fn query_parts(name: str, values: Vec<(str, str)>, style: str, explode: str) -> Vec<str> {
-    let between = if style == "spaceDelimited" { " " } else if style == "pipeDelimited" { "|" } else { "," }
-    let apart = if explode.is_empty() { between == "," } else { is_true(explode) }
+    let (between, apart) = query_style(style, explode)
     if !apart && style != "deepObject" { return ["${url_encode(name)}=${url_encode(value_list(values, true, between)).replace("%2c", ",")}"] }
     let out: Vec<str> = Vec.new()
     for (key, value) in values {
@@ -234,6 +251,9 @@ priv fn query_parts(name: str, values: Vec<(str, str)>, style: str, explode: str
     }
     out
 }
+
+/// What stands for a value that only the reader knows.
+priv fn stand_in_value(name: str) -> str { ascii_upper(std.text.join(name_words(name), "_")) }
 
 /// Example values of a parameter, at least one, each with its key: `[]` in a list, `[key]` in an object. A text without an example has its own name, as in `/users/NAME`.
 fn Spec.param_values(s: Spec, name: str, schema: Option<yaml.NodeId>, written: Option<yaml.NodeId>, mut r: ApiReader) -> Vec<(str, str)> {
@@ -253,7 +273,7 @@ fn Spec.param_values(s: Spec, name: str, schema: Option<yaml.NodeId>, written: O
     }
     let plain: Vec<(str, str)> = Vec.new()
     if !made.is_empty() { for (key, value) in form_fields("{\"v\": $made}") { plain.push((key[1u64..key.len()].clone(), value.clone())) } }
-    if plain.is_empty() { [("", ascii_upper(std.text.join(name_words(name), "_")))] } else { plain }
+    if plain.is_empty() { [("", stand_in_value(name))] } else { plain }
 }
 
 // ---- Body and answers ------------------------------------------------------
@@ -272,24 +292,63 @@ fn Spec.add_body(s: Spec, op: ApiOp, mut out: ApiEndpoint, mut call: ApiCall, mu
     out.body = .Some(ApiBody { about: api_markdown(s.text(body, "description")), types: types, field: field })
     let low = ascii_lower(kind)
     let example = s.media_example(media, .Request, mut r)
-    if low.contains("x-www-form-urlencoded") { call.form = form_fields(example) } else if low.contains("multipart") {
+    let play = PlayField.new("", "form", .Pairs)
+    play.required = s.flag(body, "required")
+    if low.contains("x-www-form-urlencoded") {
+        call.form = form_fields(example)
+        play.value = form_lines(call.form)
+        out.play.fields.push(play)
+    } else if low.contains("multipart") {
         call.multipart = true
         call.form = form_fields(example)
+        let files: Vec<PlayField> = Vec.new()
         if schema is .Some(id) {
             let (shape, _) = s.shape(id, mut r)
-            for i in 0..call.form.len() {
-                for (name, node) in shape.props {
-                    if name != call.form[i].0 { continue }
-                    let (inner, _) = s.shape(node, mut r)
-                    if inner.format == "binary" || !s.part_text(inner, "contentMediaType").is_empty() { call.form[i].1 = "@" }
-                }
+            for (name, node) in shape.props {
+                let (inner, _) = s.shape(node, mut r)
+                if !(inner.format == "binary" || !s.part_text(inner, "contentMediaType").is_empty()) || is_true(s.part_text(inner, "readOnly")) { continue }
+                for i in 0..call.form.len() { if name == call.form[i].0 { call.form[i].1 = "@" } }
+                let one = PlayField.new(name, "file", .File)
+                one.required = shape.required.contains(name)
+                files.push(one)
             }
         }
+        play.place = "parts"
+        play.required = false
+        play.value = form_lines(call.form.filter(|f| f.1 != "@"))
+        out.play.fields.push(play)
+        out.play.fields.append_move(files)
+    } else if s.is_file_body(kind, media, schema, mut r) {
+        call.file = true
+        call.headers.push(("Content-Type", kind.clone()))
+        play.place = "raw"
+        play.kind = .File
+        play.more = kind.clone()
+        out.play.fields.push(play)
     } else {
         call.json = low.contains("json")
         call.headers.push(("Content-Type", kind.clone()))
         call.body = if call.json || !example.starts_with("\"") { example } else { plain_text_of(example) }
+        play.place = "body"
+        play.kind = .Text
+        play.more = kind.clone()
+        play.value = call.body.clone()
+        out.play.fields.push(play)
     }
+}
+
+/// The fields of a form as people write them, one in each line.
+priv fn form_lines(fields: Vec<(str, str)>) -> str { std.text.join(fields.map(|f| "${f.0}=${f.1.replace("\n", " ")}"), "\n") }
+
+/// Whether a body is one file, which no example can show.
+fn Spec.is_file_body(s: Spec, kind: str, media: yaml.NodeId, schema: Option<yaml.NodeId>, mut r: ApiReader) -> bool {
+    if s.written_example(media, mut r) is .Some(_) { return false }
+    if schema is .Some(id) {
+        let (shape, _) = s.shape(id, mut r)
+        if shape.format == "binary" { return true }
+        if !shape.props.is_empty() { return false }
+    }
+    is_file_type(kind)
 }
 
 /// The text of a JSON string.

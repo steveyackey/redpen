@@ -1,0 +1,158 @@
+/// Tests of `src/api_play.blood`. What the script does in a browser is in `scripts/check-playground.mjs`.
+namespace redpen
+
+const ON: str = "title: The API\ndescription: Calls\nopenapi: /openapi.yaml\nplayground: true"
+
+/// The form of the only endpoint in an API with these parts.
+priv fn form_of(parts: str, top: str = "", schemes: str = "") -> PlayForm {
+    let s = spec_of("openapi: 3.1.0\ninfo: {title: T, version: '1'}\n$top\npaths:\n  /a/{id}:\n    post: {$parts}\ncomponents: {securitySchemes: {$schemes}}\n")
+    let r = ApiReader.new()
+    s.endpoint(s.ops[0], mut r).play
+}
+
+priv fn field_line(f: PlayField) -> str {
+    let kind = match f.kind { .Line => "line", .Lines => "lines", .Pairs => "pairs", .Text => "text", .File => "file", .Secret => "secret" }
+    "${f.place} ${f.name} $kind${if f.required { " required" } else { "" }} [${f.value.replace("\n", "|")}] (${f.hint.replace("\n", "|")})${if f.join.is_empty() { "" } else { " join${f.join}" }}${if f.deep { " deep" } else { "" }}${if f.values.is_empty() { "" } else { " of ${std.text.join(f.values, "/")}" }}"
+}
+
+test "playground: without `playground: true` there is no trace of it (A5, N1)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ad_site("/s", PLANETS)?
+        let plain = ad_built("/s")?
+        for rel in plain.keys_view() {
+            let text = plain.lookup(rel) ?? ""
+            assert !text.contains("api-play") && !text.contains("api-try") && !rel.contains("playground") && !text.contains(PLAY_STYLE)
+        }
+        pv_write("/s", "docs/api/index.md", "title: Planets API\ndescription: Calls\nopenapi: /openapi.yaml\nplayground: false", "Start here.")?
+        assert ad_built("/s")? == plain
+    }
+}
+
+test "playground: each endpoint has the form and its script, and nothing else has" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ad_site("/s", PLANETS)?
+        pv_write("/s", "docs/api/index.md", ON, "Start here.")?
+        let files = ad_built("/s")?
+        assert files.lookup(play_path()) == .Some(PLAYGROUND_JS.clone())
+        assert (files.lookup("_headers") ?? "").contains("/_assets/*\n  Cache-Control: public, max-age=31536000, immutable")
+        for rel in files.keys_view() {
+            let text = files.lookup(rel) ?? ""
+            let endpoint = ["add-planet", "get-planet", "get-systems", "list-planets"].any(|name| rel == "docs/api/$name/index.html")
+            let wanted = if endpoint { 1u64 } else { 0u64 }
+            assert std.text.count(text, PLAY_START) == wanted && std.text.count(text, "<button class=\"api-try\" type=\"button\" hidden ") == wanted && std.text.count(text, play_tag("/sub")) == wanted
+        }
+        assert ad_audit("/s")? == Vec.new<str>()
+        // Switched off, the next build takes the script away.
+        pv_write("/s", "docs/api/index.md", "title: The API\ndescription: Calls\nopenapi: /openapi.yaml", "Start here.")?
+        assert !ad_built("/s")?.contains(play_path()) && !std.sys.Fs.exists("/s/public/${play_path()}")?
+    }
+}
+
+test "playground: in other languages and older versions, the script is where the page looks" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ad_site("/s", PV_API, "languages: [en, de]\n")?
+        pv_write("/s", "docs/api/index.md", ON, "Start here.")?
+        assert new_version("/s", "2.0", "1.0").is_ok()
+        pv_write("/s", "docs/api/index.md", "title: The API\ndescription: Calls\nopenapi: /openapi.yaml", "Now without.")?
+        let files = ad_built("/s")?
+        assert !(files.lookup("docs/api/list-things/index.html") ?? "").contains("api-try")
+        let old = files.lookup("docs/1.0/api/list-things/index.html") ?? ""
+        assert old.contains(play_tag("/sub")) && old.contains("class=\"play-api\" href=\"/sub/docs/1.0/api/\"")
+        assert files.contains(play_path()) && ad_audit("/s")? == Vec.new<str>()
+
+        pv_write("/s", "docs/api/index.md", ON, "Start here.")?
+        write_text_file("/s", "content/translations/de/docs/api/index.md", "---\ntitle: Die API\n---\n\nHallo.\n")?
+        let both = ad_built("/s")?
+        assert (both.lookup("de/docs/api/list-things/index.html") ?? "").contains(play_tag("/sub/de")) && both.contains("de/${play_path()}")
+        assert ad_audit("/s")? == Vec.new<str>()
+    }
+}
+
+test "playground: audit takes only redpen's own script, and only on a page with the form" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ad_site("/s", PV_API)?
+        pv_write("/s", "docs/api/index.md", ON, "Start here.")?
+        let files = ad_built("/s")?
+        let page = files.lookup("docs/api/list-things/index.html") ?? ""
+        let home = files.lookup("index.html") ?? ""
+        for (rel, text) in [(play_path(), "fetch('https://evil.example')"), ("index.html", home.replace("<head>", "<head>${play_tag("/sub")}")), ("docs/api/list-things/index.html", page.replace("<script defer src=\"/sub/_assets/playground", "<script defer src=\"/sub/_assets/other"))] {
+            write_text_file("/s/public", rel, text)?
+            assert !ad_audit("/s")?.is_empty()
+            write_text_file("/s/public", rel, files.lookup(rel) ?? "")?
+            assert ad_audit("/s")?.is_empty()
+        }
+    }
+}
+
+test "playground: text from the file stays text in the form (N2)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let bad = "\"><script>alert(1)</script></textarea><img src=x onerror=alert(1)>{{< callout >}}{{ site.title }}'"
+        let q = value_json(Value.Str(bad.clone()))
+        ad_site("/s", "openapi: 3.1.0\ninfo: {title: A, version: '1'}\nservers: [{url: $q}, {url: ${value_json(Value.Str("https://x.example/$bad"))}}]\npaths:\n  ${value_json(Value.Str("/a$bad/{id}"))}:\n    post: {operationId: one, security: [{$q: []}, {b: []}], parameters: [{name: $q, in: query, example: $q}, {name: e, in: query, schema: {enum: [$q, x]}}, {name: l, in: header, schema: {type: array}, example: [$q]}, {name: $q, in: cookie}], requestBody: {content: {$q: {example: $q}}}, responses: {}}\ncomponents: {securitySchemes: {$q: {type: apiKey, in: header, name: $q}, b: {type: http, scheme: $q}}}\n")?
+        pv_write("/s", "docs/api/index.md", ON, "Start here.")?
+        let page = ad_built("/s")?.lookup("docs/api/one/index.html") ?? ""
+        assert page.contains(PLAY_START) && !page.contains("<script>alert") && !page.contains("<img src=x") && !page.contains("class=\"callout")
+        assert ad_audit("/s")?.is_empty()
+    }
+}
+
+test "playground: a switch that is neither on nor off stops the build" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ad_site("/s", PV_API)?
+        for value in ["yes please", "1", "[true]"] {
+            pv_write("/s", "docs/api/index.md", "title: A\nopenapi: /openapi.yaml\nplayground: $value", "Start here.")?
+            let why = ad_problem("/s")
+            assert why.contains("content/docs/api/index.md") && why.contains("write `playground` as `true` or `false`")
+        }
+    }
+}
+
+test "playground: fields start with what the examples send (A6)" {
+    let f = form_of("parameters: [{name: id, in: path, required: true, schema: {type: string}}, {name: n, in: query, required: true, schema: {type: integer}}, {name: size, in: query, schema: {type: string, enum: [s, m]}}, {name: on, in: query, required: true, schema: {type: boolean}}, {name: X-Many, in: header, required: true, schema: {type: array}, example: [a, b]}, {name: 'q', in: query, schema: {type: string}, example: cats}]")
+    assert f.fields.map(|x| field_line(x)) == [
+        "path id line required [] () join,",
+        "query n line required [1] ()",
+        "query size line [] (s) of s/m",
+        "query on line required [true] () of true/false",
+        "query q line [] (cats)",
+        "header X-Many lines required [a|b] () join,",
+    ]
+    let lists = form_of("parameters: [{name: a, in: query, required: true, schema: {type: array}, example: [x, y]}, {name: b, in: query, required: true, explode: false, schema: {type: array}, example: [x, y]}, {name: c, in: query, style: deepObject, schema: {type: object}}, {name: d, in: query, required: true, style: deepObject, example: {from: 1}}, {name: e, in: query, style: deepObject, schema: {type: array}}]")
+    assert lists.fields.map(|x| field_line(x)) == ["query a lines required [x|y] ()", "query b lines required [x|y] () join,", "query c pairs [] () deep", "query d pairs required [from=1] () deep", "query e lines [] () deep"]
+}
+
+priv fn body_lines(content: str) -> Vec<str> { form_of("requestBody: {required: true, content: {$content}}").fields.map(|x| "${field_line(x)} ${x.more}") }
+
+test "playground: a body is JSON, text, the lines of a form, or a file" {
+    assert body_lines("application/json: {example: {a: 1}}") == ["body  text required [{|  \"a\": 1|}] () application/json"]
+    assert body_lines("application/x-www-form-urlencoded: {example: {a: 1, b: [x, y]}}") == ["form  pairs required [a=1|b[]=x|b[]=y] () "]
+    assert body_lines("multipart/form-data: {schema: {required: [f], properties: {f: {type: string, format: binary}, t: {type: string, example: hi}}}}") == ["parts  pairs [t=hi] () ", "file f file required [] () "]
+    assert body_lines("image/png: {}") == ["raw  file required [] () image/png"]
+    assert body_lines("application/octet-stream: {schema: {type: string, format: binary}}") == ["raw  file required [] () application/octet-stream"]
+    assert body_lines("application/xml: {example: '<a/>'}") == ["body  text required [<a/>] () application/xml"]
+}
+
+test "playground: what a page can't send has no field, and is named" {
+    let f = form_of("parameters: [{name: sid, in: cookie}, {name: User-Agent, in: header}, {name: Sec-Id, in: header}, {name: Accept, in: header}]")
+    assert f.unsendable == ["User-Agent", "Sec-Id", "sid (cookie)"] && f.fields.map(|x| x.name.clone()) == ["Accept"]
+}
+
+test "playground: ways to sign in are choices, each once" {
+    let schemes = "a: {type: http, scheme: Bearer}, b: {type: http, scheme: basic}, c: {type: apiKey, in: query, name: key}, d: {type: apiKey, in: cookie, name: sid}, e: {type: oauth2}, f: {type: http, scheme: Digest}, g: {type: http, scheme: bearer}, h: {type: mutualTLS}"
+    let f = form_of("security: [{a: []}, {b: [], c: []}, {d: []}, {e: [x]}, {e: [y]}, {}, {g: []}, {a: [], h: []}, {f: []}]", "", schemes)
+    assert f.choices.map(|c| "${c.0}: ${c.1}") == ["Bearer: 0", "Basic + key: 1 2", "OAuth 2: 3", "Bearer (g): 4", "Digest: 5"]
+    assert f.unsendable == ["sid (cookie)", "h"]
+    assert f.schemes.map(|s| std.text.join(s.fields.map(|x| "${x.place}:${x.name}:${x.more}"), " ")) == ["header:Authorization:Bearer ", "user:api_user: password:api_password:", "query:key:", "header:Authorization:Bearer ", "header:Authorization:Bearer ", "header:Authorization:Digest "]
+}
+
+test "playground: the server is one of the file, or left for the reader to fill in" {
+    let f = form_of("summary: x", "servers: [{url: 'https://{at}.x.example/v1/', variables: {at: {default: eu}}}, {url: /v2}, {url: 'http://localhost:3000'}]")
+    assert f.servers == ["https://eu.x.example/v1", "http://localhost:3000"]
+    let none = form_of("summary: x", "servers: [{url: /v1}]")
+    assert none.servers.is_empty() && none.some_server == "https://api.example.com/v1"
+}
+
+test "playground: a template without a plain `<head>` gets the script all the same" {
+    assert with_play_parts("<head lang=en></head><body>$PLAY_START></dialog></body>").contains("$PLAY_STYLE${play_tag()}$PLAY_START")
+    assert with_play_parts("<head></head><p>") == "<head></head><p>"
+}
