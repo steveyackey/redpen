@@ -45,6 +45,7 @@ struct ApiMark {
     playground: bool
     /// The languages of their example requests.
     languages: Vec<str>
+    ask: ApiAsk
 }
 
 enum ApiPart {
@@ -147,7 +148,7 @@ priv fn api_of_text(text: str, start: ApiFile) -> ApiFile needs { std.tasks.Task
 /// Find out which types need a page, and what is wrong in the parts that pages show.
 priv fn survey_api(s: Spec, mut out: ApiFile) needs { std.tasks.Tasks } {
     let start = ApiReader.new()
-    let _ = s.start_part(api_place(s, "/", Map.new()), false, "", mut start)
+    let _ = s.start_part(api_place(s, "/", Map.new()), false, mut start)
     for why in start.problems { note_problem(mut out.problems, why) }
     if s.ops.is_empty() { note_problem(mut out.problems, if s.internal { "there are no endpoints in it that readers may see" } else { "there are no endpoints in it" }) }
     let linked: Set<str> = Set.new()
@@ -252,15 +253,11 @@ priv fn add_api_pages(cfg: SiteConfig, apis: Map<str, ApiFile>, mut docs: Vec<Do
         let .Some(path) = api_path(cfg, docs[i]) else { continue }
         let .Some(file) = apis.get_view(path) else { continue }
         let .Some(s) = file.spec else { continue }
-        docs[i].api = .Some(ApiMark { file: path.clone(), part: .Start, base: folder_url(docs[i].url), start: docs[i].title.clone(), method: "", after: "", rank: 0u64, section: "", download: api_file_url(file, folder_url(docs[i].url)), playground: value_bool_or(docs[i].extra, "playground", false), languages: api_languages(docs[i].extra) })
+        docs[i].api = .Some(ApiMark { file: path.clone(), part: .Start, base: folder_url(docs[i].url), start: docs[i].title.clone(), method: "", after: "", rank: 0u64, section: "", download: api_file_url(file, folder_url(docs[i].url)), playground: value_bool_or(docs[i].extra, "playground", false), languages: api_languages(docs[i].extra), ask: if cfg.page_script || value_bool_or(docs[i].extra, "playground", false) { .Button } else { .Text } })
         let pages = api_docs(cfg, s, file.types, docs[i], folders)
         if light { made.append_move(pages) } else {
             with_start_part(cfg.ui, file, mut docs[i])
-            let place = api_place(s, folder_url(docs[i].url), cfg.ui)
-            if docs[i].api is .Some(mark) {
-                place.play = mark.playground
-                place.languages = mark.languages.clone()
-            }
+            let place = if docs[i].api is .Some(mark) { mark.place(s, cfg.ui) } else { continue }
             made.append_move(std.tasks.par_map_dynamic(pages, 4u64, { d => with_api_text(s, place, d) }))
         }
     }
@@ -291,12 +288,22 @@ priv fn has_own_text(s: Spec, d: Doc) -> bool {
     !d.description.is_empty() && s.at(s.root, "info") is .Some(info) && api_markdown(s.text(info, "description")) == d.description
 }
 
+/// How the pages of the API that this start page is for are written.
+priv fn ApiMark.place(mark: ApiMark, s: Spec, ui: Map<str, str>) -> ApiPlace {
+    let place = api_place(s, mark.base, ui)
+    place.play = mark.playground
+    place.languages = mark.languages.clone()
+    place.file = mark.download.clone()
+    place.ask = mark.ask
+    place
+}
+
 /// Put the servers and the endpoints below the text of a start page.
 priv fn with_start_part(ui: Map<str, str>, file: ApiFile, mut d: Doc) {
     let .Some(mark) = d.api else { return }
     let .Some(s) = file.spec else { return }
     let r = ApiReader.new()
-    let part = s.start_part(api_place(s, mark.base, ui), has_own_text(s, d), mark.download, mut r)
+    let part = s.start_part(mark.place(s, ui), has_own_text(s, d), mut r)
     // The copy of a page is made from its Markdown, where this would be a shortcode.
     let markdown = part.markdown.replace("{{<", "{{ <")
     d.html = unique_heading_ids("${d.html}${part.html}")
@@ -349,7 +356,7 @@ priv fn api_docs(cfg: SiteConfig, s: Spec, types: [str], start: Doc, folders: Se
         for k in 0..group.ops.len() {
             let op = s.ops[group.ops[k]]
             let about = excerpt_from_markdown(api_markdown(s.text(op.node, "description")), LEAD_LEN)
-            let mark = ApiMark { file: "", part: .Endpoint(group.ops[k]), base: base.clone(), start: start.title.clone(), method: short_method(op.method), after: dir.clone(), rank: g + 1u64, section: group.title.clone(), download: "", playground: false, languages: Vec.new() }
+            let mark = ApiMark { file: "", part: .Endpoint(group.ops[k]), base: base.clone(), start: start.title.clone(), method: short_method(op.method), after: dir.clone(), rank: g + 1u64, section: group.title.clone(), download: "", playground: false, languages: Vec.new(), ask: .No }
             out.push(made_doc(cfg, start, blank, mark, op.title, if about.is_empty() { if op.hook { op.path.clone() } else { "${op.method} ${op.path}" } } else { about }, "$base${op.slug}/", "$place/${op.slug}$MADE_END", k + 1u64, order))
         }
     }
@@ -358,7 +365,7 @@ priv fn api_docs(cfg: SiteConfig, s: Spec, types: [str], start: Doc, folders: Se
         let slug = s.type_slugs.lookup(name) ?? continue
         let about = if s.types.lookup(name) is .Some(id) { excerpt_from_markdown(api_markdown(s.text(id, "description")), LEAD_LEN) } else { "" }
         if about.is_empty() { about = ui_with(cfg.ui, "api_type_fields", "name", name) }
-        let mark = ApiMark { file: "", part: .Type(name.clone()), base: base.clone(), start: start.title.clone(), method: "", after: dir.clone(), rank: s.groups.len() + 1u64, section: ui_word(cfg.ui, "api_types"), download: "", playground: false, languages: Vec.new() }
+        let mark = ApiMark { file: "", part: .Type(name.clone()), base: base.clone(), start: start.title.clone(), method: "", after: dir.clone(), rank: s.groups.len() + 1u64, section: ui_word(cfg.ui, "api_types"), download: "", playground: false, languages: Vec.new(), ask: .No }
         let page = made_doc(cfg, start, blank, mark, name, about, "${base}types/$slug/", "$type_place/$slug$MADE_END", 1000u64, order)
         if !listed { page.extra = map_value_put(page.extra, "sidebar", Value.Bool(false)) }
         out.push(page)
@@ -405,6 +412,7 @@ priv fn made_doc(cfg: SiteConfig, start: Doc, blank: Doc, move mark: ApiMark, ti
         mark.file = of.file.clone()
         mark.playground = of.playground
         mark.languages = of.languages.clone()
+        mark.ask = of.ask
     }
     out.title = title.clone()
     out.slug = base_name(url[0u64..url.len() - 1u64].clone())
@@ -471,9 +479,8 @@ priv fn whole_api_page(p: Preview, b: SiteBuild, d: Doc) -> Doc {
     let .Some(mark) = d.api else { return d.clone() }
     let .Some(file) = p.site.apis.get_view(mark.file) else { return d.clone() }
     let .Some(s) = file.spec else { return d.clone() }
-    let place = api_place(s, mark.base, p.site.cfg.ui)
-    place.play = mark.playground
-    place.languages = mark.languages.clone()
+    let place = mark.place(s, p.site.cfg.ui)
+    place.file = api_file_url(file, mark.base)
     let out = with_api_text(s, place, d)
     if !d.stand_in.is_empty() { out.html = stand_in_html(out.html, p.cfg, b.cfg) }
     if has_copies(b.cfg) && (!b.path.at.is_empty() || !b.languages.is_empty()) && copy_at(out, b.path, p.cfg.allow_raw_html) is .Some((_, copy)) { out.reader_copy = .Some(copy) }

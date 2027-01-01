@@ -361,6 +361,9 @@ Items of `docs_nav`, `prev_doc`, and `next_doc` have `lang` when their page show
 | `api_request` | Request |
 | `api_response` | Response |
 | `api_download` | Download {file} |
+| `api_prompt` | Prompt for an AI agent |
+| `api_copy_prompt` | Copy prompt for an AI agent |
+| `api_copied` | Copied |
 | `date` | {month} {day}, {year} |
 | `months` | January / February / March / April / May / June / July / August / September / October / November / December |
 

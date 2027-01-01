@@ -212,7 +212,7 @@ components:
     let place = api_place(s, "/api/", Map.new())
     let r = ApiReader.new()
     let page = s.endpoint_page(s.ops[0], place, mut r)
-    let start = s.start_part(place, false, "", mut r)
+    let start = s.start_part(place, false, mut r)
     let all = "${page.html}${page.markdown}${page.words}${start.html}${start.markdown}"
     assert !ascii_lower(all).contains("hush") && !all.contains("inside")
     assert all.contains("https://open.example") && all.contains("X-Key") && all.contains("fine") && r.problems.is_empty()
@@ -256,7 +256,7 @@ test "openapi: what is internal stays out wherever a file can mark it" {
             let page = s.endpoint_page(op, place, mut r)
             all.push("${page.html}${page.markdown}${page.words}")
         }
-        let start = s.start_part(place, false, "", mut r)
+        let start = s.start_part(place, false, mut r)
         let left: u64 = if path.contains("hushOne") || path.contains("pathItems") { 0 } else { 1 }
         assert "$what: ${ascii_lower("$all${start.html}${start.markdown}").contains("hush")} ${s.internal} ${r.problems.len()} ${s.ops.len()}" == "$what: false true 0 $left"
     }
@@ -297,7 +297,7 @@ test "openapi: a path that leads to another file or to nothing is a problem, not
     for (ref, says) in [("./paths/a.yaml", "is in another file"), ("#/components/pathItems/nope", "which is not in it")] {
         let s = spec_of("openapi: 3.1.0\npaths: {/a: {$$ref: '$ref'}, /b: {get: {}}}\n")
         let r = ApiReader.new()
-        let _ = s.start_part(api_place(s, "/", Map.new()), false, "", mut r)
+        let _ = s.start_part(api_place(s, "/", Map.new()), false, mut r)
         assert s.ops.len() == 1u64 && r.problems.len() == 1u64 && r.problems[0].contains(ref) && r.problems[0].contains(says)
     }
 }

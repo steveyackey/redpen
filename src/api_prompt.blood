@@ -1,0 +1,90 @@
+/// The prompt that readers copy for an AI agent of theirs: which file to read, and how to sign in to the API.
+///
+/// It names where a key goes, never a key: nothing that a reader typed into "Try it" comes near it. Addresses
+/// are empty links until the page is written, because only then is the folder of a site, a language, or a
+/// version in them. `client/api.js` copies them as they are for the reader.
+namespace redpen
+
+/// How the pages of an API show the prompt.
+@derive(Copy, Eq)
+enum ApiAsk {
+    /// Not at all, as in a list of pages for the editor.
+    No
+    /// As a text to open and select.
+    Text
+    /// With a button too, which `client/api.js` shows.
+    Button
+}
+
+priv const ASK_LINK: str = "<a class=\"api-at\" href=\""
+priv const ASK_BUTTON: str = "<button class=\"api-ask\""
+
+/// How to sign in with `scheme`, in words for an agent.
+priv fn Spec.ask_sign_in(s: Spec, scheme: yaml.NodeId) -> str {
+    match s.text(scheme, "type") {
+        "http" => if ascii_lower(s.text(scheme, "scheme")) == "basic" { "HTTP Basic, with a user name and a password" } else if ascii_lower(s.text(scheme, "scheme")) == "bearer" { "the header `Authorization: Bearer TOKEN`" } else { "the header `Authorization: ${ask_line(s.text(scheme, "scheme"))} TOKEN`" },
+        "oauth2" => "OAuth 2, with an access token in the header `Authorization: Bearer TOKEN`",
+        "openIdConnect" => "OpenID Connect, with an access token in the header `Authorization: Bearer TOKEN`",
+        "apiKey" => match s.text(scheme, "in") {
+            "query" => "`${ask_line(s.text(scheme, "name"))}=KEY` in the query of the address",
+            "cookie" => "the cookie `${ask_line(s.text(scheme, "name"))}=KEY`",
+            _ => "the header `${ask_line(s.text(scheme, "name"))}: KEY`",
+        },
+        "mutualTLS" => "a client certificate (mutual TLS)",
+        _ => "as its documentation says",
+    }
+}
+
+/// `text` in one short line.
+priv fn ask_line(text: str) -> str { truncate_text(text.replace("\r", " ").replace("\n", " ").trim(), 200u64) }
+
+/// A link that `with_prompt_addresses` writes the full address into.
+priv fn ask_link(url: str) -> str { "$ASK_LINK${escape_html(url)}\"></a>" }
+
+/// The prompt as HTML for the start page, or for the page of `op`.
+fn ApiPlace.ask_html(p: ApiPlace, s: Spec, op: Option<ApiOp>) -> str {
+    if p.ask == .No { return "" }
+    let title = if s.at(s.root, "info") is .Some(info) { ask_line(s.text(info, "title")) } else { "" }
+    let out = "I want to use ${if title.is_empty() { "this API" } else { "the API “${escape_html(title)}”" }}.\n\n"
+    // A file with parts that are not for readers isn't named. Its pages have the rest.
+    let source = if p.file.is_empty() { "documentation" } else { "file" }
+    if p.file.is_empty() {
+        out.push("Read its documentation first: ${ask_link(p.base)}\nIt links to a page for each endpoint.")
+    } else {
+        out.push("Read its OpenAPI file first: ${ask_link(p.file)}")
+    }
+    out.push("\nTake addresses, fields, and answers from there. Don’t guess any.\n\n")
+    if op is .Some(one) {
+        let what = if one.hook { "the webhook `${ask_line(one.path)}`" } else { "`${one.method} ${ask_line(one.path)}`" }
+        out.push("This is about ${escape_html(what)}: ${ask_link("${p.base}${one.slug}/")}\n\n")
+    }
+    let ways: Vec<str> = Vec.new()
+    if s.at(s.root, "components") is .Some(parts) {
+        let none: Vec<str> = Vec.new()
+        for (name, scheme) in s.pairs_at(parts, "securitySchemes") {
+            let (real, _) = s.follow(scheme, mut none)
+            ways.push("- ${escape_html("${ask_line(name)}: ${s.ask_sign_in(real)}")}\n")
+        }
+    }
+    if ways.is_empty() {
+        out.push("The $source doesn’t say how to sign in. If the API asks for it, ask me.")
+    } else {
+        out.push("How to sign in:\n${std.text.join(ways, "")}The $source says which endpoints need it.\n\nThe secrets are not in this text. Look for them in the environment variables, or ask me where they are. Never write a secret into code, a log, an answer, or a file in Git.")
+    }
+    let button = if p.ask == .Button { "$ASK_BUTTON type=\"button\" hidden aria-live=\"polite\" data-done=\"${p.word("api_copied")}\">${p.word("api_copy_prompt")}</button>\n" } else { "" }
+    "$button<details class=\"api-prompt\"><summary>${p.word("api_prompt")}</summary>\n<pre><code lang=\"en\">$out\n</code></pre></details>\n"
+}
+
+/// `html` with the full addresses in its prompt. `origin` is what the links in it start after.
+priv fn with_prompt_addresses(move html: str, origin: str) -> str {
+    let out = ""
+    let done = 0u64
+    while find_from(html, done, ASK_LINK) is .Some(at) {
+        let start = at + ASK_LINK.len()
+        let end = find_from(html, start, "\"></a>") ?? break
+        out.push("${html[done..end + 2u64]}${escape_html(origin)}${html[start..end]}")
+        done = end + 2u64
+    }
+    if done == 0u64 { return html }
+    "$out${html[done..html.len()]}"
+}

@@ -88,6 +88,7 @@ priv fn page_warnings(mut found: Findings, rel: str, html: str) -> PageFacts {
     let open = ""
     let text = ""
     let href = ""
+    let for_agent = false
     let i: u64 = 0
     while i < html.len() {
         let lt = find_from(html, i, "<") ?? html.len()
@@ -107,7 +108,8 @@ priv fn page_warnings(mut found: Findings, rel: str, html: str) -> PageFacts {
                 if says.is_empty() { warn(mut found, if open == "a" { "link without text" } else { "button without a name" }, rel) } else if open == "a" && !href.starts_with("#") {
                     let low = ascii_lower(says)
                     for vague in VAGUE_LINKS.split("|") { if low == vague { warn(mut found, "link that only says \"$says\"", rel) } }
-                    if is_absolute(low) { warn(mut found, "web address as link text", rel) }
+                    // In a prompt for an agent the address is what it is for.
+                    if is_absolute(low) && !for_agent { warn(mut found, "web address as link text", rel) }
                 }
                 open = ""
             }
@@ -170,7 +172,8 @@ priv fn page_warnings(mut found: Findings, rel: str, html: str) -> PageFacts {
             if !"|hidden|submit|button|reset|image|".contains("|$kind|") { fields.push(AuditField { id: attr_text(tag, "id"), named: named || labels > 0u64 }) }
         } else if name == "button" || (name == "a" && audit_find_attr_value(tag.attrs, "href") is .Some(_)) {
             if attr_text(tag, "aria-hidden") != "true" {
-                href = attr_text(tag, "href")
+                for_agent = html.matches_at(lt, ASK_LINK)
+            href = attr_text(tag, "href")
                 // A label replaces the text; other names only stand in for missing text.
                 text = if !label.is_empty() { "$label<" } else if named { "titled" } else { "" }
                 open = name.clone()
