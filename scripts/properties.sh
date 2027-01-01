@@ -24,6 +24,9 @@ export BLOOD_TEST_TIMEOUT_MS=20000
 
 slowest() { sed -n '/^slowest tests/,$p' "$logs/0" 2>/dev/null | sed -n '2,11p'; }
 
+# The parts read the store without its lock, and only `blood check` tells it about edited sources.
+blood check || exit 1
+
 # What failed, each with its seed and the command that repeats it, without the tests that passed.
 failures() {
   awk '

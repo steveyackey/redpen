@@ -170,6 +170,16 @@ priv fn el_pairs(p: Preview) -> Map<str, str> needs { std.sys.Fs } fails { std.s
     out
 }
 
+/// Whether the link `key`, which led somewhere by a redirect, is no worse now: it leads to the same page there or in its own
+/// language, or another page took the old address. An address in use comes before a redirect.
+priv fn el_followed(key: str, was: str, now: str) -> bool {
+    if now.contains("nowhere") { return false }
+    if el_number(now) != el_number(was) { return !now.ends_with(" redirected") }
+    let (from, to, own) = (was.split(" ")[0].split("-"), now.split(" ")[0].split("-"), key.split(" ")[0].split("-"))
+    let version = from.len() == to.len() && (from.len() == 1u64 || from[1] == to[1])
+    version && (to[0] == from[0] || to[0] == own[0]) && !(was.contains(" its part") && now.contains(" no part"))
+}
+
 /// What is different in `b`, for keys that both have. Docs of the `other` version stay as they are, by design.
 priv fn el_differences(a: Map<str, str>, b: Map<str, str>, pairs: Map<str, str>, gone: Vec<str>, other: str = "?") -> Vec<str> {
     let out: Vec<str> = Vec.new()
@@ -179,8 +189,7 @@ priv fn el_differences(a: Map<str, str>, b: Map<str, str>, pairs: Map<str, str>,
         // A page without a translation has the text of the original, which can't follow what moves in one language only.
         // There, a redirect to the same page is enough, also to it in the main language.
         if now.ends_with(" redirected") && el_number(now) == el_number(was) && !key.starts_with("en") && !pairs.contains(el_pair(key)) { continue }
-        // A redirect to a page, and then to it in the language of the link, or without a redirect: no worse than before.
-        if was.ends_with(" redirected") && el_number(now) == el_number(was) && (was.starts_with("en") || !now.starts_with("en")) && !(was.contains(" its part") && now.contains(" no part")) { continue }
+        if was.ends_with(" redirected") && el_followed(key, was, now) { continue }
         if now == was || was.contains("nowhere") || key.contains(other) || gone.contains(key[0u64..key.rfind(" ") ?? 0u64].clone()) || gone.contains(was.replace(" its part", "").replace(" no part", "").replace(" redirected", "")) { continue }
         out.push("$key: $was, then $now")
     }
@@ -608,6 +617,19 @@ test "editor languages: no page takes an address that leads to the translation o
         // A translation may have the address of its own original.
         assert ed_call(mut p, "POST", "/_redpen/api/address", "{\"path\":\"$de/docs/one.md\",\"slug\":\"one\"}").0 == 200u16
     }
+}
+
+test "editor languages: the test of links sees when one that was redirected gets worse" {
+    for (key, was, now, fine) in [
+        ("de-0 3 L1", "en 7 redirected", "de 7", true),
+        ("en-0 3 L1", "en 7 redirected", "de 7", false),
+        ("de-0 3 L1", "de 7 redirected", "ja 7", false),
+        ("de-0 3 L1", "de 7 redirected", "en 7 redirected", false),
+        ("en-0 3 L1", "en-0 7 redirected", "en-1 7", false),
+        ("en-0 3 L1", "en 7 its part redirected", "en 7 no part", false),
+        ("en-0 3 L1", "en 7 redirected", "en nowhere", false),
+        ("en-0 3 L1", "en 7 redirected", "en 9", true),
+    ] { assert (was.clone(), now.clone(), el_followed(key, was, now)) == (was.clone(), now.clone(), fine) }
 }
 
 test "editor languages: an original and its translation come back from the trash in any order, and nothing else becomes a translation" {
