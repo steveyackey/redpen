@@ -72,6 +72,18 @@ When a reader picks another language, the next endpoints open with it too. Their
 - **Rust** uses the crate `reqwest`, and the first line says how to add it. **Python** uses `requests`. **C#** needs .NET 8 or newer.
 - **Blood** uses its packages `http` and `tls`. Their encryption is new and nobody has audited it yet, which is why the example names `tls.Unaudited`.
 
+## The prompt for an agent
+
+*New in 0.39*
+
+The start page and each endpoint have a prompt that readers can copy into an AI agent of theirs, such as Claude Code. It names your OpenAPI file with its full address, the endpoint that the reader looks at, and how to sign in: "the header `X-API-Key: KEY`", for example.
+
+No key is ever in it, not even one that the reader typed into **Try it**. It tells the agent to look for the key in the environment variables or to ask, and to keep it out of code and Git.
+
+If parts of your file are `x-internal`, readers don't get the file. The prompt then sends the agent to the start page, which links to all endpoints.
+
+With `page_script` or `playground`, this is a button that copies. Without them, readers open the prompt and select it, which needs a `base_url` in `site.yaml` for the full addresses; `redpen check` says so when it is missing. Otherwise there is nothing to set up. To word the labels in your own way, change `api_prompt` and `api_copy_prompt` in [`ui`](../reference/template-context.md).
+
 ## In the visual editor
 
 In [`redpen edit`](editor.md), choose **New**, then **API docs**, and pick the file. redpen keeps a copy of it next to the new page, such as `content/docs/api/openapi.yaml`. Everything starts as a draft: publish the page, and its endpoints are online with it.

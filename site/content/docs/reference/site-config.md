@@ -221,7 +221,7 @@ allow_ai_crawlers: true
 allow_raw_html: false
 ```
 
-`blog_path: ""` turns off the blog index and publishes any posts at `/<slug>/`. Without posts, the site then has no `/tags/` page (unless something links to it) and no list of posts in `llms.txt`. `feed_path: ""` disables RSS even if posts exist.
+`blog_path: ""` turns off the blog index and publishes any posts at `/<slug>/`. Without posts, the site then has no `/tags/` page (unless something links to it). `feed_path: ""` disables RSS even if posts exist.
 
 ## Example: blog
 
