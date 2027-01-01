@@ -228,7 +228,7 @@ Write links to other Markdown sources as relative `.md` links (`./install.md`, `
 
 ## Agent-facing outputs
 
-- `/llms.txt`: index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (including the home page when `index.md` exists), and `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`). Drafts/hidden docs excluded.
+- `/llms.txt`: index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (including the home page when `index.md` exists), and `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`). A section with nothing in it is left out. Drafts/hidden docs excluded.
 - `/llms-full.txt`: full Markdown bodies of posts, pages (including home), docs.
 - `/llms-small.txt`: abridged digest: H1, blockquote summary, and heading + canonical URL + description/excerpt per post/page (including home)/doc (no full bodies).
 - `/_llms-txt/docs*.txt`: per-section docs bundles: nested `guides/advanced` becomes `/_llms-txt/docs-guides-advanced.txt`, root docs section is `/_llms-txt/docs.txt`.
