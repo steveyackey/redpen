@@ -60,7 +60,7 @@ priv fn push_rss_item(mut out: str, cfg: SiteConfig, d: Doc, path: SitePath) {
     push_xml_escaped(mut out, d.excerpt)
     out.push("</description>\n")
     out.push("      <content:encoded><![CDATA[")
-    out.push(cdata_safe(path.html(doc_content_html(d), d.url)))
+    out.push(cdata_safe(path.html(formulas_as_code(doc_content_html(d)), d.url)))
     out.push("]]></content:encoded>\n")
     for t in d.tags {
         out.push("      <category>")

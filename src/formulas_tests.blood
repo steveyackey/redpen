@@ -1,0 +1,356 @@
+/// Formulas: where one starts and ends, how it is drawn, and what is said about a mistake.
+namespace redpen
+
+priv fn fo_set() -> TemplateSet {
+    let ts = TemplateSet.new()
+    ts.formulas = true
+    ts
+}
+
+/// `s` with a dollar sign for each `§`, since Blood puts values where a dollar sign is.
+priv fn usd(s: str) -> str { s.replace("§", "$$") }
+
+priv fn fo_html(body: str) -> str { render_markdown_with(usd(body), false, fo_set()) }
+
+/// The TeX of each formula in `src`, those on lines of their own in brackets.
+priv fn fo_found(src: str) -> str {
+    let out: Vec<str> = Vec.new()
+    for (_, _, f) in formula_places(src) { out.push(if !f.problem.is_empty() { "!" } else if f.display { "[${f.tex.trim()}]" } else { f.tex.clone() }) }
+    std.text.join(out, " | ")
+}
+
+/// A drawing without its outer tag and its source.
+priv fn fo_math(tex: str, display: bool = false) -> str {
+    match math_html(tex, display) {
+        .Ok(html) => {
+            let from = (find_from(html, find_from(html, 0u64, "alttext=") ?? 0u64, "\">") ?? 0u64) + 2u64
+            html[from..find_from(html, from, "</math>") ?? html.len()].clone()
+        },
+        .Err(why) => "! $why",
+    }
+}
+
+test "formulas: what is one, and what is money, code, or an address (F1, F2)" {
+    for (src, wanted) in [
+        (r"An §x§ and §a+b§.", "x | a+b"),
+        (r"§x§-axis, (§y§), §n§th", "x | y | n"),
+        // Money, as people write it.
+        (r"It costs §5 or §10.", ""),
+        (r"§5, §10 and §x§.", "x"),
+        (r"From US§5 to US§10", ""),
+        (r"§ 5 and 6§ and a §b §c", ""),
+        (r"§20§30", ""),
+        ("§5\n\n§6", ""),
+        (r"\§x\§ and §a\§b§", r"a\§b"),
+        (r"one § alone", ""),
+        // Lines of its own, in one line or more, and in the middle of text.
+        ("§§\nx\n§§", "[x]"),
+        ("a §§x§§ b §y§", "[x] | y"),
+        ("§§a §b§ c§§", "[a §b§ c]"),
+        ("§§ §§ and §§§§", ""),
+        ("§§\nx\n\n§§", "! | !"),
+        ("§§ x", "!"),
+        // No Markdown in one, and none in Markdown's code and addresses.
+        (r"§a_1§ and §b_2§, §x*y*z§", "a_1 | b_2 | x*y*z"),
+        ("`§a§` ``§b§`` §c§", "c"),
+        ("```\n§a§\n§§\n```\n\n    §b§\n\n§c§", "c"),
+        ("echo `§HOME` and §PATH, then `§x`", ""),
+        (r"[§a§](/x?§b§) <https://x.y/§c§> https://x.y/§d§ <i title='§e§'>§f§</i>", "a | f"),
+        ("[r]: /a§b§ \"§c§\"\n\n§d§", "d"),
+        ("{{< kbd title=\"§a§\" >}}§b§{{< /kbd >}}", "b"),
+        ("<pre>§a§</pre> <!-- §b§ --> §c§", "c"),
+        ("# §a\n§b§", "b"),
+        ("§a\nb§", "a\nb"),
+        // In a quote, a list, and a table.
+        ("> §§\n> a\n> > b\n> §§", "[a\n> b]"),
+        ("- §§\n  a\n  §§", "[a\n  ]".replace("\n  ]", "]")),
+        (r"| §a§ | §b§ |", "a | b"),
+        ("| a | b |\n|---|---|\n| §\\|x\\|§ | §\\\\|y\\\\|§ |\n| §z§ |\n\n§|w|§", "|x| | \\|y\\| | z | |w|"),
+        // Money in two blocks, cells, or links is never one formula.
+        ("- Coffee: §5\n- Tea: 10§", ""),
+        ("1. Coffee: §5\n2. Tea: 10§", ""),
+        ("| a | b |\n|---|---|\n| §5 | 10§ |", ""),
+        ("| a | b |\n|---|---|\n| Coffee | §5 |\n| Tea | 4§ |", ""),
+        ("> | a | b |\n> |---|---|\n> | Coffee | §5 |\n> | Tea | 4§ |", ""),
+        ("Price §5\n| a | 4§ |\n|---|---|", ""),
+        ("Price §5\n# Head 5§", ""),
+        ("Price §5\n> Quote 5§", ""),
+        ("Use §FOO here.\n~~~sh\necho a§\n~~~", ""),
+        ("Price: §5\n***\nor 10§", ""),
+        ("Price: §5\n<div>or 10§</div>", ""),
+        ("Price: §5\n{{< kbd >}}or 10§{{< /kbd >}}", ""),
+        ("a §5\n[^1]: or 10§", ""),
+        ("[a §5](/q1/) and [b 6§](/q1/)", ""),
+        ("**§5** or **6§**, _§5_ or _6§_", ""),
+        ("See §5 {{< kbd >}}x{{< /kbd >}} 7§", ""),
+        ("<b>§5</b> or <b>6§</b>", ""),
+        // And what looks a little like one of those is a formula.
+        (r"§f[x](y)§, §[0,1)§, §V^{**}§, §x^*y^*§", "f[x](y) | [0,1) | V^{**} | x^*y^*"),
+        ("§x^* + y *z§ and a §§x^* + y *z§§ b", "x^* + y *z | [x^* + y *z]"),
+        ("Cafes **§§** bars **§§**.", "! | !"),
+        ("- [ ] §§\na\n- b\n§§", "[a\n- b]"),
+        ("§§\na\n- b\n§§\n§§\nc\n§§ <b and §d§\n\n<i title='§e§'>§f§</i>", "[a\n- b] | [c] | d | f"),
+        ("> a §x +\n> y§ b", "x +\ny"),
+        // Right behind a word, a number, or another.
+        (r"3§\times§3, 5§\mu§m, 90§^\circ§ and 10§\%§", r"\times | \mu | ^\circ | \%"),
+        (r"the§x§ and US\§§y§ and §a§§b§", "x | y | a | b"),
+        ("[**Theorem**]: §x^2§ is big.", "x^2"),
+    ] { std.test.assert_eq(src, fo_found(usd(src)), usd(wanted)) }
+}
+
+test "formulas: drawn without a script, and Markdown around them goes on (F1, F3)" {
+    std.test.assert_eq("inline", fo_html(r"*So* §a_1 < b§ & §c_1§."), "<p><em>So</em> <math class=\"formula\" alttext=\"a_1 &lt; b\"><msub><mi>a</mi><mn>1</mn></msub><mo form=\"infix\">&lt;</mo><mi>b</mi></math> &amp; <math class=\"formula\" alttext=\"c_1\"><msub><mi>c</mi><mn>1</mn></msub></math>.</p>\n")
+    for (body, wanted) in [
+        ("## The §\\alpha_1§ rule\n", "id=\"the-alpha-1-rule\""),
+        ("## The §x§ {#mine}\n", "id=\"mine\""),
+        ("![a §x§](/a.png)\n", "alt=\"a §x§\""),
+        ("**bold §x§**", "<strong>bold <math"),
+        ("[see §x§](/y)", "<a href=\"/y\">see <math"),
+        ("| §x§ |\n|---|\n| §y§ |", "<td><math"),
+        ("a[^1]\n\n[^1]: Of §x§.", "Of <math"),
+        ("{{< callout type=\"tip\" >}}\nIn §x§.\n{{< /callout >}}", "In <math"),
+        ("> §§\n> x\n> §§\n", "<span class=\"formula-block\"><math class=\"formula\" display=\"block\" alttext=\"x\">"),
+        ("a §x§\n\n§§\nx \\tag{1}\n§§", "<span class=\"formula-tag\">(1)</span>"),
+        ("The same letter \u{100000} and §x§", "letter \u{100000} and <math"),
+    ] {
+        let html = fo_html(body)
+        std.test.assert_eq(html, "${html.contains(usd(wanted))} ${html.contains(FORMULA_ERROR)} ${html.contains("<script")}", "true false false")
+    }
+    // The contents, search, and summaries have the words.
+    let page = usd("---\ntitle: T\n---\n\nWith §x^2§ here.\n\n## The §\\alpha_1§ rule\n")
+    let d = doc_from_source_with(.Doc, "a.md", page, "/blog", 200u64, false, fo_set())?
+    std.test.assert_eq("toc", "${d.toc[0u64].title} ${d.toc[0u64].id}", r"The \alpha_1 rule the-alpha-1-rule")
+    std.test.assert_eq("excerpt", d.excerpt, "With x^2 here.")
+    assert doc_markdown(d).contains(usd("With §x^2§ here."))
+}
+
+test "formulas: each part of TeX has its part of MathML (F4)" {
+    let wrong = ""
+    for (tex, wanted) in [
+        (r"x", "<mi>x</mi>"),
+        (r"xy", "<mi>x</mi><mi>y</mi>"),
+        (r"\mathrm{kg}", "<mrow><mi>kg</mi></mrow>"),
+        (r"\sin x", "<mi>sin</mi><mspace width=\"0.1666em\"></mspace><mi>x</mi>"),
+        (r"3.14", "<mn>3.14</mn>"),
+        (r"-1", "<mo stretchy=\"false\" lspace=\"0em\" rspace=\"0em\" form=\"prefix\">−</mo><mn>1</mn>"),
+        (r"a - b", "<mi>a</mi><mo form=\"infix\">−</mo><mi>b</mi>"),
+        (r"a = -b", "<mi>a</mi><mo form=\"infix\">=</mo><mo stretchy=\"false\" lspace=\"0em\" rspace=\"0em\" form=\"prefix\">−</mo><mi>b</mi>"),
+        (r"x_1^2", "<msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup>"),
+        (r"x'", "<mi>x</mi><mo stretchy=\"false\" lspace=\"0em\" rspace=\"0em\">′</mo>"),
+        (r"\frac{a}{b}", "<mfrac><mi>a</mi><mi>b</mi></mfrac>"),
+        (r"\dfrac{a}{b}", "<mrow><mstyle displaystyle=\"true\" scriptlevel=\"0\"><mfrac><mi>a</mi><mi>b</mi></mfrac></mstyle></mrow>"),
+        (r"\binom{n}{k}", "<mrow><mo stretchy=\"true\" form=\"prefix\">(</mo><mfrac linethickness=\"0\"><mi>n</mi><mi>k</mi></mfrac><mo stretchy=\"true\" form=\"postfix\">)</mo></mrow>"),
+        (r"\sqrt{x}", "<msqrt><mi>x</mi></msqrt>"),
+        (r"\sqrt[3]{x}", "<mroot><mi>x</mi><mn>3</mn></mroot>"),
+        (r"\hat{x}", "<mover accent=\"true\"><mi>x</mi><mo stretchy=\"false\">^</mo></mover>"),
+        (r"\overline{AB}", "<mover accent=\"true\"><mrow><mi>A</mi><mi>B</mi></mrow><mo stretchy=\"true\">‾</mo></mover>"),
+        (r"\left( \frac{a}{b} \right]", "<mrow><mo stretchy=\"true\" form=\"prefix\">(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo stretchy=\"true\" form=\"postfix\">]</mo></mrow>"),
+        (r"\text{if } x", "<mtext>if </mtext><mi>x</mi>"),
+        (r"\mathbf{v}", "<mi>𝐯</mi>"),
+        (r"\mathbb{R}", "<mi>ℝ</mi>"),
+        (r"\alpha\Gamma", "<mi>α</mi><mi mathvariant=\"normal\">Γ</mi>"),
+        (r"a \le b", "<mi>a</mi><mo form=\"infix\">≤</mo><mi>b</mi>"),
+        (r"a \not= b", "<mi>a</mi><mo form=\"infix\">≠</mo><mi>b</mi>"),
+        (r"a\,b", "<mi>a</mi><mspace width=\"0.1666em\"></mspace><mi>b</mi>"),
+        (r"a\!b", "<mi>a</mi><mspace class=\"formula-back3\"></mspace><mi>b</mi>"),
+        (r"\underbrace{a}_{n}", "<munder><munder accentunder=\"true\"><mi>a</mi><mo stretchy=\"true\">⏟</mo></munder><mi>n</mi></munder>"),
+        (r"\xrightarrow{f}", "<mrow><mspace width=\"0.2777em\"></mspace><mover><mo stretchy=\"true\" lspace=\"0em\" rspace=\"0em\">→</mo><mrow><mspace width=\"0.3333em\"></mspace><mi>f</mi><mspace width=\"0.3333em\"></mspace></mrow></mover><mspace width=\"0.2777em\"></mspace></mrow>"),
+        (r"\boxed{x}", "<mrow class=\"formula-box\"><mi>x</mi></mrow>"),
+        (r"\color{red} x", "<mrow mathcolor=\"#ff0000\"><mi>x</mi></mrow>"),
+        (r"\cancel{x}", "<mrow class=\"formula-up\"><mi>x</mi></mrow>"),
+        (r"\begin{array}{r||c|} \hline\hline a & b \\ \hline \end{array}", "<mtable class=\"formula-table\"><mtr><mtd class=\"formula-right formula-lines-after formula-lines-above formula-line-below\"><mi>a</mi></mtd><mtd class=\"formula-line-after formula-lines-above formula-line-below\"><mi>b</mi></mtd></mtr></mtable>"),
+        (r"a \bmod b", "<mi>a</mi><mspace width=\"0.2222em\"></mspace><mrow><mi>mod</mi></mrow><mspace width=\"0.2222em\"></mspace><mi>b</mi>"),
+        (r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}", "<mrow><mo stretchy=\"true\" form=\"prefix\">(</mo><mtable class=\"formula-table\"><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable><mo stretchy=\"true\" form=\"postfix\">)</mo></mrow>"),
+        (r"\begin{cases} a & b \\ c & d \end{cases}", "<mrow><mo stretchy=\"true\" form=\"prefix\">{</mo><mtable class=\"formula-cases\"><mtr><mtd class=\"formula-left\"><mi>a</mi></mtd><mtd class=\"formula-left\"><mi>b</mi></mtd></mtr><mtr><mtd class=\"formula-left\"><mi>c</mi></mtd><mtd class=\"formula-left\"><mi>d</mi></mtd></mtr></mtable></mrow>"),
+    ] { if fo_math(tex) != wanted { wrong.push("$tex ==> ${fo_math(tex)}\n") } }
+    std.test.assert_eq(wrong, "${wrong.len()}", "0")
+}
+
+test "formulas: a mistake is named, and never drawn as something else (F5)" {
+    for (tex, wanted) in [
+        (r"\frac{a}{b", "is not closed"),
+        (r"\nope{x}", r"redpen doesn't know `\nope`"),
+        (r"x^2^3", "two exponents"),
+        (r"\left( x", r"`\left` without `\right`"),
+        (r"\begin{nope}x\end{nope}", "environment"),
+        (r"\begin{pmatrix} a", "without `\\end`"),
+        (r"a & b", "outside of an environment"),
+        (r"\frac{a}", "something is missing"),
+        (r"\color{nope} x", "no color"),
+        (r"x \tag{1}", "double dollar signs"),
+        (r"\text{if §x§ b}", "a dollar sign stands in it"),
+        (r"\begin{matrix} a \\[-1em] b \end{matrix}", "closer together"),
+    ] {
+        let why = fo_math(usd(tex))
+        std.test.assert_eq(why, "${why.starts_with("! ")} ${why.contains(wanted)}", "true true")
+    }
+    // The mark in the page can't be ended by what is in the formula.
+    let html = fo_html(r"§\nope-->§")
+    std.test.assert_eq(html, formula_problem(html) ?? "", usd(r"the formula `§\nope- ->§`: redpen doesn't know `\nope`"))
+    assert formula_problem(fo_html("§§\nx")).is_some() && formula_problem(fo_html("§x§")).is_none()
+}
+
+test "formulas: text in one stays text (F6)" {
+    for tex in [r"\text{<script>alert(1)</script>}", r"\text{</math><img src=x onerror=y>}", r"a<b>c\text{&lt;}", "\\text{\"'}"] {
+        let html = fo_html("§§$tex§§")
+        assert !html.contains("<script") && !html.contains("<img") && !html.contains("<b>") && html.split("</math>").len() == 2u64
+    }
+}
+
+test "formulas: without the setting nothing changes (F7)" {
+    for body in ["a §x§ b", "§§\nx\n§§", "## §x§", "§§", r"\§x\§"] { std.test.assert_eq(body, render_markdown_with(usd(body), false, TemplateSet.new()), render_markdown_depth(usd(body), 0u64, false, TemplateSet.new())) }
+    assert !has_formulas(Value.Null)
+    for (text, wanted) in [("formulas: true", true), ("formulas: false", false), ("formulas: yes please", false), ("formulas: {a: 1}", false), ("title: a", false)] { assert has_formulas(parse_yaml_value(text)?) == wanted }
+}
+
+test "formulas: on any page, no letter is lost or left over (F1, F8)" (seed: u64) {
+    let d = Dice { state: seed }
+    let bits: Vec<str> = ["§x§", "§a_1§", "§b_1*c*§", "§5", "§", "\\§", "`§x§`", "word", "**b §y§**", "[l §z§](/x§y§)", "§§\nq^2\n§§", "§§w§§", "\n\n", "\n> ", "\n- ", "\n# ", "\n```\n", "é", "<i>", "{{< kbd >}}§k§{{< /kbd >}}", "![p §x§](/i.png)", "[^1]", "|", "§n§th", "\u{100000}", "\n    "]
+    let src = ""
+    for _ in 0..1u64 + d.roll(14u64) { src.push("${d.pick(bits)}${d.pick(["", " "])}") }
+    src.push("\n\n[^1]: N §m§.\n")
+    src = usd(src)
+    let mask = masked_formulas(src)
+    std.test.assert_eq(src, "${mask.len()}", "${src.len()}")
+    let last: u64 = 0u64
+    for (start, end, f) in formula_places(src) {
+        assert start >= last && end > start && end <= src.len() && src[start..end] == f.source
+        last = end
+    }
+    let html = fo_html(src)
+    // The only letters of that kind are those of the writer.
+    std.test.assert_eq("$src\n$html", "${html.split("\u{100001}").len()} ${html.split("\u{f0000}").len()}", "1 1")
+    assert !html.contains("%F3%B0%80") || src.contains("\u{f0000}")
+    // Every formula on the page is one of the text.
+    let at: u64 = 0u64
+    while find_from(html, at, " alttext=\"") is .Some(from) {
+        at = find_from(html, from + 10u64, "\"") ?? html.len()
+        let tex = decode_entities(html[from + 10u64..at].clone())
+        assert src.contains(tex)
+    }
+    // The editor gives the file back as it was.
+    let marking = fo_set()
+    marking.marking = true
+    std.test.assert_eq(src, ed_join(edit_blocks(src, false, marking)), src)
+}
+
+test "formulas: a page without dollar signs is the same with the setting, across seeds (F7)" (seed: u64) {
+    let d = Dice { state: seed }
+    let bits: Vec<str> = ["word", "**b**", "`c`", "[l](/x)", "\n\n", "\n> ", "\n- ", "\n# ", "\n```\n", "é", "<i>", "{{< kbd >}}k{{< /kbd >}}", "[^1]", "|", "\\", "§5", "§ x§", "\\§x\\§"]
+    let src = ""
+    for _ in 0..1u64 + d.roll(20u64) { src.push("${d.pick(bits)} ") }
+    src = usd(src)
+    std.test.assert_eq(src, fo_html(src), render_markdown_with(src, false, TemplateSet.new()))
+}
+
+test "formulas: a site has them on its pages, with the style only there, and nothing else changes (F3, F7)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        assert cli_test_new_site("/site") == 0u8
+        std.sys.write_text("/site/content/posts/sum.md", usd("---\ntitle: Sum\ndate: 2026-01-02\n---\n\nSo §x^2§.\n"))?
+        assert cli_test_run(["build", "/site"]).0 == 0u8
+        let page = "/site/public/blog/sum/index.html"
+        assert std.sys.Fs.read_text(page)?.contains(usd("So §x^2§."))
+        let about = std.sys.Fs.read_text("/site/public/about/index.html")?
+        let setting = std.sys.Fs.read_text("/site/site.yaml")?
+        std.sys.write_text("/site/site.yaml", "$setting\nformulas: true\n")?
+        assert cli_test_run(["build", "/site"]).0 == 0u8
+        let html = std.sys.Fs.read_text(page)?
+        assert html.contains("So <math") && html.split(FORMULA_STYLE).len() == 2u64 && !html.contains("<script>")
+        std.test.assert_eq("another page", std.sys.Fs.read_text("/site/public/about/index.html")?, about)
+        assert std.sys.Fs.read_text("/site/public/blog/sum/index.md")?.contains(usd("So §x^2§."))
+        let feed = std.sys.Fs.read_text("/site/public/feed.xml")?
+        assert feed.contains("So x^2.") && feed.contains("So <code>x^2</code>.") && !feed.contains("<math")
+        // The other commands read the page as the build does.
+        std.sys.write_text("/site/content/posts/sum.md", usd("---\ntitle: Sum\ndate: 2026-01-02\n---\n\nSo §x^2§ and [that](#the-alpha-1-rule).\n\n## The §\\alpha_1§ rule\n"))?
+        let checked = cli_test_run(["check", "/site"])
+        std.test.assert_eq("links", checked.1.find("the-alpha-1-rule") ?? 0u64, 0u64)
+        let found = cli_test_run(["search", "sum", "/site", "--json"]).1
+        std.test.assert_eq(found, "${found.contains("So x^2")} ${found.contains(usd("§x^2§"))}", "true false")
+        assert cli_test_run(["inspect", "/site"]).1.contains("formulas=true")
+        // A mistake stops the build and the check, and names the page. A draft is not built, so it stops nothing.
+        std.sys.write_text("/site/content/posts/sum.md", usd("---\ntitle: Sum\ndate: 2026-01-02\ndraft: true\n---\n\nSo §\\nope§.\n"))?
+        assert cli_test_run(["check", "/site"]).0 == 0u8
+        std.sys.write_text("/site/content/posts/sum.md", usd("---\ntitle: Sum\ndate: 2026-01-02\n---\n\nSo §\\nope§.\n"))?
+        for command in ["check", "build"] {
+            let (code, said, error) = cli_test_run([command.clone(), "/site"])
+            let out = "$said$error"
+            std.test.assert_eq(out, "${code != 0u8} ${out.contains("post `sum.md`")} ${out.contains("redpen doesn't know `\\nope`")}", "true true true")
+        }
+    }
+}
+
+test "formulas: the preview has them as a build does, and goes on after a mistake (F5, F9)" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-formulas")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let setting = std.sys.Fs.read_text("$root/site.yaml")?
+        write_text_file(root, "site.yaml", "$setting\nformulas: true\n")?
+        pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", usd("With §x_2§.\n\n## The §y§\n\n§§\nz\n§§"))?
+        let p = Preview.open(root, false)
+        assert p.error.is_none() && (Preview.render(mut p, "blog/p2/index.html")? ?? "").contains("With <math")
+        assert pv_drift(mut p)? == Vec.new<str>()
+        pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", usd("With §\\nope§."))?
+        assert Preview.refresh(mut p) == .Pages && (p.error ?? "").contains("redpen doesn't know `\\nope`")
+        pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", usd("With §w§."))?
+        assert Preview.refresh(mut p) == .Pages && p.error.is_none()
+        assert pv_drift(mut p)? == Vec.new<str>()
+        // Without the setting they are text again, and a language can't have one of its own.
+        write_text_file(root, "site.yaml", setting)?
+        assert Preview.refresh(mut p) == .Pages && (Preview.render(mut p, "blog/p2/index.html")? ?? "").contains(usd("With §w§."))
+        assert pv_drift(mut p)? == Vec.new<str>()
+        write_text_file(root, "site.yaml", "$setting\nlanguages: [en, de]\n")?
+        write_text_file(root, "content/translations/de/site.yaml", "formulas: Formeln\n")?
+        assert Preview.refresh(mut p) == .Pages
+        std.test.assert_eq("own text", p.error ?? "", "")
+        write_text_file(root, "content/translations/de/site.yaml", "formulas: true\n")?
+        assert Preview.refresh(mut p) == .Pages && (p.error ?? "").contains("content/translations/de/site.yaml` has `formulas`")
+    }
+}
+
+test "formulas: in the editor one is a piece of its paragraph, and a mistake can be clicked too (F8)" {
+    let ts = fo_set()
+    ts.marking = true
+    for (body, wanted) in [
+        ("A §x§.", "A <rp-inline data-rp-md=\"§x§\" data-rp-formula contenteditable=\"false\"><math"),
+        ("A §\\nope§.", "A <rp-inline data-rp-md=\"§\\nope§\" data-rp-formula contenteditable=\"false\"><!--redpen:formula-error"),
+        ("§§\na\n§§", "<p><rp-inline data-rp-md=\"§§\na\n§§\" data-rp-formula"),
+        ("A §§ alone", "<p>A §§ alone</p>"),
+    ] {
+        let source = usd(body)
+        let out = edit_blocks(source, false, ts)
+        let assert .List(blocks) = value_get(out, "blocks")
+        let html = value_str_or(blocks[0], "html", "")
+        std.test.assert_eq(html, "${html.contains(usd(wanted))} ${ed_join(out) == source}", "true true")
+    }
+    // What looks like a list or a heading in one starts no block.
+    std.test.assert_eq("blocks", ed_kinds(edit_blocks(usd("§§\na\n- b\n# c\n§§\n\nEnd"), false, ts)), "para para")
+}
+
+test "formulas: any TeX is drawn whole or named as a mistake, across seeds (F4, F5, F6)" (seed: u64) {
+    let d = Dice { state: seed }
+    let bits: Vec<str> = ["x", "12", "-", "+", "=", "<", "&", "^", "_", "{", "}", "'", "\"", "(", ")", "|", "~", "%", "#", "\\\\", "\\frac", "\\sqrt", "\\sqrt[", "]", "\\left(", "\\right)", "\\middle|", "\\hat", "\\widehat", "\\overline", "\\underbrace", "\\text{a <b}", "\\mathbb{R}", "\\mathbf", "\\color{red}", "\\textcolor{blue}", "\\begin{pmatrix}", "\\end{pmatrix}", "\\begin{aligned}", "\\end{aligned}", "\\begin{cases}", "\\end{cases}", "\\begin{array}{c|c}", "\\end{array}", "\\hline", "\\sum", "\\int", "\\lim", "\\limits", "\\,", "\\!", "\\quad", "\\not", "\\in", "\\bmod", "\\pmod{n}", "\\tag{1}", "\\boxed", "\\cancel", "\\xrightarrow", "\\substack", "\\binom", "\\big(", "\\displaystyle", "\\phantom", "\\operatorname{f}", "é", "∑", "\\nope"]
+    let tex = ""
+    for _ in 0..1u64 + d.roll(9u64) { tex.push("${d.pick(bits)}${d.pick(["", " ", "{x}", "{x}{y}"])}") }
+    let got = math_html(tex, d.roll(2u64) == 0u64)
+    let html = match got {
+        .Ok(html) => html,
+        .Err(why) => {
+            assert !why.is_empty()
+            return
+        },
+    }
+    // Each tag has its end, in order, and is one of MathML.
+    let open: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    while find_from(html, i, "<") is .Some(at) {
+        i = find_from(html, at, ">") ?? html.len()
+        let name = tag_name_at(html, at)
+        if name.starts_with("/") { std.test.assert_eq("$tex\n$html", "/${open.pop() ?? ""}", name) } else {
+            std.test.assert_eq("$tex\n$html", "${" math mi mn mo mtext mspace mrow mfrac msqrt mroot msub msup msubsup munder mover munderover mtable mtr mtd mstyle mpadded mphantom span ".contains(" $name ")}", "true")
+            open.push(name.clone())
+        }
+    }
+    std.test.assert_eq("$tex\n$html", "${open.len()} ${html.split("<math ").len()}", "0 2")
+}

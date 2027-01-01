@@ -61,6 +61,7 @@ Quote dates (`date: "2026-12-27"`). Plural `tags` keep order; a singular `tag` i
 
 - **Raw HTML:** redpen escapes raw HTML in Markdown by default. Convert HTML snippets to shortcodes (`kbd`, `details`, `callout`, `figure`) or put layout markup in templates. If a trusted document needs raw HTML, set `raw_html: true` on that page only. Never enable it for untrusted Markdown.
 - **Fence titles:** `title="..."` on a fenced code block works like Starlight/Expressive Code and produces a styled code frame. [Writing](writing.md#markdown-and-headings) lists the languages that get colors; others are shown as plain text.
+- **Math:** instead of `remark-math` and `rehype-katex`, set [`formulas: true`](writing.md#formulas). The TeX between dollar signs stays as it is, and no KaTeX stylesheet is needed.
 - **Tabs:** `tabs` and `tab` are radio buttons and CSS, so they work without a script. There is no `syncKey`: each group remembers nothing. See [Tabs](shortcodes.md#tabs).
 - **Cards:** wrap `link-card` entries or `card` blocks in `cards`. A self-closing `card` with `description` works for simple link cards; block form adds a Markdown body.
 - **Images:** move originals into `static/` (for example `static/images/`). Use the `figure` shortcode with explicit `width`/`height` and lazy loading, or plain Markdown images. Run `redpen optimize-images` to shrink them; `.avif`/`.webp` files next to an image are offered to browsers automatically.

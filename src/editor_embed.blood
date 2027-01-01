@@ -586,6 +586,7 @@ function escapeText(text, before, after, context) {
     else if (char === '<') escape = /[A-Za-z/!?]/.test(next) || (prev === '{' && text[i - 2] === '{');
     else if (char === '&') escape = /^&(#\d+|#[xX][\da-fA-F]+|\w+);/.test(rest);
     else if (char === '|') escape = context.cell;
+    else if (char === '$') escape = context.dollars && next !== '' && !isSpace(next);
     if (char === NBSP) out += '&nbsp;';
     else out += (escape ? '\\' : '') + char;
   }
@@ -610,7 +611,7 @@ function inlineTokens(nodes, context) {
     if (node.nodeType !== 1) continue;
     const tag = node.tagName;
     if (node.dataset.rpMd !== undefined) {
-      out.push({ type: 'raw', text: node.dataset.rpMd });
+      if (node.dataset.rpFormula === undefined || texOf(node.dataset.rpMd)) out.push({ type: 'raw', text: context.cell && node.dataset.rpFormula !== undefined ? node.dataset.rpMd.replace(/\|/g, '\\|') : node.dataset.rpMd, formula: node.dataset.rpFormula !== undefined });
     } else if (tag === 'BR') {
       out.push({ type: 'break' });
     } else if (tag === 'CODE' || tag === 'TT' || tag === 'SAMP') {
@@ -715,9 +716,17 @@ function closing(tokens, start) {
   return start;
 }
 
+/** A formula in a line. A digit right behind it would make it money. */
+const isFormula = (token) => token?.type === 'raw' && token.formula;
+
+const lastLine = (text) => text.slice(text.lastIndexOf('\n') + 1);
+
 function inlineMarkdown(nodes, context = {}) {
   let { tokens } = trimmed(inlineTokens(nodes, context));
   while (tokens.at(-1)?.type === 'break') tokens = trimmed(tokens.slice(0, -1)).tokens;
+  // Two dollar signs could be taken for a formula. One is money.
+  const signs = hasFormulas() && tokens.reduce((n, token) => n + (token.type === 'text' ? token.text.split('$').length - 1 : isFormula(token) ? 2 : 0), 0);
+  context = { ...context, dollars: signs > 1 };
   let out = '';
   let afterRaw = false;
   let encodeNext = false;
@@ -732,7 +741,7 @@ function inlineMarkdown(nodes, context = {}) {
       const first = firstChar(text);
       let escaped = escapeText(text, before, after, context);
       // A mark that ends in punctuation only closes before something that is not a letter.
-      if (encodeNext && isWord(first)) escaped = entity(first) + escaped.slice(first.length);
+      if ((encodeNext && isWord(first)) || (/\d/.test(first) && isFormula(tokens[i - 1]))) escaped = entity(first) + escaped.slice(first.length);
       out += escaped;
       afterRaw = false;
       encodeNext = false;
@@ -763,6 +772,8 @@ function inlineMarkdown(nodes, context = {}) {
       const outside = lastChar(out);
       if (isPunctuation(inside) && isWord(outside)) out = out.slice(0, -outside.length) + entity(outside);
     }
+    // Behind other text, a line of a formula could start a list. One that can't stays as it is.
+    if (isFormula(token) && (context.oneLine ? token.text.includes('\n') : /\n\s*(?:[-+*>#<|_]|=+\s*$|\d+[.)]|~~~|\{\{<)/m.test(token.text)) && (context.oneLine || lastLine(out).trim())) token.text = formulaSource(texOf(token.text), isDisplay(token.text), true);
     encodeNext = token.type === 'close' && !!token.mark && isPunctuation(lastChar(out));
     out += token.text;
     afterRaw = true;
@@ -1054,6 +1065,7 @@ const canvas = {
   onLeave: () => {},
   onLeaving: () => {},
   onNote: () => {},
+  onFormula: () => {},
   onNotDrawn: () => {},
   onLostNotes: () => {},
 };
@@ -1130,7 +1142,7 @@ async function openPage(path, body, titles) {
   root.setAttribute('aria-label', 'Page content');
   root.setAttribute('aria-description', 'Press Escape, then Tab, to leave the text.');
   const style = page.createElement('style');
-  style.textContent = PAGE_STYLE + NOTE_STYLE;
+  style.textContent = PAGE_STYLE + NOTE_STYLE + (app.site.formulas ?? '');
   page.head.append(style);
   fillPage(body);
   bindTitles(titles);
@@ -1429,7 +1441,7 @@ async function redrawComponents() {
   const turn = ++redraws;
   const inline = (element) => element.tagName === 'RP-INLINE';
   // Those inside the drawing of another one come with it, and a block of HTML stays as it is.
-  const all = () => [...here.querySelectorAll('[data-rp-name][data-rp-md], rp-inline[data-rp-md]:not([data-rp-note])')].filter((element) => (inline(element) || componentOf(element.dataset.rpName)?.custom) && !element.parentElement.closest('[data-rp-md]'));
+  const all = () => [...here.querySelectorAll('[data-rp-name][data-rp-md], rp-inline[data-rp-md]:not([data-rp-note], [data-rp-formula])')].filter((element) => (inline(element) || componentOf(element.dataset.rpName)?.custom) && !element.parentElement.closest('[data-rp-md]'));
   const sources = (wanted) => [...new Set(all().filter((element) => inline(element) === wanted).map((element) => element.dataset.rpMd))];
   // What is in a line stands in an item of a list, where HTML of every kind can be.
   const lines = sources(true).filter((md) => !md.includes('\n')).map((md) => '- x ' + md).join('\n');
@@ -2265,6 +2277,16 @@ function inlineShortcut(range) {
     const match = pattern.exec(text);
     if (match) return make(text.length - match[1].length - size * 2, text.length, page.createElement(tag), match[1]);
   }
+  const formula = hasFormulas() && /(?:^|[^$\\])\$([^\s$`](?:[^$`]*[^\s$`\\])?)\$$/.exec(text);
+  if (formula) {
+    const source = '$' + formula[1] + '$';
+    const mark = page.createElement('rp-inline');
+    make(text.length - source.length, text.length, mark, '');
+    const piece = newFormula(source);
+    mark.replaceWith(piece);
+    drawFormula(piece).catch(canvas.onNotDrawn);
+    return true;
+  }
   const note = /\[\^([^\s[\]]+)\]$/.exec(text);
   if (note) {
     // A pattern such as [^a-z] is text, unless a footnote has that name.
@@ -2297,7 +2319,7 @@ function onInput(event) {
   if (event.inputType === 'insertText' && block && !isCode(block)) {
     const before = event.data === ' ' && blockShortcut(block, range);
     if (before) return;
-    if (/[*_~`)\]]/.test(event.data ?? '') && inlineShortcut(range)) return changed();
+    if (/[*_~`)\]$]/.test(event.data ?? '') && inlineShortcut(range)) return changed();
     if (event.data === '/' && /(^|\s)\/$/.test(textBefore(block, range)) && !elementAt(range.startContainer).closest('code, a')) {
       changed('typing');
       return canvas.onSlash(block, range);
@@ -2584,6 +2606,7 @@ function onPickedKey(event) {
   } else if (event.key === 'Enter') {
     event.preventDefault();
     if (element.matches('rp-inline[data-rp-note]')) return canvas.onNote(element);
+    if (element.matches('rp-inline[data-rp-formula]')) return canvas.onFormula(element);
     const block = blockAt(element) ?? element;
     if (block !== element && block.textContent.replace(HOLDERS, '').trim()) return writeAfter(element);
     const p = emptyParagraph();
@@ -2710,6 +2733,7 @@ function onClick(event) {
   const waiting = event.target.closest('section[data-rp-pending]');
   if (waiting && !piece) return drawNote(waiting).then(() => { if (hostOf(waiting).isContentEditable) placeCaret(hostOf(waiting).lastElementChild, true); }).catch((error) => canvas.onNotDrawn(error));
   if (piece?.dataset.rpNote !== undefined) { pick(piece); return canvas.onNote(piece); }
+  if (piece?.dataset.rpFormula !== undefined) { pick(piece); return canvas.onFormula(piece); }
   if (piece) return pick(piece);
   const beside = titleBeside(event);
   if (beside) {
@@ -3046,6 +3070,76 @@ function fitNotes(elements) {
     if (note.parentElement === box) { note.remove(); fresh.push(note); }
   }
   return { elements: [...box.children], notes: fresh };
+}
+
+// Formulas: TeX between dollar signs, which the server draws. In the text each is one piece, with its source beside it.
+
+/** Whether the site has formulas. */
+const hasFormulas = () => !!app.site?.formulas;
+
+const isDisplay = (source) => source.startsWith('$$');
+const texOf = (source) => (isDisplay(source) ? source.slice(2, -2) : source.slice(1, -1)).trim();
+/** The source of a formula. Nothing in it may end it early, or stand where Markdown would end the paragraph. */
+const formulaSource = (tex, display, oneLine = false) => {
+  // A backtick is a quotation mark in TeX, and code in Markdown. Both print the same.
+  const clean = tex.trim().replace(/`/g, '\u2018').replace(/\n\s*\n/g, '\n').replace(/(^|[^\\])\$/g, '$1\\$').replace(/(^|[^\\])\$/g, '$1\\$');
+  // A comment goes on to the end of its line, so it can't stay when there is only one.
+  const line = () => clean.replace(/(^|[^\\])%.*/gm, '$1').trim().replace(/\s*\n\s*/g, ' ');
+  // Nothing, or only a comment.
+  if (!line()) return '$ $';
+  return display ? '$$' + (oneLine ? line() : clean) + '$$' : '$' + line() + '$';
+};
+
+/** A formula for the text, with its source until it is drawn. */
+function newFormula(source) {
+  const piece = page.createElement('rp-inline');
+  piece.dataset.rpMd = source;
+  piece.dataset.rpFormula = '';
+  piece.contentEditable = 'false';
+  piece.append(page.createElement('code'));
+  piece.firstChild.textContent = source;
+  return piece;
+}
+
+/** What the server says is wrong with a formula, or nothing. */
+const formulaProblem = (piece) => {
+  const note = [...piece.childNodes].find((node) => node.nodeType === 8)?.data ?? '';
+  return new DOMParser().parseFromString(note.replace(/^redpen:formula-error /, '').replace(/^the formula `.*?`: /s, ''), 'text/html').body.textContent;
+};
+
+/** Ask the server for the look of a formula. An answer that comes after the next change is too late. */
+async function drawFormula(piece) {
+  const source = piece.dataset.rpMd;
+  if (!texOf(source)) return;
+  const { blocks } = await rendered(source);
+  if (piece.dataset.rpMd !== source) return;
+  const made = buildBlocks(blocks)[0]?.querySelector('rp-inline[data-rp-formula]');
+  if (!made || made.dataset.rpMd !== source) {
+    piece.replaceChildren(page.createComment('redpen:formula-error this can\'t be read as a formula. Look at its start and its end'), newFormula(source).firstChild);
+    return;
+  }
+  piece.replaceChildren(...made.childNodes);
+  piece.dataset.rpDrawing = made.dataset.rpDrawing;
+}
+
+/** Put a formula at the caret. */
+function insertFormula() {
+  const range = caretRange();
+  if (!range) return null;
+  if (!range.collapsed) range.collapse(false);
+  const piece = newFormula('$$');
+  piece.dataset.rpMd = '$ $';
+  const line = lineAt(range.startContainer);
+  range.insertNode(piece);
+  for (const filler of line?.querySelectorAll(':scope > br:last-child') ?? []) if (filler.previousSibling) filler.remove();
+  return piece;
+}
+
+/** Take a formula out, with one of the two spaces around it. */
+function removeFormula(piece) {
+  const { previousSibling: before, nextSibling: after } = piece;
+  if (before?.nodeType === 3 && after?.nodeType === 3 && /[ \xa0]$/.test(before.data) && /^\u200b?[ \xa0]/.test(after.data)) after.data = after.data.replace(/[ \xa0]/, '');
+  piece.remove();
 }
 
 // What typing and deleting do where browsers do not agree: over a selection, at the edge of a text, and next to
@@ -3720,7 +3814,12 @@ function ownWrite(event) {
   }
   // A hard space that someone types is meant.
   const hard = kind === 'insertText' && event.data === NBSP && !elementAt(range.startContainer).closest('pre');
-  if (range.collapsed) repairCaret();
+  if (range.collapsed && repairCaret() && !hard && kind === 'insertText' && event.data) {
+    // Chrome puts the caret back to where it was before this, in front of what it writes.
+    event.preventDefault();
+    page.execCommand('insertText', false, event.data);
+    return;
+  }
   if (range.collapsed && !hard || kind !== 'insertText' || !event.data) return;
   event.preventDefault();
   // What is typed over all of a link is its new text.
@@ -5194,7 +5293,7 @@ function drawBlock() {
   if (element.dataset.rpName) return shortcodeSettings(element, section);
   if (isCode(element)) return section('Code', ...codeSettings(element));
   // A footnote is written where its number is.
-  if (element.dataset.rpNote !== undefined) return null;
+  if (element.dataset.rpNote !== undefined || element.dataset.rpFormula !== undefined) return null;
   if (element.dataset.rpMd !== undefined) return section(element.tagName === 'RP-INLINE' ? 'Component' : element.dataset.rpKind === 'hidden' ? 'Link targets' : 'Markdown', ...markdownSettings(element));
   return null;
 }
@@ -9517,6 +9616,56 @@ function editNote(piece, fresh = false) {
   area.setSelectionRange(area.value.length, area.value.length);
 }
 canvas.onNote = (piece) => editNote(piece);
+
+/** Write the TeX of a formula right there. The page shows it after a pause, and what is wrong with it. */
+function editFormula(piece, fresh = false) {
+  leaveNote();
+  linking = true;
+  closeMenu(true);
+  typing = 0;
+  const { path } = app.doc;
+  let timer, display = isDisplay(piece.dataset.rpMd);
+  const area = h('textarea', { rows: 2, className: 'mono', spellcheck: false, value: texOf(piece.dataset.rpMd), placeholder: 'x^2 + y^2', 'aria-label': 'Formula in TeX' });
+  const problem = h('small', { className: 'problem', role: 'status' });
+  const hint = 'Enter to finish, Shift+Enter for a new line';
+  const show = () => {
+    clearTimeout(timer);
+    if (!root?.contains(piece)) return;
+    drawFormula(piece).then(() => { problem.textContent = area.value.trim() ? formulaProblem(piece) : ''; drawUndo(); }).catch((error) => toast('The formula could not be shown yet. Its text is kept. ' + error.message));
+  };
+  const write = () => {
+    piece.dataset.rpMd = area.value.trim() ? formulaSource(area.value, display, !!piece.closest('h1, h2, h3, h4, h5, h6, td, th')) : '$ $';
+    if (!texOf(piece.dataset.rpMd)) piece.dataset.rpMd = '$ $';
+    changed();
+    clearTimeout(timer);
+    timer = setTimeout(show, 400);
+  };
+  const close = (back) => {
+    leaveNote = () => {};
+    linking = false;
+    hideTools();
+    if (!root || app.doc?.path !== path || !root.contains(piece)) return;
+    if (back) { frame.contentWindow.focus(); caretBehind(piece); }
+    if (!texOf(piece.dataset.rpMd)) { removeFormula(piece); if (!fresh) changed(); } else show();
+  };
+  const mine = leaveNote = () => close(false);
+  const wide = h('button', { type: 'button', 'aria-pressed': String(display), onmousedown: (event) => event.preventDefault(), onclick: () => {
+    display = !display;
+    wide.setAttribute('aria-pressed', String(display));
+    write();
+  } }, 'On its own line');
+  area.addEventListener('input', () => { if (leaveNote === mine) write(); });
+  area.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)) { event.preventDefault(); close(true); }
+  });
+  area.addEventListener('blur', () => setTimeout(() => { if (leaveNote === mine && document.activeElement !== area) close(false); }, 150));
+  placeTools(inWindow(piece.getBoundingClientRect()), [h('div', { className: 'note' }, area, problem, h('div', {}, h('small', {}, hint), wide))]);
+  if (!fresh) problem.textContent = formulaProblem(piece);
+  area.focus();
+  area.setSelectionRange(area.value.length, area.value.length);
+}
+canvas.onFormula = (piece) => editFormula(piece);
 canvas.onNotDrawn = (error) => toast('The footnote could not be shown yet. Its text is kept. ' + error.message);
 /** The last number of a note is gone, so the page does not show the note any more. */
 canvas.onLostNotes = (keys) => {
@@ -9540,7 +9689,7 @@ function insertItems() {
   return [
     block('Heading', key('## '), turn('h2'), 'h2 title'), block('Smaller heading', '### ', turn('h3'), 'h3'),
     block('Bulleted list', '- ', turn('ul'), 'ul bullets'), block('Numbered list', '1. ', turn('ol'), 'ol'), block('Checklist', '[] ', turn('todo'), 'todo tasks'),
-    block('Quote', '> ', turn('quote'), 'blockquote'), block('Footnote', 'A numbered note', () => { const piece = insertNote(); if (piece) editNote(piece, true); }, 'note reference annotation'), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
+    block('Quote', '> ', turn('quote'), 'blockquote'), block('Footnote', 'A numbered note', () => { const piece = insertNote(); if (piece) editNote(piece, true); }, 'note reference annotation'), ...(hasFormulas() ? [block('Formula', '$x^2$', () => { const piece = insertFormula(); if (piece) editFormula(piece, true); }, 'math equation tex latex')] : []), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
     { label: 'Image', hint: 'Upload a picture', group: 'Blocks', words: 'photo picture', run: chooseImage },
     { label: 'Table', hint: 'Rows and columns', group: 'Blocks', words: 'grid', run: () => insertBlocks([newTable()]) },
     { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); writeAfter(rule); } },

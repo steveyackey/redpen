@@ -37,6 +37,7 @@
 | `allow_ai_crawlers` | `true` | `false` disallows AI crawlers in `robots.txt`; `allow_ai_training` and `allow_ai_search` override it for one kind |
 | `image`, `image_alt` | `""` | Social card for pages without their own |
 | `allow_raw_html` | `false` | Raw HTML in all Markdown for this build (security: trusted content only; prefer per-page `raw_html: true`/shortcodes) |
+| `formulas` | `false` | `true`: `$x$` in text and `$$x$$` on lines of its own are TeX, drawn without a script. Then write `\$` where a dollar sign of the text could pair up with another, as in `$5 or 10$`, and `\|` for a `|` of a formula in a table. Android has no font for formulas: the docs say how to add one |
 | `topics` | `[]` | Topic groups `{slug, name, tags: [str]}`; adds `topics` context and `/topics/` + `/topics/<slug>/` routes when templates exist |
 | `authors` | none | People who write posts; see [Authors and required fields](#authors-and-required-fields) |
 | `post_fields` | none | Fields that every post has, which are required, and what they may be; see the same part |

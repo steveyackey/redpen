@@ -587,6 +587,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.sys.C
             .Ok(loaded) => {
                 ts = loaded
                 ts.copies = has_copies(p.cfg)
+                ts.formulas = has_formulas(p.cfg.raw)
                 ts.copy_top = written_path(p.cfg.base_url)
                 if !p.cfg.languages.is_empty() { ts.ui = p.cfg.ui.clone() }
             },

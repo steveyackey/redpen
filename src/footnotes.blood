@@ -73,6 +73,32 @@ priv fn deep_line(mut at: Indented, line: str) -> bool {
     deep && !at.listed
 }
 
+/// Which lines are code, in fences or because they are indented.
+priv struct CodeLines {
+    fence: str = ""
+    /// Whether the fence stands in a quote.
+    quoted: bool = false
+    depth: Indented = Indented {}
+}
+
+/// Whether `line` is code. Call it for each line, except for those that code between backticks goes over.
+priv fn code_line(mut at: CodeLines, line: str) -> bool {
+    let t = inside_containers(line).trim().clone()
+    if !at.fence.is_empty() && !(at.quoted && !line.trim_start().starts_with(">")) {
+        if fence_run(t) >= at.fence.len() && t.byte(0) == at.fence.byte(0) && fence_run(t) == t.len() { at.fence = "" }
+        return true
+    }
+    at.fence = ""
+    let deep = deep_line(mut at.depth, line)
+    // Only an empty line, or more code, can stand above code.
+    if deep && at.depth.apart { return true }
+    at.depth.apart = t.is_empty()
+    if fence_run(t) == 0u64 || deep { return false }
+    at.fence = t[0u64..fence_run(t)].clone()
+    at.quoted = line.trim_start().starts_with(">")
+    true
+}
+
 /// The notes of a page in the order of the file. What stands in code or in raw HTML is none, and neither is what stands
 /// in a quote.
 priv fn notes_in(src: str) -> Vec<Note> {
@@ -196,14 +222,18 @@ priv struct NoteNumbers {
 priv fn numbers_for(source: str, notes: Vec<Note>, loose: bool) -> NoteNumbers {
     let n = NoteNumbers { at: Map.new(), order: Vec.new(), times: Vec.new(), known: Map.new(), loose: loose, lost: Vec.new(), names: Vec.new(), signs: Map.new(), base: 0u64 }
     for i in 0..notes.len() { if !n.known.contains(note_key(notes[i].label)) { n.known.insert(note_key(notes[i].label), i) } }
-    // The signs are letters that the page doesn't have, one of eight parts of what Unicode leaves free. Fonts with
-    // icons use some of them.
+    n.base = free_letters(source)
+    n
+}
+
+/// The first of 16384 letters that `source` doesn't have, to stand for something in it while the Markdown is read: one of
+/// eight parts of what Unicode leaves free. Fonts with icons use some of them. 0 when there is none.
+priv fn free_letters(source: str) -> u64 {
     let taken: Set<u64> = Set.new()
     for text in [source.clone(), if source.contains("&#") { decode_entities(source) } else { "" }] {
         for i in 0..text.len() { if text.byte(i) >= 0xf3 && letter_at(text, i) >= 0xf0000 { taken.insert((letter_at(text, i) - 0xf0000) / 0x4000) } }
     }
-    n.base = for part in [4u64, 5u64, 6u64, 7u64, 0u64, 1u64, 2u64, 3u64] { if !taken.contains(part) { break 0xf0000 + part * 0x4000 } } else { 0u64 }
-    n
+    for part in [4u64, 5u64, 6u64, 7u64, 0u64, 1u64, 2u64, 3u64] { if !taken.contains(part) { break 0xf0000 + part * 0x4000 } } else { 0u64 }
 }
 
 /// A name that can only be meant as one, for a footnote that has no note.
@@ -226,9 +256,7 @@ priv fn is_note_name(label: str, n: NoteNumbers) -> bool {
 priv fn note_refs(text: str, n: NoteNumbers, words: bool) -> Vec<(u64, u64, str)> {
     let out: Vec<(u64, u64, str)> = Vec.new()
     if !text.contains("[^") { return out }
-    let fence = ""
-    let quoted = false
-    let depth = Indented {}
+    let code = CodeLines {}
     let pos: u64 = 0u64
     let i: u64 = 0u64
     while pos < text.len() {
@@ -237,23 +265,7 @@ priv fn note_refs(text: str, n: NoteNumbers, words: bool) -> Vec<(u64, u64, str)
         let start = pos
         pos = next
         if i >= next { continue }
-        let t = inside_containers(line).trim().clone()
-        if !fence.is_empty() && !(quoted && !line.trim_start().starts_with(">")) {
-            if fence_run(t) >= fence.len() && t.byte(0) == fence.byte(0) && fence_run(t) == t.len() { fence = "" }
-            i = next
-            continue
-        }
-        fence = ""
-        let deep = deep_line(mut depth, line)
-        // Only an empty line, or more code, can stand above code.
-        if deep && depth.apart {
-            i = next
-            continue
-        }
-        depth.apart = t.is_empty()
-        if fence_run(t) > 0u64 && !deep {
-            fence = t[0u64..fence_run(t)].clone()
-            quoted = line.trim_start().starts_with(">")
+        if code_line(mut code, line) {
             i = next
             continue
         }
