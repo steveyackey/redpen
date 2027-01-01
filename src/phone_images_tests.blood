@@ -241,6 +241,8 @@ test "phone images: only what redpen adds is new in a page, across seeds (N1, N7
     assert back == with_offer
     // What its author decided stays, and so does what is no image of this site. One in `<code>` is an image like any other.
     for i in 3..parts.len() { if i != 6u64 && i != 8u64 { assert with_pictures(parts[i].clone(), offered, phones, page) == with_pictures(parts[i].clone(), offered) } }
+    // Words in a description are no tag.
+    for before in ["<img src=\"/z.png\" alt=\"a <picture> here\">", "<picture><img src=\"/z.png\"></picture>"] { assert with_pictures("$before<img src=\"/i/b.png\">", offered) == "$before${with_pictures("<img src=\"/i/b.png\">", offered)}" }
     // And it is there for a plain one.
     assert with_pictures("<img alt=\"\" src=\"../i/a.jpg\" width=\"9\" height=\"9\">", offered, phones, page).contains("../i/a.jpg 1600w")
 }

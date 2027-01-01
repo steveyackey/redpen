@@ -72,7 +72,7 @@ priv fn shown_images(docs: [Doc], at: str, mut found: Set<str>) {
             let tag = audit_parse_tag(d.html, start)
             from = std.num.max(tag.next, start + 1u64)
             inside = picture_open(d.html[read..start], inside)
-            read = start
+            read = from
             if inside { continue }
             let file = copied_file(tag, d.output_path, at)
             if !file.is_empty() { found.insert(file) }

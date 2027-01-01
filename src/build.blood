@@ -1102,12 +1102,7 @@ priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) n
     html = with_tabs_style(html)
     if b.has_api { html = with_api_style(html) }
     if b.has_playground { html = with_play_parts(html) }
-<<<<<<< HEAD
-=======
     if b.has_api { html = with_api_script(html, b.cfg.page_script) }
-    // Static files are at the top, above the folder of a language.
-    let top = if b.path.language is .Some(l) { l.top.clone() } else { b.path.at.clone() }
->>>>>>> origin/main
     if !b.fingerprints.is_empty() { html = with_fingerprints(html, b.fingerprints, mut out.used, rel, top, b.prefix) }
     let from = "/$rel"
     if !out.at_top { html = b.path.html(html, from) } else if b.own > 0u64 {

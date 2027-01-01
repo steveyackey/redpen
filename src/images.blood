@@ -83,7 +83,7 @@ priv fn with_pictures(move html: str, sources: Map<str, str>, phones: Map<str, P
         let tag = html[start..end].clone()
         at = end
         inside = picture_open(html[read..start], inside)
-        read = start
+        read = end
         if inside || tag.contains(" srcset=") { continue }
         let phone: Option<PhoneImage> = if phones.is_empty() { .None } else {
             let file = copied_file(audit_parse_tag(tag, 0u64), page.rel, page.at)
