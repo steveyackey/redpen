@@ -32,6 +32,8 @@ function audit({ name, root, out }) {
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".xml": "application/xml" };
 let top = "";
 const missed = [];
+// The live components of the docs site are made ahead of time, by scripts/sync-blood.sh, for the top of a domain.
+const LIVE = /^\/(blood-ui|islands)\//;
 const server = http.createServer((request, response) => {
   const asked = decodeURIComponent(new URL(request.url, "http://x").pathname);
   let file = path.join(top, asked);
@@ -39,7 +41,7 @@ const server = http.createServer((request, response) => {
     if (!asked.endsWith("/")) { response.writeHead(301, { Location: asked + "/" }); return response.end(); }
     file = path.join(file, "index.html");
   }
-  if (!asked.startsWith(AT + "/") || !fs.existsSync(file)) { missed.push(asked); response.writeHead(404); return response.end("Not here"); }
+  if (!asked.startsWith(AT + "/") || !fs.existsSync(file)) { if (!LIVE.test(asked)) missed.push(asked); response.writeHead(404); return response.end("Not here"); }
   response.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Cache-Control": "no-store" });
   response.end(fs.readFileSync(file));
 });
