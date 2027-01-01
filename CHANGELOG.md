@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/steveyackey/redpen/compare/v0.35.0...v0.36.0) (2027-01-01)
+
+
+### Features
+
+* **editor:** find and change pages in a wide list on large sites ([#60](https://github.com/steveyackey/redpen/issues/60)) ([4769636](https://github.com/steveyackey/redpen/commit/47696369ab028071b660852ef402266c140d1f9b))
+
 ## [0.35.0](https://github.com/steveyackey/redpen/compare/v0.34.0...v0.35.0) (2026-12-31)
 
 
