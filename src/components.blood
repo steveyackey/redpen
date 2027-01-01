@@ -239,9 +239,6 @@ priv fn refused_links(body: str, ts: TemplateSet) -> Vec<str> {
 
 /// HTML before and after the body of a component.
 priv fn expand_component(ts: TemplateSet, c: Component, attrs: Vec<(str, str)>, has_body: bool) -> (str, str) {
-    if ts.has_islands && !ts.templates.contains("$COMPONENT_DIR${c.name}.html") {
-        return (ts.islands.lookup(island_key(c.name, attrs)) ?? "$COMPONENT_ERROR${c.name}: it is written in Blood and was not drawn-->", "")
-    }
     let ctx: Map<str, Value> = Map.new()
     let given: Map<str, Value> = Map.new()
     for f in c.fields { if !(f.fallback is .Null) { ctx.insert(f.name.clone(), f.fallback.clone()) } }

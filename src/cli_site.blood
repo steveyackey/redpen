@@ -24,7 +24,6 @@ priv fn build_with_hooks(opts: SiteArgs) -> HookedBuild needs { std.sys.Fs, std.
         .Yes => true,
         .No(why) => return .Refused(why.clone()),
     }
-    if make_islands(opts.root, cfg, false)? is .Some(why) { return .Refused(why) }
     if !run { return .Built(build_site(opts.root, opts.out, opts.drafts)?, cli_out_dir(opts, cfg)) }
     // Before the build starts threads; see `watch_early`.
     let stop = std.sys.Signals.open(stop_signals(true))?
@@ -116,7 +115,6 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, st
             source.at = site_path(load_config(root)?.base_url)
         } else {
             let hooks = open_live_hooks(opts, load_config(root)?)?
-            if make_islands(root, load_config(root)?, true)? is .Some(why) { return cli_fail(json, why) }
             // After the question, so that Ctrl+C answers it too.
             watch_early(hooks.on, mut early)?
             let site = Preview.open(root, opts.drafts)

@@ -1,7 +1,6 @@
-/// A price that readers work out for their own team.
-namespace estimate
+namespace islands
 
-@derive(Eq, Show, Default, web.Wire)
+@derive(Eq, Show, Default, web.Wire, std.Json)
 pub struct Props {
     pub people: i64 = 10i64
     pub price: i64 = 8i64
@@ -48,4 +47,4 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     }
 }
 
-pub fn app() -> web.App<State, Msg, Props> { web.App.from("estimate", init, draw, on) }
+pub fn estimate() -> web.App<State, Msg, Props> { web.App.from("estimate", init, draw, on) }

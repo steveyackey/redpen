@@ -1,0 +1,17 @@
+/// The components of this site that are written in Blood. A new one needs a line in each list.
+namespace islands
+
+priv fn in_browser(mut m: web.Mounts) {
+    m.mount(estimate())
+}
+
+priv fn in_pages(mut kit: Kit) {
+    kit.add(estimate, "A price that readers work out for their own team.")
+}
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_all_prod(in_browser, op, h, arg, input, mut out) }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } { run_kit(in_pages) }
+}

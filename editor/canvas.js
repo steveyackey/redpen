@@ -362,6 +362,20 @@ function forceField(field, text) {
   if (inside) { selection().selectAllChildren(node); selection().collapseToEnd(); }
 }
 
+/** Show components as their templates are now, such as after a hook wrote one. Nobody types in those without text of their own. */
+async function redrawComponents() {
+  for (const element of root.querySelectorAll('[data-rp-name][data-rp-md]')) {
+    const { rpMd } = element.dataset;
+    const { blocks } = await rendered(rpMd);
+    const fresh = page.createElement('template');
+    fresh.innerHTML = blocks[0]?.html ?? '';
+    const now = fresh.content.querySelector('[data-rp-md]') ?? fresh.content;
+    const shown = page.createElement('div');
+    shown.append(page.importNode(now, true));
+    if (element.isConnected && element.dataset.rpMd === rpMd && shown.innerHTML && shown.innerHTML !== element.innerHTML) element.replaceChildren(...shown.childNodes);
+  }
+}
+
 /** Take over everything around the content from a new rendering: date, tags, contents and so on. */
 async function refreshAround(path, titles) {
   const response = await fetch('/_redpen/edit/page?path=' + encodeURIComponent(path));
