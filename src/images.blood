@@ -58,9 +58,11 @@ priv fn tag_end(html: str, start: u64) -> u64 {
     html.len()
 }
 
-/// `html` with each plain `<img>` that has smaller copies wrapped in a `<picture>` offering them.
-pub fn with_pictures(move html: str, sources: Map<str, str>) -> str {
-    if sources.is_empty() || !html.contains("<img ") { return html }
+/// `html` with each plain `<img>` that has smaller copies wrapped in a `<picture>` offering them. `phones`
+/// has the copies for phones, by static file, and `page` says where the addresses in `html` start.
+priv fn with_pictures(move html: str, sources: Map<str, str>, phones: Map<str, PhoneImage> = Map.new(), page: PhonePage = PhonePage { rel: "", at: "" }) -> str {
+    if (sources.is_empty() && phones.is_empty()) || !html.contains("<img ") { return html }
+    let ahead = if phones.is_empty() { Set.new() } else { preloaded_images(html, page) }
     let out = ""
     let done: u64 = 0u64
     let at: u64 = 0u64
@@ -78,8 +80,17 @@ pub fn with_pictures(move html: str, sources: Map<str, str>) -> str {
         let from = find_from(tag, 0u64, " src=\"") ?? tag.len()
         if from == tag.len() { continue }
         let to = find_from(tag, from + 6u64, "\"") ?? tag.len()
-        if sources.get_view(tag[from + 6u64..to].clone()) is .Some(tags) {
-            out.push("$before<picture>$tags$tag</picture>")
+        let src = tag[from + 6u64..to].clone()
+        let phone: Option<PhoneImage> = if phones.is_empty() { .None } else {
+            let file = image_file(decode_entities(src).trim().clone(), page.rel, page.at)
+            if ahead.contains(file) { .None } else { phones.lookup(file) }
+        }
+        if sources.get_view(src) is .Some(tags) {
+            let first = if phone is .Some(p) && p.pictured { p.source() } else { "" }
+            out.push("$before<picture>$first$tags$tag</picture>")
+            done = end
+        } else if phone is .Some(p) && !p.pictured && !tag.contains(" sizes=") && to < tag.len() && !src.trim().ends_with(",") {
+            out.push("$before${tag[0..to + 1u64]}${p.attributes(src)}${tag[to + 1u64..tag.len()]}")
             done = end
         }
     }
@@ -156,8 +167,8 @@ priv fn image_file(src: str, page: str, at: str) -> str {
 
 /// `html` with the size of its files on each `<img>` that lacks one, or `None` when nothing changes.
 /// An image with a class or style of its own is left alone: its look is up to the template that
-/// wrote it. `known` holds the sizes of files already read.
-priv fn with_sizes(html: str, page: str, static_dir: str, at: str, mut known: Map<str, Option<(u64, u64)>>) -> Option<str> needs { std.sys.Fs } {
+/// wrote it. `known` holds the sizes of files already read. Every image in `html` goes into `shown`.
+priv fn with_sizes(html: str, page: str, static_dir: str, at: str, mut known: Map<str, Option<(u64, u64)>>, mut shown: Set<str>) -> Option<str> needs { std.sys.Fs } {
     let out = ""
     let done: u64 = 0u64
     let from: u64 = 0u64
@@ -169,12 +180,13 @@ priv fn with_sizes(html: str, page: str, static_dir: str, at: str, mut known: Ma
         let tag = audit_parse_tag(html, start)
         from = tag.next
         if html.byte(tag.next - 1u64) != '>' { break }
+        let file = image_file(attr_text(tag, "src"), page, at)
+        if !file.is_empty() { shown.insert(file.clone()) }
         let own_look = false
         for name in ["class", "id", "style", "srcset", "sizes"] { if audit_find_attr_value(tag.attrs, name).is_some() { own_look = true } }
         let width = attr_text(tag, "width")
         let height = attr_text(tag, "height")
         if own_look || (!width.is_empty() && !height.is_empty()) { continue }
-        let file = image_file(attr_text(tag, "src"), page, at)
         if file.is_empty() { continue }
         if !known.contains(file) {
             let bytes = std.sys.Fs.read("$static_dir/$file") ?? Vec.new()
@@ -206,14 +218,15 @@ const MAX_SIDE: u64 = 1_000_000
 
 priv fn in_proportion(n: u64, to: u64, from: u64) -> u64 { std.num.max(1u64, (n * to + from / 2u64) / from) }
 
-/// Put sizes on the images in the text of `docs`, and note the pages that got some in `sized`.
-priv fn size_images(mut docs: Vec<Doc>, static_dir: str, at: str, mut known: Map<str, Option<(u64, u64)>>, mut sized: Set<str>) needs { std.sys.Fs } {
+/// Put sizes on the images in the text of `docs`, note the pages that got some in `sized`, and the images in `shown`.
+priv fn size_images(mut docs: Vec<Doc>, static_dir: str, at: str, mut known: Map<str, Option<(u64, u64)>>, mut sized: Set<str>, mut shown: Set<str>) needs { std.sys.Fs } {
     for i in 0..docs.len() {
-        if with_sizes(docs[i].html, docs[i].output_path, static_dir, at, mut known) is .Some(html) {
+        if with_sizes(docs[i].html, docs[i].output_path, static_dir, at, mut known, mut shown) is .Some(html) {
             docs[i].html = html.clone()
             sized.insert(docs[i].output_path.clone())
         }
     }
+    hero_images(docs, at, mut shown)
 }
 
 /// `html` with the rule that keeps the shape of its images at the start of the head.

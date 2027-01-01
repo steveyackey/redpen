@@ -67,6 +67,7 @@ test "image sizes: only plain images of the site get what they lack" {
         std.sys.Fs.make_dir_all("/s/i")?
         std.sys.Fs.write("/s/i/a b.png", img_png(40u32, 10u32)?)?
         let known: Map<str, Option<(u64, u64)>> = Map.new()
+        let shown: Set<str> = Set.new()
         for (tag, want) in [
             ("<img src=\"/i/a%20b.png\" alt=\"x > y\">", "<img src=\"/i/a%20b.png\" alt=\"x > y\" width=\"40\" height=\"10\">"),
             ("<img src=\"../../i/a b.png?v=1\" alt=\"\" />", "<img src=\"../../i/a b.png?v=1\" alt=\"\" width=\"40\" height=\"10\" />"),
@@ -74,10 +75,10 @@ test "image sizes: only plain images of the site get what they lack" {
             ("<img src=\"/i/a b.png\" width=\"20\">", "<img src=\"/i/a b.png\" width=\"20\" height=\"5\">"),
             ("<img src=\"/i/a b.png\" height=\"20\">", "<img src=\"/i/a b.png\" height=\"20\" width=\"80\">"),
         ] {
-            assert with_sizes("<p>$tag $tag</p>", "docs/x/index.html", "/s", "/team", mut known) == .Some("<p>$want $want</p>")
+            assert with_sizes("<p>$tag $tag</p>", "docs/x/index.html", "/s", "/team", mut known, mut shown) == .Some("<p>$want $want</p>")
         }
         for tag in ["<img src=\"/i/a b.png\" width=\"1\" height=\"9\">", "<img src=\"/i/a b.png\" width=\"50%\">", "<img src=\"/i/a b.png\" class=\"logo\">", "<img src=\"/i/a b.png\" srcset=\"/i/b.png 2x\">", "<img src=\"/i/gone.png\">", "<img src=\"https://x.y/i/a b.png\">", "<img src=\"//x.y/a.png\">", "<img alt=\"\">", "<img src=\"/i/a b.png\""] {
-            assert with_sizes(tag, "docs/x/index.html", "/s", "/team", mut known) is .None
+            assert with_sizes(tag, "docs/x/index.html", "/s", "/team", mut known, mut shown) is .None
         }
     }
 }
