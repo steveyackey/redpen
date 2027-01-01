@@ -339,7 +339,7 @@ fn Spec.push_json(s: Spec, mut out: str, id: yaml.NodeId, indent: str, depth: u6
             out.push("$indent]")
         },
         .Scalar => {
-            let text = s.doc.as_str(at) ?? ""
+            let text = s.scalar(at)
             if !(s.doc.scalar_style(at) is .Plain) { push_json_text(mut out, text) } else if s.doc.is_null(at) { out.push("null") } else if s.doc.as_bool(at) is .Some(b) { out.push(if b { "true" } else { "false" }) } else if is_json_number(text) { out.push(text) } else { push_json_text(mut out, text) }
         },
         _ => out.push("null"),

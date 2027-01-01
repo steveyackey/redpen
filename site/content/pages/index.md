@@ -6,7 +6,7 @@ updated: "2027-01-01"
 
 {{< hero >}}
 {{< hero-copy title="markdown in." accent="plain html out." >}}
-redpen is a static site generator written in Blood. It can build docs, sites, and blogs from Markdown, YAML, and HTML templates. Your content is generated as plain HTML and CSS. **JavaScript is optional** within redpen templates, making search capabilities more reactive. Each page is also published in Markdown for easy agent consumption.
+redpen is a static site generator written in [Blood](https://blood-lang.org/). It can build docs, sites, and blogs from Markdown, YAML, and HTML templates. Your content is generated as plain HTML and CSS. **JavaScript is optional** within redpen templates, making search capabilities more reactive. Each page is also published in Markdown for easy agent consumption.
 
 {{< buttons first="Get started" first_link="/docs/start/quickstart/" second="All install options" second_link="/docs/start/install/" >}}
 
@@ -65,7 +65,7 @@ redpen is free and open source. A star helps other people find it.
 {{< /band >}}
 
 {{< band >}}
-## what you can build.
+## what you get. {#what-you-can-build}
 
 {{< features >}}
 {{< feature icon="layers" >}}

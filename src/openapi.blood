@@ -6,6 +6,8 @@ namespace redpen
 
 struct Spec {
     doc: yaml.Doc
+    /// What stands in for U+FEFF in `doc`, if anything (`read_yaml`).
+    mark: str
     root: yaml.NodeId
     ops: Vec<ApiOp>
     /// In the order of the file. Every operation is in one.
@@ -33,7 +35,7 @@ struct Spec {
     problems: Vec<str>
 }
 
-priv fn bare_spec(move doc: yaml.Doc, root: yaml.NodeId) -> Spec { Spec { doc: doc, root: root, ops: Vec.new(), groups: Vec.new(), type_slugs: Map.new(), types: Map.new(), clashes: Vec.new(), internal: false, hide: Vec.new(), mixed: Vec.new(), secrets: Set.new(), hidden_tags: Set.new(), merges: false, problems: Vec.new() } }
+priv fn bare_spec(move doc: yaml.Doc, root: yaml.NodeId) -> Spec { Spec { doc: doc, mark: "", root: root, ops: Vec.new(), groups: Vec.new(), type_slugs: Map.new(), types: Map.new(), clashes: Vec.new(), internal: false, hide: Vec.new(), mixed: Vec.new(), secrets: Set.new(), hidden_tags: Set.new(), merges: false, problems: Vec.new() } }
 
 struct ApiOp {
     /// `GET`, or `HOOK` for a request that the API makes itself.
@@ -72,14 +74,15 @@ priv fn is_spec_name(name: str) -> bool {
 
 /// Read a file, or say what is wrong with it without a word of its content.
 priv fn read_spec(text: str) -> Result<Spec, str> {
-    let options = yaml.Options.default()
+    let options = yaml.Options {}
     options.max_nodes = 16_000_000u64
-    let doc = try { yaml.parse_with(text, options)? } catch {
+    let (doc, mark) = try { read_yaml(text, options)? } catch {
         yaml.Error { line, col, .. } => return .Err("line $line, column $col can't be read as YAML or JSON"),
     }
     let not_one = "it is not an OpenAPI file, which starts with `openapi: 3.1.0` or the like"
     let .Some(root) = doc.root_id() else { return .Err(not_one) }
     let spec = bare_spec(doc, root)
+    spec.mark = mark
     spec.internal = text.contains("x-internal")
     spec.merges = text.contains("<<")
     if !(spec.doc.kind(root) is .Map) { return .Err(not_one) }
@@ -117,7 +120,7 @@ fn Spec.mixes(s: Spec, id: yaml.NodeId) -> bool { !s.mixed.is_empty() && s.mixed
 fn Spec.at(s: Spec, id: yaml.NodeId, key: str) -> Option<yaml.NodeId> {
     let map = s.real(id)
     if !(s.doc.kind(map) is .Map) { return .None }
-    if s.doc.get(map, key) is .Some(found) {
+    if s.doc.get(map, if s.mark.is_empty() { key.clone() } else { key.replace(BOM, s.mark) }) is .Some(found) {
         let there = s.real(found)
         return if s.hides(there) { .None } else { .Some(there) }
     }
@@ -130,7 +133,8 @@ fn Spec.is_map(s: Spec, id: yaml.NodeId) -> bool { s.doc.kind(s.real(id)) is .Ma
 /// The text of a scalar, else nothing.
 fn Spec.scalar(s: Spec, id: yaml.NodeId) -> str {
     let real = s.real(id)
-    if s.doc.kind(real) is .Scalar { s.doc.as_str(real) ?? "" } else { "" }
+    let text = if s.doc.kind(real) is .Scalar { s.doc.as_str(real) ?? "" } else { "" }
+    if s.mark.is_empty() { text } else { text.replace(s.mark, BOM) }
 }
 
 fn Spec.text(s: Spec, id: yaml.NodeId, key: str) -> str { if s.at(id, key) is .Some(found) { s.scalar(found).trim().clone() } else { "" } }
