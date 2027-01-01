@@ -36,6 +36,7 @@ Then, unless --quick:
   - check the links in the Markdown copies (needs node)
   - check that the search page and `redpen search` rank alike (needs node)
   - run the files of the guides on scheduled posts and code docs (needs node)
+  - ask the API of the example on the docs site what its pages say (needs node)
 
 Options:
   --quick     skip the example builds/audits
@@ -145,6 +146,7 @@ if [ "$QUICK" -eq 0 ]; then
     start "search order: browser vs redpen search" node scripts/check-search.mjs site "$TMP/site" "$TMP/redpen"
     start "the timer in the guide on scheduled posts" node scripts/check-timer.mjs "$TMP/redpen"
     start "the script in the guide on code docs" node scripts/check-code-docs.mjs "$TMP/redpen"
+    start "the API of the example on the docs site" node scripts/check-example-api.mjs "$TMP/site"
     finish_steps
   fi
 fi
