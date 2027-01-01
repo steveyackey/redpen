@@ -6,6 +6,13 @@ llms: false
 toc_short: true
 ---
 
+## [0.40.1](https://github.com/steveyackey/redpen/compare/v0.40.0...v0.40.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* allow a site's own scripts on translated pages, and make one guide of the two on Blood components ([#101](https://github.com/steveyackey/redpen/issues/101)) ([60b9939](https://github.com/steveyackey/redpen/commit/60b9939936a661bb7a2945cf0bdff0ff6e8af1a6))
+
 ## [0.40.0](https://github.com/steveyackey/redpen/compare/v0.39.0...v0.40.0) (2027-01-01)
 
 
