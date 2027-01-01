@@ -46,6 +46,7 @@ spec.paths["/cookies"] = { get: { operationId: "cookies", security: [{ seat: [] 
 spec.paths["/headers"] = { get: { operationId: "headers", security: [{ key: [] }], parameters: [...HEADERS.map((name) => header(name, name === "User-Agent" ? "me (" : "")), header("x-key", "mine"), header("X-Trace", "é")], responses: answer } };
 spec.paths["/hidden"] = { post: { operationId: "hidden", requestBody: { content: { weird: { schema: text, example: "a\u2028b\u2029c\u0085d\ufeffe\u202ef\u2066\"g\"\nh" } } }, responses: answer } };
 spec.paths["/quoted"] = { post: { operationId: "quoted", requestBody: { content: { "multipart/form-data": { schema: { type: "object" }, example: { 'a"b': "c\u202ed", "tags[]": "e", "a b": "f" } } } }, responses: answer } };
+spec.paths["/odd"] = { post: { operationId: "odd", security: [], parameters: [header("Authorization", "ApiKey a b, c")], requestBody: { content: { "text/plain; a=b c": { schema: text, example: "x" } } }, responses: answer } };
 const site = path.join(work, "site");
 execFileSync(redpen, ["new", site], { stdio: "ignore" });
 fs.writeFileSync(path.join(site, "openapi.json"), JSON.stringify(spec));
@@ -58,7 +59,7 @@ const codesOf = (name) => {
   const group = html.slice(html.indexOf('<div class="tabs api-code"'), html.indexOf("</div></div></div>", html.indexOf('<div class="tabs api-code"')));
   return new Map([...group.matchAll(/<label[^>]*>([^<]*)<\/label><div class="tab-panel">[^]*?<code[^>]*>([^]*?)<\/code>/g)].map(([, title, code]) => [title, plain(code)]));
 };
-const names = [...SAME, "upload", "put-blob", "get-body", "two-ways", "search", "cookies", "headers", "hidden", "quoted"];
+const names = [...SAME, "upload", "put-blob", "get-body", "two-ways", "search", "cookies", "headers", "hidden", "quoted", "odd"];
 const codes = new Map(names.map((name) => [name, codesOf(name)]));
 fs.writeFileSync(path.join(work, "file.bin"), "bytes\0\r\n");
 

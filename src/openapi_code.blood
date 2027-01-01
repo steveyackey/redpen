@@ -244,11 +244,32 @@ priv const NET_BODY_HEADERS: str = " allow expires last-modified "
 /// Headers whose values .NET reads, so that `Add` refuses an example that is not a real one.
 priv const NET_READ_HEADERS: str = " accept accept-charset accept-encoding accept-language cache-control connection date expect from host if-match if-modified-since if-none-match if-range if-unmodified-since max-forwards pragma proxy-authorization range referer te trailer transfer-encoding upgrade user-agent via warning "
 
-/// Whether `kind` is a content type that .NET can read: `type/name`, with nothing else or with parameters.
+/// Whether `text` is a name as headers have them, which .NET reads without a complaint.
+priv fn is_header_word(text: str) -> bool {
+    if text.is_empty() { return false }
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if !(is_ascii_alpha(b) || is_ascii_digit(b) || b == '-' || b == '_' || b == '.' || b == '+' || b == '*') { return false }
+    }
+    true
+}
+
+/// Whether `kind` is a content type that .NET can surely read: `type/name`, with nothing else or with simple parameters.
 priv fn is_plain_type(kind: str) -> bool {
-    let name = kind[0u64..kind.find(";") ?? kind.len()].trim()
-    let parts = name.split("/")
-    parts.len() == 2u64 && !parts.any(|p| p.is_empty() || p.contains(" ") || p.contains(",") || !std.text.is_ascii(p))
+    let parts = kind.split(";")
+    let name = parts[0].trim().split("/")
+    if name.len() != 2u64 || name.any(|p| !is_header_word(p)) { return false }
+    for i in 1..parts.len() {
+        let pair = parts[i].trim().split("=")
+        if pair.len() != 2u64 || pair.any(|p| !is_header_word(p)) { return false }
+    }
+    true
+}
+
+/// Whether .NET may refuse to `Add` this header, because it reads the value. Of `Authorization` it wants a word and a token.
+priv fn net_reads(low: str, value: str) -> bool {
+    if low == "authorization" { return value.split(" ").len() != 2u64 || value.contains(",") }
+    NET_READ_HEADERS.contains(" $low ")
 }
 
 priv fn csharp_code(c: ApiCall) -> str {
@@ -266,7 +287,7 @@ priv fn csharp_code(c: ApiCall) -> str {
         if low == "content-type" { kind = value.clone() } else if low.starts_with("content-") || NET_BODY_HEADERS.contains(" $low ") {
             more.push("request.Content.Headers.TryAddWithoutValidation(${csharp_string(name)}, ${csharp_string(value)});\n")
         } else {
-            heads.push("request.Headers.${if NET_READ_HEADERS.contains(" $low ") { "TryAddWithoutValidation" } else { "Add" }}(${csharp_string(name)}, ${csharp_string(value)});\n")
+            heads.push("request.Headers.${if net_reads(low, value) { "TryAddWithoutValidation" } else { "Add" }}(${csharp_string(name)}, ${csharp_string(value)});\n")
         }
     }
     if !c.body.is_empty() { content = "new StringContent(${csharp_string(c.body)})" }
