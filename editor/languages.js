@@ -69,7 +69,8 @@ let original = '';
  * Safari calls no listeners in a frame without scripts.
  */
 function linksLeadNowhere(shown) {
-  for (const element of shown.querySelectorAll('[target]')) element.removeAttribute('target');
+  // Chrome asks the base only for links in HTML, not for those in an SVG.
+  for (const element of shown.querySelectorAll('a, area, [target]')) element.setAttribute('target', '_blank');
   shown.head.append(h('base', { target: '_blank' }));
 }
 
