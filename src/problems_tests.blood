@@ -114,6 +114,10 @@ test "headings: only a renamed heading takes its links along (LN3)" {
         // The words that a link highlights stay with it (issue 59).
         assert hd_turns(three, three.replace("## B", "## Bee"), "b:~:text=two")? == "bee:~:text=two"
         assert hd_turns(three, three.replace("## B", "## Bee"), ":~:text=B")? == ":~:text=B"
+        // A heading without an id takes no link to the page along.
+        let signs = "## !!!\n\none\n\n## B\n\ntwo\n"
+        assert hd_turns(signs, signs.replace("## !!!", "## Bee"), ":~:text=two")? == ":~:text=two"
+        assert hd_turns(signs, signs.replace("## !!!", "## Bee"), "")? == ""
         // Taken out: the first, and one in the middle.
         assert hd_turns(three, "## B\n\ntwo\n\n## C\n\nthree\n", "a")? == "a"
         assert hd_turns(three, "## A\n\none\n\n## C\n\nthree\n", "b")? == "b"
@@ -319,7 +323,9 @@ test "problems: the editor, check, and audit name the same broken links (LA2)" {
         let root = tmp.path().clone()
         pv_site(root)?
         write_text_file(root, "static/images/x.png", "not looked at")?
-        pv_write(root, "docs/guide/one.md", "title: One", "## Here\n\n[fine](two.md) [fine](#here) [fine](/images/x.png) [fine](/me/) [out](https://e.example/gone) [fine](two.md#:~:text=Two) [fine](#here:~:text=fine) [fine](#:~:text=fine)\n\n[page](gone.md)\n\n[head](two.md#nope)\n\n[own](#nowhere)\n\n[words](two.md#no:~:text=Two)\n\n[words](away.md#:~:text=Two)\n\n![Gone](/images/gone.png)\n\n`[code](gone.md)`")?
+        // An id that only the template has.
+        write_text_file(root, "templates/doc.html", PV_DOC.replace("<body>", "<body id=\"frame\">"))?
+        pv_write(root, "docs/guide/one.md", "title: One", "## Here\n\n[fine](two.md) [fine](#here) [fine](/images/x.png) [fine](/me/) [out](https://e.example/gone) [fine](two.md#:~:text=Two) [fine](#here:~:text=fine) [fine](two.md#frame:~:text=Two) [fine](#:~:text=fine)\n\n[page](gone.md)\n\n[head](two.md#nope)\n\n[own](#nowhere)\n\n[words](two.md#no:~:text=Two)\n\n[words](away.md#:~:text=Two)\n\n![Gone](/images/gone.png)\n\n`[code](gone.md)`")?
         // Nobody is sent to a draft, and its own links count once it is published.
         pv_write(root, "posts/hidden.md", "title: Hidden\ndate: 2026-02-01\ndraft: true", "[page](gone.md)")?
         let at = "content/docs/guide/one.md"

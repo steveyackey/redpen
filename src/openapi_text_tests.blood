@@ -43,6 +43,8 @@ test "openapi text: links lead somewhere or are plain text" {
     let links: Map<str, str> = Map.new()
     links.insert("#tag/Big stars", "/docs/api/#big-stars")
     assert api_html("[a](#tag/Big%20stars) [b](#section/Gone) [c](other.html) [d](/x/) [e](https://e.example)", 0u64, links) == "<p><a href=\"/docs/api/#big-stars\">a</a> b c <a href=\"/x/\">d</a> <a href=\"https://e.example\">e</a></p>\n"
+    // The words to highlight stay (issue 59).
+    assert api_html("[a](#tag/Big%20stars:~:text=x%20y) [b](#tag/Gone:~:text=x)", 0u64, links) == "<p><a href=\"/docs/api/#big-stars:~:text=x%20y\">a</a> b</p>\n"
     assert api_html("![a map](map.png)", 0u64, links) == "<p>a map</p>\n"
 }
 

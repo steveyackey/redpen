@@ -270,6 +270,8 @@ priv fn follow_headings(body: str, url: str, index: bool, renamed: RenamedIds, o
         let hash = value.find("#") ?? u64.MAX
         if hash == u64.MAX { continue }
         let id = link_id(value)
+        // Leads to the page. A heading without an id is no goal of it.
+        if id.is_empty() { continue }
         let id_end = start + hash + 1u64 + id.len()
         if !renamed.known.contains(id) { id = percent_decode(id) }
         if !renamed.known.contains(id) { continue }
