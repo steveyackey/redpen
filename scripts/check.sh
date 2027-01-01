@@ -146,7 +146,7 @@ if [ "$QUICK" -eq 0 ]; then
   if [ "$NODE" -eq 1 ]; then
     start "links in the Markdown copies" node scripts/check-copies.mjs "$TMP/blog" "$TMP/docs" "$TMP/site"
     start "search order: browser vs redpen search" node scripts/check-search.mjs site "$TMP/site" "$TMP/redpen"
-    start "the timer in the guide on scheduled posts" node scripts/check-timer.mjs "$TMP/redpen"
+    start "the files in the guides on deploying and scheduled posts" node scripts/check-timer.mjs "$TMP/redpen"
     start "the script in the guide on code docs" node scripts/check-code-docs.mjs "$TMP/redpen"
     start "the API of the example on the docs site" node scripts/check-example-api.mjs "$TMP/site"
     finish_steps
