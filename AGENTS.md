@@ -55,4 +55,4 @@ Every change gets an independent review before it merges. Run the `redpen-review
 
 - Fix what it finds, run the checks again, and have the fixes looked at too. If you disagree with a finding, say why in the pull request.
 - A finding that breaks sites, loses content, or weakens security, a failing check, or something important that the review could not verify means: do not merge.
-- A clean review is not permission to merge. The user decides. The release pull request (`chore(release): X.Y.Z`) is the exception: merging it publishes, and the owner has cleared agents that work for them to do it once they have tested the release, as `docs/releasing.md` describes.
+- A clean review is not permission to merge. The user decides. For the release pull request (`chore(release): X.Y.Z`), which publishes, the owner has given that permission in advance: agents that work for them may merge it once they have tested it as `docs/releasing.md` describes, unless the owner says to wait.

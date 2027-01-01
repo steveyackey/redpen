@@ -24,7 +24,7 @@ Examples: `feat: add per-section llms bundles`, `fix: prune stale tag pages`. A 
 `.github/workflows/release.yml` runs on pushes to `main` and on manual `workflow_dispatch` (with an existing tag, to build and upload its files again).
 
 1. **release-please** opens or updates the pull request `chore(release): X.Y.Z`. It holds the new `CHANGELOG.md` entry and the version in `package.blood`, `flake.nix`, `src/cli.blood` (`CLI_VERSION`), and `site/site.yaml`, which is the one that these docs show at the top. When nothing since the last release belongs in the notes, there is no pull request.
-2. A maintainer reads it and merges it.
+2. A maintainer reads it, tests it, and merges it.
 3. release-please creates the tag `vX.Y.Z` and the GitHub Release as a draft with these notes. The workflow attaches `scripts/install.sh` and `scripts/install.ps1`.
 4. The macOS and Linux programs are built, all on Linux, and uploaded to the draft. The macOS program then runs on a Mac, when GitHub has one free.
 5. A **publish** job downloads the files of the draft, verifies their checksums, and runs the Linux program. It waits up to five minutes for the check on a Mac: a failure there stops the release, and a missing Mac does not. Then, it makes the release the latest one and installs it from the public addresses. If a build failed, the release stays a draft, and the previous release stays the latest.
@@ -110,7 +110,7 @@ Illustrative JSON results, outside a site:
 
 1. Give each pull request a Conventional Commit title, and keep version files untouched.
 2. Run the local gate before merging: `scripts/check.sh` (sync checks, version check, `blood check`, `blood test`, `blood lint`, example builds, and audits).
-3. Squash and merge. To release, merge the release pull request, and wait for the release workflow to finish.
+3. Squash and merge. To release, test and merge the release pull request, and wait for the release workflow to finish.
 4. Confirm the GitHub Release has the tag, `CHANGELOG.md` entry, `install.sh`, `install.ps1`, three tarballs, one zip, and four `.sha256` files.
 5. Smoke-test installation and `redpen update --check` from a release binary if needed.
 

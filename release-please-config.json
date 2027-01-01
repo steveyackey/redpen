@@ -11,6 +11,7 @@
     }
   },
   "separate-pull-requests": true,
+  "always-update": true,
   "pull-request-title-pattern": "chore(release): ${version}",
   "pull-request-header": "Merging this publishes the release. Until then, it collects what was merged to `main`."
 }
