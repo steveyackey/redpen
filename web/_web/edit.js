@@ -4,7 +4,15 @@
 {
   // Another tab can open another site. Then nothing of this page may be written there.
   const plain = globalThis.fetch;
-  globalThis.fetch = (input, options = {}) => plain(input, typeof input === 'string' && input.startsWith('/_redpen/') ? { ...options, headers: { ...options.headers, 'X-Redpen-Site': SITE } } : options);
+  globalThis.fetch = async (input, options = {}) => {
+    if (typeof input !== 'string' || !input.startsWith('/_redpen/')) return plain(input, options);
+    const response = await plain(input, { ...options, headers: { ...options.headers, 'X-Redpen-Site': SITE } });
+    if (options.method === 'POST' && input.startsWith('/_redpen/api/publish')) setTimeout(look);
+    return response;
+  };
+  // The browser stops the worker when it likes, and the stream of news then falls silent without an error.
+  const look = async () => { const response = await plain('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); };
+  setInterval(() => { if (!document.hidden) look(); }, 10000);
   const ask = async (action, body) => {
     const response = await fetch('/_web/api/' + action, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { 'X-Redpen-Edit': '1' } });
     const answer = await response.json();

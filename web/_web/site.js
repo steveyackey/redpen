@@ -43,7 +43,7 @@ let compiled = null;
 export class Site {
   /**
    * `place` is `{ id, api, repo, branch, dir, head, tree, files, rules, outside, sent }`: what was opened, the branch as
-   * it was then, and the commit of a Publish whose end nobody knows yet. `now` has each file as redpen has it, and
+   * it was then, and the commits of each Publish whose end nobody knows yet. `now` has each file as redpen has it, and
    * `changes` what was written since, as it is stored. `turn` counts changes. `tell` is called with news for the open pages.
    */
   constructor(place, token, tell) { Object.assign(this, { place, tell, github: new GitHub({ ...place, token }), now: new Map(), changes: new Map(), turn: 0, busy: Promise.resolve(), notes: [], unkept: false, dead: false }); }
@@ -210,11 +210,14 @@ export class Site {
   /** Find out how the last Publish ended, when its answer was lost. Returns what to say when that is not the end of it. */
   async answered() {
     const { sent, head: before } = this.place;
-    if (!sent) return null;
+    if (!sent?.length) return null;
     let head;
     try { head = await this.github.head(this.place.branch); } catch (error) { return { end: 'unsure', why: 'The connection broke during the last Publish, so it may be online or not. Try again when GitHub can be reached: nothing goes online twice. ' + error.message }; }
-    if (head !== sent.sha && head !== before) return this.join(head);
-    await this.settle(head === before ? {} : { head, tree: sent.tree, files: this.withChanges(sent.changes) });
+    // It may still arrive, so it is not forgotten before the branch moves.
+    if (head === before) return null;
+    const mine = sent.find((one) => one.sha === head);
+    if (!mine) return this.join(head);
+    await this.settle({ head, tree: mine.tree, files: this.withChanges(mine.changes) });
     return null;
   }
 
@@ -242,13 +245,14 @@ export class Site {
     const first = changes[0].path, title = docs.find((doc) => doc.path === first)?.title, more = changes.length - 1;
     const message = 'Update ' + (title ? `“${title}”` : first) + (more ? ` and ${more} more ${more === 1 ? 'file' : 'files'}` : '');
     const made = await this.github.commit({ ...this.place, changes: changes.map((one) => ({ ...one, path: this.inRepository(one.path) })), message });
-    const sent = { ...made, changes: changes.map(({ path, mode, sha }) => ({ path, mode, sha })) }, place = { ...this.place, sent };
+    const sent = { ...made, changes: changes.map(({ path, mode, sha }) => ({ path, mode, sha })) }, before = this.place, place = { ...before, sent: [...before.sent ?? [], sent] };
     await this.stored(() => ({ put: [['place', place]] }));
     this.place = place;
     try { if (!await this.github.move(place.branch, made.sha)) return { end: 'moved' }; } catch (error) {
       if (!error.lost) {
         // GitHub said no, so there is nothing to find out.
-        await this.settle({});
+        this.place = before;
+        await this.stored(() => ({ put: [['place', before]] }));
         throw error;
       }
       // GitHub may have done it all the same.
@@ -281,10 +285,10 @@ export class Site {
       const theirs = [...new Set([...place.files.keys(), ...next.files.keys()])].filter((path) => !isTrash(path) && place.files.get(path)?.sha !== next.files.get(path)?.sha);
       this.place = { ...place, outside: next.outside };
       const contents = await this.contents(theirs.filter((path) => next.files.has(path)), head, next.files);
-      const result = new Map(), clash = {}, sent = new Map(place.sent?.changes.map((one) => [one.path, one.sha]));
+      const result = new Map(), clash = {}, sent = (path, sha) => place.sent?.some(({ changes }) => changes.some((one) => one.path === path && one.sha === sha));
       for (const path of theirs) {
         // This came from here, by a Publish whose answer was lost. What was done to the file since is newer.
-        if (sent.has(path) && sent.get(path) === next.files.get(path)?.sha) { result.set(path, this.now.get(path) ?? null); continue; }
+        if (sent(path, next.files.get(path)?.sha)) { result.set(path, this.changes.has(path) ? this.changes.get(path).bytes : this.now.get(path) ?? null); continue; }
         const ours = mine.get(path), new_ = contents.get(path) ?? null;
         if (!ours || ours.id === (next.files.get(path)?.sha ?? '')) { result.set(path, new_); continue; }
         const before = place.files.has(path) && !LATER.test(path) ? (await this.bytes([[this.inRepository(path), place.files.get(path).sha]], place.head)).values().next().value : null;

@@ -45,6 +45,8 @@ const actions = {
     const place = await get('place');
     await alone(async (site) => {
       let given = new Set();
+      // The form can't show the token that is here already.
+      if (!token && place?.repo === repo) token = await get('token');
       if (place) {
         const again = place.repo === repo && place.dir === plainDir(dir) && (!branch || branch === place.branch);
         try {
@@ -67,7 +69,7 @@ const actions = {
     if (!place) return { open: false };
     const changes = await allChanges(), site = await working().catch(() => null), { repo, branch, dir } = place;
     const files = site ? await site.differences().then(({ out, ignored }) => out.size + ignored.length) : [...changes.keys()].filter((path) => !path.startsWith('.redpen-trash/')).length;
-    return { open: true, repo, branch, dir, signed: !!await get('token'), changes: files || (place.sent ? 1 : 0), seen: [...changes.values()].map((one) => one.stamp), notes: site?.notes ?? [] };
+    return { open: true, repo, branch, dir, signed: !!await get('token'), changes: files || (place.sent?.length ? 1 : 0), seen: [...changes.values()].map((one) => one.stamp), notes: site?.notes ?? [] };
   },
   async close({ seen }) { await alone(async () => { await Site.forget(new Set(seen)); open = null; }); },
   async branches() { return { branches: await (await working()).github.branches() }; },
@@ -108,7 +110,7 @@ async function answer(request, url) {
   const site = await working(), api = url.pathname.startsWith('/_redpen/api/');
   if (!site) return api ? json({ error: 'No site is open.' }, 409) : Response.redirect('/_web/');
   const from = request.headers.get('X-Redpen-Site');
-  if (from && from !== site.place.id) return json({ error: 'Another site or branch was opened in this browser, so this page can’t be saved any more. Copy what you wrote since, and load the page again.' }, 409);
+  if (from && from !== site.place.id) return json({ error: 'Another site or branch was opened in this browser, so this page can’t be saved any more. Copy what you wrote since, and load the page again.' }, 410);
   // Nobody may take for saved what is only in memory.
   if (site.unkept) await site.keep();
   if (url.pathname === '/_redpen/events') return events(site, url);
