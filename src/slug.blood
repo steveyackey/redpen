@@ -186,6 +186,14 @@ priv fn serve_hex_value(b: u8) -> u8 {
     255u8
 }
 
+/// The id that the address `value` leads to, as it is written there, or nothing. Browsers take `:~:` and what
+/// follows it, such as the words to highlight in `#setup:~:text=Run`, as orders to themselves and not as part of the id.
+priv fn link_id(value: str) -> str {
+    let hash = value.find("#") ?? return ""
+    let rest = value[hash + 1u64..value.len()].clone()
+    rest[0u64..rest.find(":~:") ?? rest.len()].clone()
+}
+
 /// True when the value begins with a URI scheme (`http:`, `mailto:`, `javascript:`, ...).
 pub fn has_url_scheme(v: str) -> bool {
     if v.is_empty() || !is_ascii_alpha(v.byte(0)) { return false }
