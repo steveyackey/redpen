@@ -42,7 +42,9 @@ jobs:
           PLAYWRIGHT: /tmp/playwright/node_modules/playwright
         run: |
           mkdir /tmp/playwright && (cd /tmp/playwright && npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.63.0 >/dev/null && npx playwright install --with-deps webkit >/dev/null)
-          node scripts/debug-sw.mjs /tmp/web
-          free -m
-          for n in 1 2 3; do echo "== $n"; DEBUG=pw:browser node scripts/debug-webkit.mjs /tmp/redpen /tmp/web webkit > /tmp/o.txt 2>&1 || true; grep -v "^ok" /tmp/o.txt | cut -c1-400 | tail -90; done
-          sudo dmesg | tail -15
+          ls -la /var/crash; cat /proc/sys/kernel/core_pattern
+          export SHOTS=/tmp/sh; mkdir -p /tmp/sh
+          for n in $(seq 14); do
+            DEBUG=pw:browser node scripts/debug-webkit.mjs /tmp/redpen /tmp/web webkit > /tmp/o.txt 2>&1 || { echo "== $n FAILED"; grep -v "^ok\|CRITICAL\|Refused\|\[err\] $" /tmp/o.txt | cut -c1-500 | tail -40; sudo dmesg | grep -iv "fstab\|audit" | tail -8; ls -la /var/crash; coredumpctl list --no-pager 2>/dev/null | tail -5; }
+          done
+          echo "== end"
