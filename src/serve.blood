@@ -208,15 +208,15 @@ priv fn reply_bytes(reply: Reply, head_only: bool) -> std.bytes.Bytes {
 pub fn asked_range(range: str, size: u64) -> Option<(u64, u64)> {
     if !range.starts_with("bytes=") || range.contains(",") { return .None }
     let part = range["bytes=".len()..range.len()].trim()
-    let dash = part.find("-") catch { _ => return .None }
+    let dash = part.find("-") catch { std.NotFound { .. } => return .None }
     let first = part[0..dash].trim()
     let last = part[dash + 1u64..part.len()].trim()
     if first.is_empty() {
-        let count = (std.num.parse_u64(last) catch { _ => return .None })
+        let count = (std.num.parse_u64(last) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None })
         return .Some((size - std.num.min(count, size), size))
     }
-    let start = (std.num.parse_u64(first) catch { _ => return .None })
-    let end = if last.is_empty() { size } else { (std.num.parse_u64(last) catch { _ => return .None }) }
+    let start = (std.num.parse_u64(first) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None })
+    let end = if last.is_empty() { size } else { (std.num.parse_u64(last) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }) }
     if !last.is_empty() {
         if end < start { return .None }
         end = if end >= size { size } else { end + 1u64 }
