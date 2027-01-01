@@ -35,7 +35,7 @@ Everything in **Free**, plus shared drafts.
 ```
 
 
-In [`redpen edit`](editor.md) the component is in the {{< kbd >}}/{{< /kbd >}} menu, shows as it will look on the page, and has a form for its fields.
+In [`redpen edit`](editor.md) the component is in the {{< kbd >}}/{{< /kbd >}} menu, shows as it will look on the page, also after its template changed, and has a form for its fields.
 
 ## Template
 

@@ -362,17 +362,38 @@ function forceField(field, text) {
   if (inside) { selection().selectAllChildren(node); selection().collapseToEnd(); }
 }
 
-/** Show components as their templates are now, such as after a hook wrote one. Nobody types in those without text of their own. */
+/** Whether two drawings of a component look the same, apart from what the editor or a click did to them. */
+function sameDrawing(one, other) {
+  const [a, b] = [one, other].map((element) => {
+    const copy = element.cloneNode(true);
+    delete copy.dataset.rpId;
+    copy.classList.remove('rp-picked', 'rp-new');
+    if (!copy.className) copy.removeAttribute('class');
+    for (const fold of [copy, ...copy.querySelectorAll('details')]) if (fold.tagName === 'DETAILS') fold.open = false;
+    copy.normalize();
+    return copy;
+  });
+  return a.isEqualNode(b);
+}
+
+/** Draw the site's own components again whose templates changed, such as when a hook wrote them. Those around text of the page stay. */
 async function redrawComponents() {
-  for (const element of root.querySelectorAll('[data-rp-name][data-rp-md]')) {
+  const here = root;
+  const inline = (element) => element.tagName === 'RP-INLINE';
+  const all = () => [...root.querySelectorAll('[data-rp-name][data-rp-md], rp-inline[data-rp-md]:not([data-rp-note])')].filter((element) => inline(element) || componentOf(element.dataset.rpName)?.custom);
+  // Each of them stands alone here, and what is in a line stands behind a letter.
+  const wanted = new Set(all().map((element) => (inline(element) ? 'x ' : '') + element.dataset.rpMd));
+  if (!wanted.size) return;
+  const { blocks } = await rendered([...wanted].join('\n\n'));
+  if (root !== here || !here.isConnected || app.viewing) return;
+  const drawn = new Map(blocks.filter((block) => block.kind === 'shortcode' && block.open === undefined).map((block) => [block.src, block]));
+  const pieces = new Map(blocks.filter((block) => block.kind !== 'shortcode').flatMap((block) => [...buildBlock(block).querySelectorAll('rp-inline')]).map((piece) => [piece.dataset.rpMd, piece]));
+  for (const element of all()) {
     const { rpMd } = element.dataset;
-    const { blocks } = await rendered(rpMd);
-    const fresh = page.createElement('template');
-    fresh.innerHTML = blocks[0]?.html ?? '';
-    const now = fresh.content.querySelector('[data-rp-md]') ?? fresh.content;
-    const shown = page.createElement('div');
-    shown.append(page.importNode(now, true));
-    if (element.isConnected && element.dataset.rpMd === rpMd && shown.innerHTML && shown.innerHTML !== element.innerHTML) element.replaceChildren(...shown.childNodes);
+    const made = inline(element) ? pieces.get(rpMd)?.cloneNode(true) : drawn.has(rpMd) && buildBlock(drawn.get(rpMd));
+    // Someone may be typing in its title. It is drawn again with the next change.
+    if (!made || sameDrawing(element, made) || elementAt(selection().anchorNode)?.closest('[data-rp-text]') && element.contains(selection().anchorNode)) continue;
+    if (inline(element)) element.replaceChildren(...made.childNodes); else swapComponent(element, made);
   }
 }
 
