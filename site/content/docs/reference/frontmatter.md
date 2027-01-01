@@ -68,6 +68,7 @@ Series context (`series`, `series_name`, `has_series`) is built on post pages ev
 | `section_order` | number | derived | On a section `index.md`, or on the first doc in the section that sets it, orders sections; fallback `1000`; root is always first |
 | `openapi` | string | none | An OpenAPI file, ending in `.yaml`, `.yml`, or `.json`. The page becomes the start of [pages about that API](../guides/api-docs.md). With a `/` in front, the path starts at the folder of the site, else at the folder of the page. New in 0.37 |
 | `playground` | bool | `false` | On a page with `openapi`: readers can [send requests](../guides/api-docs.md#let-readers-try-it) from the pages of the endpoints. New in 0.37 |
+| `code_languages` | list | all | On a page with `openapi`: the [languages of the example requests](../guides/api-docs.md#languages-of-the-examples), in their order. New in 0.38 |
 
 Section ordering: root section, then `section_order`, then section slug. Page ordering: section `index.md` first, then `order`, then title. A hidden section `index.md` still defines a section landing route and can carry `section_title`/`section_order`. See [Docs sites](../guides/docs-sites.md).
 

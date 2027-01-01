@@ -1,0 +1,124 @@
+/// Tests of `src/openapi_code.blood`. That the programs compile and send the right request is checked in
+/// `scripts/check-examples.mjs`.
+namespace redpen
+
+test "example languages: a name, a title, and the names of code blocks all work" {
+    for (given, known) in [("curl", "curl"), ("JavaScript", "javascript"), ("js", "javascript"), (" Py ", "python"), ("golang", "go"), ("rs", "rust"), ("C#", "csharp"), ("cs", "csharp"), ("Blood", "blood")] { assert example_language(given) == .Some(known.clone()) }
+    for given in ["", " ", "sh", "java", "kotlin", "go golang", "curl curl"] { assert example_language(given) is .None }
+}
+
+priv fn languages_of(line: str) -> (str, str) fails { yaml.Error } {
+    let fields = parse_yaml_value("title: T\n$line\n")?
+    (std.text.join(api_languages(fields), " "), api_languages_problem(fields))
+}
+
+test "example languages: the setting decides which show and in what order, and a mistake is named" {
+    let all = "curl javascript python go rust csharp blood"
+    assert languages_of("")? == (all, "")
+    assert languages_of("code_languages: [python, C#, curl]")? == ("python csharp curl", "")
+    for (line, why) in [("[python, java]", "`java`"), ("[go, golang]", "`golang` twice"), ("[]", "is empty"), ("", "is empty"), ("go", "as a list"), ("[go, 1]", "not a name")] {
+        let problem = languages_of("code_languages: $line")?.1
+        assert problem.contains(why)
+    }
+}
+
+/// A call with one body of `text`.
+priv fn text_call(text: str) -> ApiCall {
+    let c = a_call()
+    c.body = text.clone()
+    c.json = false
+    c.headers = Vec.new()
+    c
+}
+
+test "example languages: a request in Go, Rust, C#, and Blood" {
+    let c = a_call()
+    assert go_code(c).contains("\tbody := strings.NewReader(`{\n  \"a\": \"it's null\",\n  \"b\": null\n}`)\n\treq, err := http.NewRequest(\"PATCH\", \"https://api.example/a?x=it's\", body)")
+    assert rust_code(c).contains(".patch(\"https://api.example/a?x=it's\")\n        .header(\"Authorization\", \"Bearer TOKEN\")") && rust_code(c).contains(".body(r#\"{\n  \"a\"")
+    assert csharp_code(c).contains("new HttpRequestMessage(HttpMethod.Patch, \"https://api.example/a?x=it's\");\nrequest.Headers.Add(\"Authorization\", \"Bearer TOKEN\");") && csharp_code(c).contains("new StringContent(\"\"\"\n    {\n      \"a\"")
+    assert blood_code(c).contains("http.ClientRequest.patch(\"https://api.example/a?x=it's\")\n            .with_json_body(r#\"{\n  \"a\"") && !blood_code(c).contains("Content-Type")
+    // Only what is needed is there.
+    c = text_call("")
+    c.method = "GET"
+    c.answers_json = false
+    assert go_code(c) == "package main\n\nimport (\n\t\"fmt\"\n\t\"log\"\n\t\"net/http\"\n)\n\nfunc main() {\n\tres, err := http.Get(\"https://api.example/a?x=it's\")\n\tif err != nil {\n\t\tlog.Fatal(err)\n\t}\n\tdefer res.Body.Close()\n\tfmt.Println(res.Status)\n}"
+    assert csharp_code(c) == "using var client = new HttpClient();\nusing var response = await client.GetAsync(\"https://api.example/a?x=it's\");\nConsole.WriteLine((int)response.StatusCode);"
+    c.method = "PURGE"
+    assert blood_code(c) == "// The http package of Blood can't send PURGE yet." && rust_code(c).contains(".request(\"PURGE\".parse()?, ")
+}
+
+test "example languages: no text ends the string it is in" {
+    assert blood_string("a$$b") == "\"a$$$$b\"" && rust_string("a$$b\u{1}\u{7f}") == "\"a$$b\\u{01}\\u{7f}\""
+    assert rust_string("say \"#hi\"##") == "r###\"say \"#hi\"##\"###"
+    assert go_string("a\n`b`") == "\"a\\n`b`\"" && go_string("a\nb") == "`a\nb`"
+    assert csharp_string("\"\"\"\n\"\"\"\"") == "\"\"\"\"\"\n    \"\"\"\n    \"\"\"\"\n    \"\"\"\"\""
+    // A carriage return would be lost in a raw string.
+    for made in [go_string("a\r\n\"b"), rust_string("a\r\n\"b"), csharp_string("a\r\n\"b"), blood_string("a\r\n\"b")] { assert made == "\"a\\r\\n\\\"b\"" }
+}
+
+test "example languages: characters that nobody sees are numbers" {
+    for (char, hex) in [("\u{2028}", "2028"), ("\u{85}", "0085"), ("\u{feff}", "feff"), ("\u{202e}", "202e"), ("\u{2066}", "2066")] {
+        for made in [go_string("a\n$char"), csharp_string("a\n$char")] { assert made == "\"a\\n\\u$hex\"" }
+        for made in [rust_string("a\n$char"), blood_string("a\n$char")] { assert made == "\"a\\n\\u{$hex}\"" }
+    }
+}
+
+test "example languages: headers with one name are one, and .NET takes values that are only examples" {
+    assert joined_headers([("Cookie", "a=1"), ("X-Key", "KEY"), ("cookie", "b=2"), ("x-key", "mine")]) == [("Cookie", "a=1; b=2"), ("X-Key", "KEY, mine")]
+    let c = text_call("")
+    c.method = "GET"
+    c.headers = [("If-Match", "IF_MATCH"), ("Expires", "x"), ("X-Key", "KEY"), ("Content-Type", "weird")]
+    let code = csharp_code(c)
+    for part in ["request.Headers.TryAddWithoutValidation(\"If-Match\"", "request.Headers.Add(\"X-Key\"", "request.Content = new ByteArrayContent([]);", "request.Content.Headers.TryAddWithoutValidation(\"Expires\"", "TryAddWithoutValidation(\"Content-Type\", \"weird\")"] { assert code.contains(part) }
+}
+
+test "example languages: a translation leaves the choice to the page that it translates" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        ad_site("/s", PLANETS, "languages: [en, de]\n")?
+        let of = "title: The API\ndescription: Calls\nopenapi: /openapi.yaml\ncode_languages: [go, curl]"
+        pv_write("/s", "docs/api/index.md", of, "Start here.")?
+        write_text_file("/s", "content/translations/de/docs/api/index.md", "---\ntitle: Die API\ncode_languages: [rust]\n---\n\nHallo.\n")?
+        let page = ad_built("/s")?.lookup("de/docs/api/list-planets/index.html") ?? ""
+        assert page.contains(">Go</label>") && !page.contains(">Rust</label>")
+        assert cli_test_run(["check", "/s"]).1.contains("`code_languages` does nothing in a translation")
+    }
+}
+
+test "example languages: the pages show what the setting says, and the first one is in the Markdown copy" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ad_site("/s", PLANETS)?
+        let usual = ad_built("/s")?.lookup("docs/api/list-planets/index.html") ?? ""
+        for title in ["curl", "JavaScript", "Python", "Go", "Rust", "C#", "Blood"] { assert usual.contains(">$title</label>") }
+        pv_write("/s", "docs/api/index.md", "title: The API\ndescription: Calls\nopenapi: /openapi.yaml\ncode_languages: [Go, curl]", "Start here.")?
+        let files = ad_built("/s")?
+        let page = files.lookup("docs/api/list-planets/index.html") ?? ""
+        assert (page.find(">Go</label>") ?? 0u64) < (page.find(">curl</label>") ?? 0u64) && !page.contains(">Python</label>") && !page.contains(">Blood</label>")
+        assert (files.lookup("docs/api/list-planets/index.md") ?? "").contains("```go\npackage main")
+        pv_write("/s", "docs/api/index.md", "title: The API\ndescription: Calls\nopenapi: /openapi.yaml\ncode_languages: [Go, Cobol]", "Start here.")?
+        let problem = ad_problem("/s")
+        assert problem.contains("content/docs/api/index.md") && problem.contains("`Cobol`")
+    }
+}
+
+test "example languages: the script that remembers the choice comes only with other scripts, and only where there is a choice" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ad_site("/s", PLANETS)?
+        let none = ad_built("/s")?
+        for rel in none.keys_view() { assert !rel.contains("_assets/api.") && !(none.lookup(rel) ?? "").contains("_assets/api.") }
+        ad_site("/s", PLANETS, "page_script: true\n")?
+        for (more, here) in [("", true), ("\nplayground: true", true), ("\ncode_languages: [go]", false)] {
+            pv_write("/s", "docs/api/index.md", "title: The API\ndescription: Calls\nopenapi: /openapi.yaml$more", "Start here.")?
+            let files = ad_built("/s")?
+            assert files.lookup(api_script_path()) == .Some(API_JS.clone())
+            assert (files.lookup("docs/api/list-planets/index.html") ?? "").contains(api_script_tag("/sub")) == here
+            assert !(files.lookup("docs/api/index.html") ?? "").contains(api_script_tag("/sub")) && !(files.lookup("index.html") ?? "").contains(api_script_tag("/sub"))
+            assert ad_audit("/s")? == Vec.new<str>()
+        }
+        // No other page may have it, and nobody may change it.
+        let home = std.sys.Fs.read_text("/s/public/index.html")?
+        write_text_file("/s/public", "index.html", home.replace("<head>", "<head>${api_script_tag("/sub")}"))?
+        write_text_file("/s/public", api_script_path(), "x()")?
+        let said = ad_audit("/s")?
+        assert said.any(|p| p.starts_with("index.html")) && said.any(|p| p.starts_with(api_script_path()))
+    }
+}

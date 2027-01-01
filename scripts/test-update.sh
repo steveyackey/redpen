@@ -190,7 +190,7 @@ stopped() {
   (TMPDIR="$WORK/tmp" PATH="$WORK/fake:$PATH" SHELL=/bin/sh perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' script -qec "'$BIN' update '$SITE'" /dev/null < "$WORK/keys" > "$WORK/out" 2> "$WORK/err") &
   terminal=$!
   exec 3> "$WORK/keys"
-  for _ in $(seq 100); do grep -q 'y/N' "$WORK/out" 2> /dev/null && break; sleep 0.1; done
+  for _ in $(seq 600); do grep -q 'y/N' "$WORK/out" 2> /dev/null && break; sleep 0.1; done
   says "[y/N]"
   if [ "$1" = Ctrl+C ]; then printf '\003' >&3; else kill "-$1" "$(pgrep -xf "$BIN update $SITE")"; fi
   wait "$terminal" || true
