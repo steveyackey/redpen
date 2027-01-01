@@ -63,7 +63,7 @@ async function openEngine(name) {
     return page.emulateMedia({ colorScheme: value("prefers-color-scheme"), reducedMotion: value("prefers-reduced-motion"), contrast: value("prefers-contrast"), forcedColors: value("forced-colors") });
   };
   const does = {
-    "Input.insertText": ({ text }) => text.includes("\n") ? page.keyboard.insertText(text) : page.keyboard.type(text),
+    "Input.insertText": ({ text }) => text === "\n" ? page.keyboard.press("Enter") : text.includes("\n") ? page.keyboard.insertText(text) : page.keyboard.type(text),
     "Input.dispatchMouseEvent": ({ type, x, y, clickCount = 1, deltaX = 0, deltaY = 0, modifiers = 0 }) => held(modifiers, async () => {
       // One long step is no drag in Firefox. And there three presses are a triple click only if they come as one.
       await page.mouse.move(x, y, { steps: type === "mouseMoved" ? 3 : 1 });
