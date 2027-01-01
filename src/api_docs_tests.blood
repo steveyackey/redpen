@@ -272,7 +272,7 @@ test "api docs: the editor lists, searches, changes, and moves only pages with a
         assert list.contains("content/docs/api/index.md") && !list.contains(MADE_END) && !list.contains("\"title\":\"Things\"")
         assert docs_below(p, "api") == ["content/docs/api/index.md"]
         assert docs_to_replace_in(p).filter(|d| doc_file(p.cfg, d).contains("openapi")).is_empty()
-        assert !find_text(p, "every bolt list things").body.to_str()?.contains(MADE_END)
+        assert !find_text(p, "every bolt list things", 50u64).body.to_str()?.contains(MADE_END)
         assert Preview.source_of(p, "docs/api/list-things/index.html") == .None
         // Moving the section takes its page along, and the API with it.
         let _ = move_section(mut p, "api", "calls")?
