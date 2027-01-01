@@ -1,9 +1,13 @@
 // Changing several pages at once: selecting them in the page list, and what can be done with them.
 
-/** Paths of the selected pages, or null when the list opens pages as usual. */
+/** Paths of the selected pages. Null when the bar opens pages as usual and there is no wide list. */
 let chosenPages = null;
 /** The box that was clicked last. Shift selects everything up to the next one. */
 let lastChosen = null;
+/** Whether the rows of the bar have boxes. The wide list always has them. */
+const choosing = () => !!chosenPages && !app.listing;
+/** Changes to more pages than this ask first. */
+const MANY = 5;
 /** The pages the list is about now, also those behind a "Show more" button. */
 let inList = [];
 
@@ -11,23 +15,36 @@ function startChoosing(path) {
   chosenPages = new Set(path ? [path] : []);
   lastChosen = path ?? null;
   drawTree();
-  const boxes = [...$('tree').querySelectorAll('input')];
+  const boxes = boxesNow();
   const near = path ?? app.doc?.path;
   (boxes.find((box) => box.value === near) ?? boxes[0])?.focus();
   say('Select pages. Escape ends the selection.');
 }
 
+/** Where the keyboard goes when what it was on is gone from the wide list. */
+const aboveRows = () => listed.every.disabled ? listed.input : listed.every;
+
 function stopChoosing() {
+  if (app.listing) {
+    chosenPages.clear();
+    markChosen();
+    // The button that was pressed is gone.
+    if (document.activeElement === document.body) aboveRows().focus({ preventScroll: true });
+    return;
+  }
   chosenPages = null;
   drawTree();
   ($('tree').querySelector('[aria-current]') ?? $('filter')).focus();
 }
 
-/** A row of the list with a box to check. */
-function choiceRow(doc, className, ...content) {
-  return h('label', { className, title: doc.path }, h('input', { type: 'checkbox', value: doc.path, checked: chosenPages.has(doc.path), onclick: (event) => {
+/** The boxes of the list that is used for selecting. */
+const boxesNow = () => [...(app.listing ? listed.table : $('tree')).querySelectorAll('input[value]:not([name])')];
+
+/** A box that selects a page, and with Shift all up to the one that was clicked before. */
+function choiceBox(doc, label) {
+  return h('input', { type: 'checkbox', value: doc.path, 'aria-label': label, checked: chosenPages.has(doc.path), onclick: (event) => {
     const { value: path, checked } = event.target;
-    const boxes = [...$('tree').querySelectorAll('input')];
+    const boxes = boxesNow();
     const from = event.shiftKey ? boxes.findIndex((box) => box.value === lastChosen) : -1;
     const to = boxes.indexOf(event.target);
     for (const box of from < 0 ? [event.target] : boxes.slice(Math.min(from, to), Math.max(from, to) + 1)) {
@@ -35,20 +52,28 @@ function choiceRow(doc, className, ...content) {
       if (checked) chosenPages.add(box.value); else chosenPages.delete(box.value);
     }
     lastChosen = path;
-    drawChoice();
-  } }), ...content);
+    if (app.listing) markChosen(); else drawChoice();
+  } });
 }
 
-/** Selected pages without a row in the list now: because of a filter or a search, in a closed group, or behind "Show more". */
-const awayFrom = (docs) => { const shown = new Set([...$('tree').querySelectorAll('input')].map((box) => box.value)); return docs.filter((doc) => !shown.has(doc.path)); };
+/** A row of the bar with a box to check. */
+const choiceRow = (doc, className, ...content) => h('label', { className, title: doc.path }, choiceBox(doc), ...content);
+
+/** Selected pages without a row now: because of a search, in a closed group, or in the wide list because of a filter or below its last row. */
+function awayFrom(docs) {
+  const shown = new Set(boxesNow().map((box) => box.value));
+  // With the box at the top fully checked, everyone sees that the rows further down are selected too. What changes only some
+  // of them, such as the drafts, still names those.
+  if (app.listing && docs.length === chosenPages.size && inList.every((doc) => chosenPages.has(doc.path))) for (const doc of inList) shown.add(doc.path);
+  return docs.filter((doc) => !shown.has(doc.path));
+}
 
 /** What can be done with the selection, in the place of the buttons under the list. */
 function drawChoice() {
-  const bar = $('selection');
-  bar.hidden = !chosenPages;
-  bar.nextElementSibling.classList.toggle('away', !!chosenPages);
-  $('select').setAttribute('aria-pressed', String(!!chosenPages));
-  if (!chosenPages) return;
+  $('selection').hidden = !choosing();
+  $('selection').nextElementSibling.classList.toggle('away', choosing());
+  if (!chosenPages || app.listing && !listed) return;
+  const bar = app.listing ? listed.bar : $('selection');
   const there = new Map(app.site.docs.map((doc) => [doc.path, doc]));
   for (const path of chosenPages) if (!there.has(path)) chosenPages.delete(path);
   const docs = [...chosenPages].map((path) => there.get(path));
@@ -59,18 +84,21 @@ function drawChoice() {
   const action = (name, label, count, run, className = '') => h('button', { type: 'button', name, className, disabled: !count, onclick: run }, label);
   // A search in the text ends with the best results, so there can be more pages than these.
   const some = !!$('filter').value.trim();
-  bar.replaceChildren(
+  const actions = [action('add', 'Add tags…', docs.length, () => addTags(docs)), action('remove', 'Remove tags…', docs.some((doc) => doc.tags.length), () => removeTags(docs)),
+    action('publish', 'Publish', drafts, () => confirmMany('publish', docs.filter((doc) => doc.draft))), action('unpublish', 'Unpublish', docs.length - drafts, () => confirmMany('unpublish', docs.filter((doc) => !doc.draft))),
+    action('trash', 'Move to trash', docs.length, () => confirmMany('trash', docs), 'danger')];
+  if (app.listing) bar.replaceChildren(
+    h('div', { role: 'status' }, docs.length ? h('strong', {}, docs.length + ' selected') : h('span', { className: 'muted' }, listed.count < listed.total ? listed.count + ' of ' + listed.total : plural(listed.count, nounOf())), docs.length && away ? h('small', {}, away + ' not shown in the list') : null),
+    ...(docs.length ? [h('button', { type: 'button', name: 'done', className: 'quiet', onclick: stopChoosing }, 'Select none'), ...actions] : []));
+  else bar.replaceChildren(
     h('div', { className: 'row' }, h('div', { role: 'status' }, h('strong', {}, docs.length ? docs.length + ' selected' : 'Select pages'), away ? h('small', {}, away + ' not shown in the list') : docs.length === 1 && inList.length > 2 && matchMedia('(hover: hover)').matches ? h('small', {}, 'Shift+click selects a range') : null), h('button', { type: 'button', name: 'done', className: 'quiet', onclick: stopChoosing }, 'Done')),
     h('button', { type: 'button', name: 'all', className: 'quiet wide', disabled: !inList.length, onclick: () => {
       if (rest) for (const doc of inList) chosenPages.add(doc.path); else chosenPages.clear();
-      for (const box of $('tree').querySelectorAll('input')) box.checked = chosenPages.has(box.value);
+      for (const box of boxesNow()) box.checked = chosenPages.has(box.value);
       drawChoice();
     } }, rest ? (some ? 'Select these ' : 'Select all ') + inList.length : 'Select none'),
-    h('div', { className: 'moves' },
-      action('add', 'Add tags…', docs.length, () => addTags(docs)), action('remove', 'Remove tags…', docs.some((doc) => doc.tags.length), () => removeTags(docs)),
-      action('publish', 'Publish', drafts, () => confirmMany('publish', docs.filter((doc) => doc.draft))), action('unpublish', 'Unpublish', docs.length - drafts, () => confirmMany('unpublish', docs.filter((doc) => !doc.draft))),
-      action('trash', 'Move to trash', docs.length, () => confirmMany('trash', docs), 'danger')));
-  if (focused) (bar.querySelector('[name="' + focused + '"]:not(:disabled)') ?? bar.querySelector('[name="done"]')).focus();
+    h('div', { className: 'moves' }, ...actions));
+  if (focused) (bar.querySelector('[name="' + focused + '"]:not(:disabled)') ?? bar.querySelector('[name="done"]') ?? aboveRows()).focus({ preventScroll: true });
 }
 
 const CHANGED = {
@@ -94,7 +122,7 @@ async function confirmMany(action, docs) {
   let lost = { text: '', along: false };
   if (action === 'trash') try { lost = await linksLost(docs.map((doc) => doc.path)); } catch (error) { return toast(error.message); }
   const more = lost.along ? { along: true } : {};
-  if (!note && !lost.text) return changeMany(action, docs);
+  if (!note && !lost.text && docs.length <= MANY) return changeMany(action, docs);
   const count = plural(docs.length, 'page');
   const label = { trash: 'Move ' + count + ' to the trash', publish: 'Publish ' + count, unpublish: 'Unpublish ' + count }[action];
   return ask(label + '?', [lost.text && h('p', {}, lost.text), note].filter(Boolean), label, () => () => { changeMany(action, docs, more); }, { danger: action === 'trash' });

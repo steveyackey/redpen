@@ -177,6 +177,20 @@ try {
   await open(site, german + "/start/install.md");
   await settled(german + "/start/install.md");
   expect("the language after a direct link", await run(`return ${language}`), "Deutsch");
+  // The address of a list has its language too, for a bookmark and after loading again.
+  await run('location.hash = "#?show=Docs&lang=de"');
+  const list = 'const all = document.querySelectorAll("#welcome tbody tr"), says = document.querySelector("#welcome [role=status]")?.innerText; ';
+  await until("the list of docs in German", list + 'return all.length > 0 && says.startsWith(String(all.length))');
+  const [address, rows] = await run('return [location.hash, [...document.querySelectorAll("#welcome tbody [title]")].map((one) => one.title)]');
+  expect("what is in it", rows.every((one) => one.startsWith(german + "/")), true);
+  await send("Page.reload");
+  await sleep(300);
+  await until("the same list after loading again", list + `return all.length === ${rows.length} && all[0].querySelector("[title]").title === ${JSON.stringify(rows[0])}`);
+  expect("the language and the address after loading again", await run(`return [${language}, location.hash]`), ["Deutsch", address]);
+  await choose("English");
+  await until("the list and its address follow the language", list + `return ${language} === "English" && location.hash === "#?show=Docs" && all[0].querySelector("a").title.startsWith("${docs}/")`);
+  await run(`location.hash = "#" + ${JSON.stringify(german + "/start/install.md")}`);
+  await settled(german + "/start/install.md");
   await run('localStorage.setItem("redpen.beside", "on")');
   for (const width of [320, 760, 1440]) {
     await size(width, 900);

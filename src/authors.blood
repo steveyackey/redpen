@@ -40,6 +40,19 @@ priv fn author_links(cfg: SiteConfig, extra: Value) -> Value {
     Value.List(out)
 }
 
+/// The names of `author_links` alone.
+priv fn author_names(cfg: SiteConfig, extra: Value) -> Vec<str> {
+    let written = value_get(extra, "author")
+    let out: Vec<str> = Vec.new()
+    let given: Vec<Value> = if written is .List(items) { items.clone() } else { [written.clone()] }
+    for v in given {
+        let name = author_name(v)
+        if !name.is_empty() && !out.contains(name) { out.push(name) }
+    }
+    if out.is_empty() && !cfg.author.trim().is_empty() { out.push(cfg.author.trim().clone()) }
+    out
+}
+
 priv fn add_author(cfg: SiteConfig, v: Value, mut seen: Set<str>, mut out: Vec<Value>) {
     let name = author_name(v)
     if name.is_empty() || !seen.insert(name.clone()) { return }
