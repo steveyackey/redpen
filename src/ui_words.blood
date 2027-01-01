@@ -139,7 +139,7 @@ api_lines: One per line
 api_pairs: One per line, as name=value
 api_wait: Waiting for {server}…
 api_no_answer: No answer from {server}. Maybe it isn’t running, doesn’t allow requests from {site} (CORS), sends you on to another address, or this browser blocks it because it has no https. The request in code works without a browser.
-api_not_sent: Web pages can’t send this: {names}. The request in code can.
+api_not_sent: Web pages can’t send this: {names}. curl can.
 api_cut: This is only the start of the answer.
 api_download: Download {file}
 date: {month} {day}, {year}
@@ -280,7 +280,7 @@ api_lines: Eine Angabe pro Zeile
 api_pairs: Eine Angabe pro Zeile, als name=wert
 api_wait: Warten auf {server} …
 api_no_answer: Keine Antwort von {server}. Vielleicht läuft er nicht, erlaubt keine Anfragen von {site} (CORS), leitet an eine andere Adresse weiter, oder dieser Browser blockiert ihn, weil er kein https hat. Die Anfrage als Code funktioniert ohne Browser.
-api_not_sent: Webseiten können das nicht senden: {names}. Die Anfrage als Code kann es.
+api_not_sent: Webseiten können das nicht senden: {names}. curl kann es.
 api_cut: Das ist nur der Anfang der Antwort.
 api_download: {file} herunterladen
 date: {day}. {month} {year}
@@ -421,7 +421,7 @@ api_lines: Uno por línea
 api_pairs: Uno por línea, como nombre=valor
 api_wait: Esperando a {server}…
 api_no_answer: No hay respuesta de {server}. Quizá no está en marcha, no permite solicitudes desde {site} (CORS), redirige a otra dirección, o este navegador lo bloquea porque no usa https. La solicitud en código funciona sin navegador.
-api_not_sent: Las páginas web no pueden enviar esto: {names}. La solicitud en código sí puede.
+api_not_sent: Las páginas web no pueden enviar esto: {names}. curl sí puede.
 api_cut: Esto es solo el principio de la respuesta.
 api_download: Descargar {file}
 date: {day} de {month} de {year}
@@ -562,7 +562,7 @@ api_lines: Un par ligne
 api_pairs: Un par ligne, sous la forme nom=valeur
 api_wait: En attente de {server}…
 api_no_answer: Pas de réponse de {server}. Il n’est peut-être pas démarré, n’autorise pas les requêtes depuis {site} (CORS), redirige vers une autre adresse, ou ce navigateur le bloque parce qu’il n’utilise pas https. La requête en code fonctionne sans navigateur.
-api_not_sent: Les pages web ne peuvent pas envoyer ceci : {names}. La requête en code le peut.
+api_not_sent: Les pages web ne peuvent pas envoyer ceci : {names}. curl le peut.
 api_cut: Ceci n’est que le début de la réponse.
 api_download: Télécharger {file}
 date: {day} {month} {year}
@@ -703,7 +703,7 @@ api_lines: Uno per riga
 api_pairs: Uno per riga, come nome=valore
 api_wait: In attesa di {server}…
 api_no_answer: Nessuna risposta da {server}. Forse non è in funzione, non permette richieste da {site} (CORS), reindirizza a un altro indirizzo, oppure questo browser lo blocca perché non usa https. La richiesta in codice funziona senza browser.
-api_not_sent: Le pagine web non possono inviare questo: {names}. La richiesta in codice può.
+api_not_sent: Le pagine web non possono inviare questo: {names}. curl può.
 api_cut: Questo è solo l’inizio della risposta.
 api_download: Scarica {file}
 date: {day} {month} {year}
@@ -844,7 +844,7 @@ api_lines: Eén per regel
 api_pairs: Eén per regel, als naam=waarde
 api_wait: Wachten op {server}…
 api_no_answer: Geen antwoord van {server}. Misschien draait hij niet, staat hij geen verzoeken vanaf {site} toe (CORS), stuurt hij door naar een ander adres, of blokkeert deze browser hem omdat hij geen https heeft. Het verzoek in code werkt zonder browser.
-api_not_sent: Webpagina’s kunnen dit niet versturen: {names}. Het verzoek in code kan dat wel.
+api_not_sent: Webpagina’s kunnen dit niet versturen: {names}. curl kan dat wel.
 api_cut: Dit is alleen het begin van het antwoord.
 api_download: {file} downloaden
 date: {day} {month} {year}
@@ -985,7 +985,7 @@ api_lines: Po jednej wartości w wierszu
 api_pairs: Po jednej wartości w wierszu, jako nazwa=wartość
 api_wait: Oczekiwanie na {server}…
 api_no_answer: Brak odpowiedzi z {server}. Być może serwer nie działa, nie zezwala na żądania z {site} (CORS), przekierowuje pod inny adres albo ta przeglądarka go blokuje, bo nie używa https. Żądanie w kodzie działa bez przeglądarki.
-api_not_sent: Strony internetowe nie mogą tego wysłać: {names}. Żądanie w kodzie może.
+api_not_sent: Strony internetowe nie mogą tego wysłać: {names}. curl może.
 api_cut: To tylko początek odpowiedzi.
 api_download: Pobierz {file}
 date: {day} {month} {year}
@@ -1126,7 +1126,7 @@ api_lines: Um por linha
 api_pairs: Um por linha, como nome=valor
 api_wait: Aguardando {server}…
 api_no_answer: Nenhuma resposta de {server}. Talvez não esteja em execução, não permita solicitações de {site} (CORS), redirecione para outro endereço, ou este navegador o bloqueie porque não usa https. A solicitação em código funciona sem navegador.
-api_not_sent: Páginas da web não podem enviar isto: {names}. A solicitação em código pode.
+api_not_sent: Páginas da web não podem enviar isto: {names}. curl pode.
 api_cut: Este é apenas o começo da resposta.
 api_download: Baixar {file}
 date: {day} de {month} de {year}
@@ -1267,7 +1267,7 @@ api_lines: По одному в строке
 api_pairs: По одному в строке, в виде имя=значение
 api_wait: Ожидание ответа от {server}…
 api_no_answer: Нет ответа от {server}. Возможно, сервер не запущен, не разрешает запросы с {site} (CORS), перенаправляет на другой адрес или браузер блокирует его, потому что он без https. Запрос в коде работает без браузера.
-api_not_sent: Веб-страницы не могут это отправить: {names}. Запрос в коде может.
+api_not_sent: Веб-страницы не могут это отправить: {names}. curl может.
 api_cut: Это только начало ответа.
 api_download: Скачать {file}
 date: {day} {month} {year} г.
@@ -1408,7 +1408,7 @@ api_lines: Her satıra bir tane
 api_pairs: Her satıra bir tane, ad=değer biçiminde
 api_wait: Yanıt bekleniyor: {server}…
 api_no_answer: Yanıt yok: {server}. Sunucu çalışmıyor olabilir, şu siteden gelen isteklere izin vermiyor olabilir (CORS): {site}, başka bir adrese yönlendiriyor olabilir ya da https kullanmadığı için bu tarayıcı onu engelliyor olabilir. Koddaki istek tarayıcı olmadan çalışır.
-api_not_sent: Web sayfaları bunu gönderemez: {names}. Koddaki istek gönderebilir.
+api_not_sent: Web sayfaları bunu gönderemez: {names}. curl gönderebilir.
 api_cut: Bu, yanıtın yalnızca başı.
 api_download: {file} indir
 date: {day} {month} {year}
@@ -1549,7 +1549,7 @@ api_lines: قيمة واحدة في كل سطر
 api_pairs: قيمة واحدة في كل سطر، بالصيغة name=value
 api_wait: في انتظار {server}…
 api_no_answer: لا رد من {server}. ربما لا يعمل الخادم، أو لا يسمح بالطلبات من {site} (CORS)، أو يحوّل إلى عنوان آخر، أو يحظره هذا المتصفح لأنه لا يستخدم https. الطلب المكتوب كشيفرة يعمل بدون متصفح.
-api_not_sent: لا يمكن لصفحات الويب إرسال هذا: {names}. الطلب المكتوب كشيفرة يمكنه ذلك.
+api_not_sent: لا يمكن لصفحات الويب إرسال هذا: {names}. يمكن ذلك باستخدام curl.
 api_cut: هذه بداية الرد فقط.
 api_download: تنزيل {file}
 date: {day} {month} {year}
@@ -1690,7 +1690,7 @@ api_lines: ערך אחד בכל שורה
 api_pairs: ערך אחד בכל שורה, בצורה name=value
 api_wait: בהמתנה ל-{server}…
 api_no_answer: אין תשובה מ-{server}. ייתכן שהשרת אינו פועל, אינו מאפשר בקשות מ-{site} (CORS), מפנה לכתובת אחרת, או שהדפדפן הזה חוסם אותו כי אין לו https. הבקשה בקוד פועלת בלי דפדפן.
-api_not_sent: דפי אינטרנט אינם יכולים לשלוח את זה: {names}. הבקשה בקוד יכולה.
+api_not_sent: דפי אינטרנט אינם יכולים לשלוח את זה: {names}. curl יכול.
 api_cut: זו רק תחילת התשובה.
 api_download: הורדת {file}
 date: {day} ב{month} {year}
@@ -1831,7 +1831,7 @@ api_lines: 1 行に 1 つ
 api_pairs: 1 行に 1 つ、name=value の形で
 api_wait: {server} の応答を待っています…
 api_no_answer: {server} から応答がありません。サーバーが動いていない、{site} からのリクエストを許可していない (CORS)、別のアドレスに転送している、または https でないためこのブラウザーがブロックしている可能性があります。コードのリクエストはブラウザーなしで使えます。
-api_not_sent: ウェブページからは送信できません: {names}。コードのリクエストなら送信できます。
+api_not_sent: ウェブページからは送信できません: {names}。curl なら送信できます。
 api_cut: これは応答の最初の部分だけです。
 api_download: {file} をダウンロード
 date: {year}年{month}月{day}日
@@ -1972,7 +1972,7 @@ api_lines: 한 줄에 하나씩
 api_pairs: 한 줄에 하나씩, name=value 형식으로
 api_wait: {server} 응답을 기다리는 중…
 api_no_answer: {server}에서 응답이 없습니다. 서버가 실행 중이 아니거나, {site}의 요청을 허용하지 않거나(CORS), 다른 주소로 보내거나, https가 아니어서 이 브라우저가 차단했을 수 있습니다. 코드로 된 요청은 브라우저 없이 작동합니다.
-api_not_sent: 웹 페이지에서는 보낼 수 없습니다: {names}. 코드로 된 요청은 보낼 수 있습니다.
+api_not_sent: 웹 페이지에서는 보낼 수 없습니다: {names}. curl로는 보낼 수 있습니다.
 api_cut: 응답의 앞부분만 표시됩니다.
 api_download: {file} 다운로드
 date: {year}년 {month}월 {day}일
@@ -2113,7 +2113,7 @@ api_lines: 每行一个
 api_pairs: 每行一个,格式为 name=value
 api_wait: 正在等待 {server}…
 api_no_answer: {server} 没有响应。可能是服务器没有运行、不允许来自 {site} 的请求 (CORS)、跳转到了其他地址,或者因为没有使用 https 而被此浏览器拦截。代码形式的请求无需浏览器即可使用。
-api_not_sent: 网页无法发送:{names}。代码形式的请求可以。
+api_not_sent: 网页无法发送:{names}。curl 可以。
 api_cut: 这只是响应的开头部分。
 api_download: 下载 {file}
 date: {year}年{month}月{day}日

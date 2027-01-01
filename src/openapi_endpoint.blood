@@ -313,7 +313,7 @@ fn Spec.add_body(s: Spec, op: ApiOp, mut out: ApiEndpoint, mut call: ApiCall, mu
         call.form = form_fields(example)
         play.value = form_lines(call.form)
         // Some files give every GET an empty form.
-        if !call.form.is_empty() || field_count > 0u64 { s.push_play_body(op, play, mut out) }
+        if !(call.form.is_empty() && is_bodyless(op.method)) { s.push_play_body(op, play, mut out) }
     } else if low.contains("multipart") {
         call.multipart = true
         call.form = form_fields(example)
@@ -339,7 +339,7 @@ fn Spec.add_body(s: Spec, op: ApiOp, mut out: ApiEndpoint, mut call: ApiCall, mu
         play.required = false
         play.value = form_lines(call.form.filter(|f| f.1 != "@"))
         // With nothing but files, there is nothing to write.
-        if !play.value.is_empty() || field_count > files.len() { s.push_play_body(op, play, mut out) }
+        if !play.value.is_empty() || files.is_empty() || field_count > files.len() { s.push_play_body(op, play, mut out) }
         for one in files { s.push_play_body(op, one, mut out) }
     } else if s.is_file_body(kind, media, schema, mut r) {
         call.file = true
@@ -360,9 +360,11 @@ fn Spec.add_body(s: Spec, op: ApiOp, mut out: ApiEndpoint, mut call: ApiCall, mu
     }
 }
 
+priv fn is_bodyless(method: str) -> bool { method == "GET" || method == "HEAD" }
+
 /// Add a part of the body to the form. Browsers send none with GET and HEAD.
 fn Spec.push_play_body(s: Spec, op: ApiOp, play: PlayField, mut out: ApiEndpoint) {
-    if op.method != "GET" && op.method != "HEAD" {
+    if !is_bodyless(op.method) {
         out.play.fields.push(play.clone())
         return
     }

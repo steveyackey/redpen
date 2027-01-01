@@ -64,7 +64,7 @@ Until then, the form says that no answer came, and why that may be.
 
 ### What a browser can't send
 
-- **Cookies, and headers such as `User-Agent` and `Host`:** the form names them. The examples in code send them. The same goes for a body with `GET`.
+- **Cookies, and headers such as `User-Agent` and `Host`:** the form names them, and curl sends them. The same goes for a body with `GET`.
 - **Requests to an `http://` address from an `https://` site:** most browsers allow that only for `localhost`, and Safari not even there.
 - **Redirects** are not followed, because the key would go to a server that the reader didn't choose.
 - **Live streams** show when they have ended.

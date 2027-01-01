@@ -133,7 +133,12 @@ test "playground: a body is JSON, text, the lines of a form, or a file" {
     let many = form_of("requestBody: {content: {multipart/form-data: {schema: {properties: {f: {type: array, items: {type: string, format: binary}}}}}}}").fields
     assert many.map(|x| "${field_line(x)} ${x.many}") == ["file f file [] () true"]
     assert form_lines([("a=b", "c=d"), ("e", "1\n2")]) == "a%3Db=c=d\ne=1\n  2"
-    assert body_lines("application/x-www-form-urlencoded: {schema: {type: object}}") == Vec.new<str>()
+    assert body_lines("application/x-www-form-urlencoded: {schema: {type: object}}") == ["form  pairs required [] () "] && body_lines("multipart/form-data: {schema: {type: object}}") == ["parts  pairs [] () "]
+    // Some files give every GET an empty form.
+    let s = spec_of("openapi: 3.1.0\npaths: {/a: {get: {requestBody: {content: {application/x-www-form-urlencoded: {schema: {type: object}}}}}}}")
+    let r = ApiReader.new()
+    let f = s.endpoint(s.ops[0], mut r).play
+    assert f.fields.is_empty() && f.unsendable.is_empty()
     assert body_lines("application/xml: {example: '<a/>'}") == ["body  text required [<a/>] () application/xml"]
 }
 

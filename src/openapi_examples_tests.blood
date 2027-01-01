@@ -50,7 +50,7 @@ test "openapi examples: forms, files, and names with a password" {
     c.body = ""
     c.form = [("a", "b c"), ("f", "@")]
     c.multipart = true
-    assert curl_code(c).contains("-u 'USER:PASSWORD' \\\n  -F 'a=b c' \\\n  -F 'f=@file.bin'") && !curl_code(c).contains("-X")
+    assert curl_code(c).contains("-u 'USER:PASSWORD' \\\n  --form-string 'a=b c' \\\n  -F 'f=@file.bin'") && !curl_code(c).contains("-X")
     assert js_code(c).contains("form.append(\"f\", file);") && js_code(c).contains("body: form") && js_code(c).contains("btoa(")
     assert python_code(c).contains("files={\n        \"a\": (None, \"b c\"),\n        \"f\": open(\"file.bin\", \"rb\"),\n    }") && python_code(c).contains("auth=(\"USER\", \"PASSWORD\")")
     // Nothing in a value makes curl read a file.

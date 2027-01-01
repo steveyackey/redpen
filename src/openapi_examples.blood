@@ -205,8 +205,8 @@ priv fn curl_code(c: ApiCall) -> str {
     if !c.body.is_empty() { parts.push("${if c.body.starts_with("@") { "--data-raw" } else { "-d" }} ${shell_quote(c.body)}") }
     if c.file { parts.push("--data-binary '@file.bin'") }
     for (name, value) in c.form {
-        let plain = value != "@" && (value.starts_with("@") || value.starts_with("<") || value.contains(";"))
-        parts.push(if c.multipart { "${if plain { "--form-string" } else { "-F" }} ${shell_quote("$name=${if value == "@" { "@file.bin" } else { value }}")}" } else { "--data-urlencode ${shell_quote("${curl_name(name)}=$value")}" })
+        // `-F` gives `@`, `<`, `;`, quotes, and more in a value a meaning.
+        parts.push(if c.multipart { "${if value == "@" { "-F" } else { "--form-string" }} ${shell_quote("$name=${if value == "@" { "@file.bin" } else { value }}")}" } else { "--data-urlencode ${shell_quote("${curl_name(name)}=$value")}" })
     }
     std.text.join(parts, " \\\n  ")
 }

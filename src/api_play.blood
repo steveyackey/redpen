@@ -186,7 +186,7 @@ fn ApiPlace.play_field(p: ApiPlace, f: PlayField, secret: str, mut out: str) {
     if !f.values.is_empty() {
         out.push("<select$attrs>")
         if f.value.is_empty() || !f.required { out.push("<option value=\"\"></option>") }
-        for v in f.values { out.push("<option${if v == f.value { " selected" } else { "" }}>${escape_html(v)}</option>") }
+        for v in f.values { out.push("<option value=\"${escape_html(v)}\"${if v == f.value { " selected" } else { "" }}>${escape_html(v)}</option>") }
         out.push("</select>")
     } else {
         match f.kind {

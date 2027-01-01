@@ -73,9 +73,9 @@ const spec = {
     "/text": { post: op("sendText", { requestBody: { content: { "text/plain": { schema: text, example: "two\nlines" } } } }) },
     "/form": { post: op("sendForm", { requestBody: { content: { "application/x-www-form-urlencoded": { schema: { type: "object" }, example: { a: "1 2", b: { c: "x=y&z" }, d: ["p", "q"] } } } } }) },
     "/odd-form": { post: op("oddForm", { requestBody: { content: { "application/x-www-form-urlencoded": { schema: { type: "object" }, example: { "a=b": "c=d", "e&f": "1\n2\n\n  3", g: "@home" } } } } }) },
-    "/odd-list": { get: op("oddList", { parameters: [param("l", "query", { type: "array", items: text }, { example: ["", "a", "", "b\nc"] }), param("t", "query", text, { example: "x\ny" })] }) },
+    "/odd-list": { get: op("oddList", { parameters: [param("l", "query", { type: "array", items: text }, { example: ["", "a", "", "b\nc"] }), param("t", "query", text, { example: "x\ny" }), param("e", "query", { ...text, enum: ["a  b", "c"] })] }) },
     "/at": { post: op("atText", { requestBody: { content: { "text/plain": { schema: text, example: "@/etc/hostname" } } } }) },
-    "/parts": { post: op("onlyParts", { requestBody: { content: { "multipart/form-data": { schema: { type: "object" }, example: { title: "hello", n: 1, at: "@home", semi: "a;type=b" } } } } }) },
+    "/parts": { post: op("onlyParts", { requestBody: { content: { "multipart/form-data": { schema: { type: "object" }, example: { title: "hello", n: 1, at: "@home", semi: "a;type=b", quoted: "\"a\" b", lead: " a", paren: "(a" } } } } }) },
     "/null": { post: op("sendNull", { requestBody: json({}, null) }) },
     "/get-body": { get: op("getBody", { requestBody: json({ type: "object" }, { a: 1 }) }) },
     "/built-in": { get: op("builtIn", { security: [{ constructor: [] }] }) },
@@ -124,7 +124,7 @@ for (let i = 0; i < 100; i += 1) { try { await fetch(home); break; } catch { awa
 const browser = await openBrowser({ work, start });
 const asked = [];
 await browser.send("Network.enable");
-browser.on("Network.requestWillBeSent", ({ request }) => { asked.push(request.url); });
+browser.on("Network.requestWillBeSent", ({ request }) => { if (!request.url.includes("/_redpen/")) asked.push(request.url); });
 await browser.size(1280, 900);
 const visit = async (name) => {
   await browser.send("Page.navigate", { url: `${home}/docs/api/${name}/` });
