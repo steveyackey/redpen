@@ -20,7 +20,7 @@ A page that needs a calculator or a quiz needs a program in the browser. blood-w
 - **The browser loads about 60 KB,** compressed, on pages that use a component. Other pages stay as they are.
 - **In [`redpen edit`](editor.md)** the component is in the {{< kbd >}}/{{< /kbd >}} menu and has a form for its fields.
 
-Use it for a few small parts that need to react. For a part that only shows something, an [HTML component](components.md) is simpler.
+Use it for a few small parts that need to react. For a part that only shows something, an [HTML component](components.md) is simpler. For animations, and for parts from a component library such as SerumUI, there is [Blood UI](blood-ui.md).
 
 ## What you need
 
