@@ -118,8 +118,9 @@ Inheritance [System\\.Enum](https://learn.microsoft.com/en-us/dotnet/api/system.
 // typedoc-plugin-markdown 4.14.2 with the settings in the guide.
 const ts = {
   "index.md": "# API\n\n## Functions\n\n- [map](functions/map.md)\n",
+  "functions/own.md": "# own()\n\nImplements an [own](https://example.com/a_(b)):\n```ts\nown();\n```\n",
   "functions/none.md": "# none()\n\n> **none**(): `void`\n\n## Returns\n\n`void`\n",
-  "functions/map.md": "# map()\n\n> **map**\\<`T`\\>(`list`): `T`[]\n\n`list` first: calls it for each value of an Array<T>.\n\n~~~sh\n# one\n~~~\n\n````md\n```\n# two\n```\n````\n\n## Parameters\n\n### list\n\n`T`[]\n",
+  "functions/map.md": "# map()\n\n> **map**\\<`T`\\>(`list`): `T`[]\n\n`list` first: calls it for each value of an [Array<T>](https://example.com/a_(b) \"T\").\n~~~sh\n# one\n~~~\n\n````md\n```\n# two\n```\n````\n\n## Parameters\n\n### list\n\n`T`[]\n",
 };
 
 const dir = mkdtempSync(join(tmpdir(), "redpen-code-docs."));
@@ -178,6 +179,7 @@ try {
   expect("ts: title and description", top(page("ts/functions/map.md")).slice(0, 2),
     ['title: "map()"', 'description: "list first: calls it for each value of an Array<T>."']);
   expect("ts: every kind of code block stays as it is", page("ts/functions/map.md").match(/^#+ (one|two)$/gm), ["# one", "# two"]);
+  expect("ts: a comment with code right below it", top(page("ts/functions/own.md"))[1], 'description: "Implements an own:"');
   expect("ts: a function without a comment", top(page("ts/functions/none.md"))[1], 'description: "none()"');
 
   const redpenSays = (...args) => {
@@ -200,7 +202,7 @@ try {
   expect("an empty folder", run("ts", {}).status, 1);
   const clash = run("ts", { "mine.md": "# mine\n" });
   expect("a page of somebody's own with the same name", [clash.status, clash.stderr.includes("page of your own")], [1, true]);
-  rmSync(join(site, ".code-docs"), { recursive: true });
+  expect("what stopped it is not found again", existsSync(join(site, ".code-docs")), false);
   expect("no title", run("ts", { "index.md": "Only text.\n" }).status, 1);
   expect("after a failure", page("ts/index.md").includes("Nothing left."), true);
 } finally {
