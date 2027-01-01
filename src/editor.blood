@@ -646,6 +646,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
         if action == "trash" { return trash_list(p) }
         if action == "update" { return update_offer(mut p)? }
         if action == "hooks" { return json_reply(200u16, hooks_value(p.hooks)) }
+        if action == "branch" { return json_reply(200u16, branch_value(git_branch(p.root))) }
         if action == "publish" { return json_reply(200u16, publish_reply(p)) }
         if action == "problems" {
             let m: Map<str, Value> = Map.new()

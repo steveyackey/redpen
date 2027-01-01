@@ -1,0 +1,91 @@
+/// The Git branch that a site is on, for the editor.
+///
+/// Git itself runs only after somebody allowed publishing, because a repository can name programs that Git starts.
+/// So this reads the file in which Git keeps the branch.
+namespace redpen
+
+const NO_BRANCH: str = "No branch"
+
+/// Both are empty for a site that is in no repository.
+@derive(Eq)
+struct GitBranch {
+    /// The name of the branch, or what there is in its place.
+    name: str
+    /// What is unusual, for people.
+    about: str
+}
+
+priv fn no_branch(name: str, about: str) -> GitBranch { GitBranch { name: name.clone(), about: about.clone() } }
+
+/// The folder above `dir`, or nothing at the top.
+priv fn folder_above(dir: str) -> str {
+    let up = dir.rfind("/") ?? 0u64
+    if std.os.windows() { up = std.num.max(up, dir.rfind("\\") ?? 0u64) }
+    dir[0..up].clone()
+}
+
+/// The branch of the repository that the folder `root` is in, as Git finds it: in the nearest folder with a `.git`.
+/// That is a folder, or in a worktree or a submodule a file with the path of one.
+priv fn git_branch(root: str) -> GitBranch needs { std.sys.Fs } {
+    try {
+        let dir = std.sys.Fs.resolve(root)?
+        while !dir.is_empty() {
+            if std.sys.Fs.exists("$dir/.git")? {
+                let at = std.sys.Fs.resolve("$dir/.git")?
+                if !(std.sys.Fs.stat(at)?.kind is .Dir) {
+                    let to = std.text.from_utf8_lossy(std.sys.Fs.read(at)?).trim().replace("gitdir: ", "")
+                    let bytes = std.bytes.of_str(to)
+                    return branch_of(if to.starts_with("/") || (std.os.windows() && bytes.len() > 1u64 && bytes[1] == ':') { to } else { "$dir/$to" })?
+                }
+                // Git looks further up when a folder only has the name of a repository.
+                let whole = true
+                for part in ["HEAD", "objects", "refs"] { if !std.sys.Fs.exists("$at/$part")? { whole = false } }
+                if whole { return branch_of(at)? }
+            }
+            dir = folder_above(dir)
+        }
+        no_branch("", "")
+    } catch { std.sys.IoError { kind, path } => no_branch("Branch unknown", "redpen can’t read which Git branch this site is on: $path: ${kind.message()}") }
+}
+
+/// The branch of the folder `at`, in which Git keeps a repository or a worktree.
+priv fn branch_of(at: str) -> GitBranch needs { std.sys.Fs } fails { std.sys.IoError } {
+    // Older tools make it a link to the file of the branch.
+    let head = std.sys.Fs.resolve("$at/HEAD")?.replace("\\", "/")
+    let i = head.rfind("/refs/heads/") ?? u64.MAX
+    if i != u64.MAX && !head.ends_with("/HEAD") { return no_branch(head[i + "/refs/heads/".len()..head.len()].clone(), "") }
+    let now = branch_in(std.text.from_utf8_lossy(std.sys.Fs.read("$at/HEAD")?).trim())
+    if now.name != NO_BRANCH { return now }
+    // While Git moves commits one by one, it is on no branch, and keeps its name here.
+    for dir in ["rebase-merge", "rebase-apply"] {
+        let name = (std.sys.Fs.read_text("$at/$dir/head-name") ?? "").trim().clone()
+        if name.starts_with("refs/heads/") {
+            let branch = name["refs/heads/".len()..name.len()].clone()
+            return no_branch("$branch (rebasing)", "Git is in the middle of a rebase of the branch “$branch”.")
+        }
+    }
+    now
+}
+
+/// The branch that the text of a file `HEAD` names.
+priv fn branch_in(head: str) -> GitBranch {
+    let ref = if head.starts_with("ref:") { head["ref:".len()..head.len()].trim().clone() } else { "" }
+    if ref.starts_with("refs/heads/") {
+        let name = ref["refs/heads/".len()..ref.len()].clone()
+        // What Git writes there when it keeps the branches in tables (`extensions.refStorage = reftable`).
+        if name == ".invalid" { return no_branch("Branch unknown", "This Git repository keeps its branches in a way that only Git can read. `git status` in a terminal says which one this is.") }
+        return no_branch(name, "")
+    }
+    // A commit, as SHA-1 or SHA-256.
+    if head.len() >= 40u64 && std.bytes.of_str(head).all({ c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') }) {
+        return no_branch(NO_BRANCH, "Git is at the commit ${head[0..7]} and on no branch.")
+    }
+    no_branch("Branch unknown", "redpen does not understand what Git wrote about the branch of this site.")
+}
+
+priv fn branch_value(b: GitBranch) -> Map<str, Value> {
+    let m: Map<str, Value> = Map.new()
+    m.insert("name", Value.Str(b.name.clone()))
+    m.insert("about", Value.Str(b.about.clone()))
+    m
+}

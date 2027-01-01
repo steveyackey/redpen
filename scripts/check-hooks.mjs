@@ -121,6 +121,163 @@ if (mode.endsWith("fail") || mode === "fail other") { console.log("secret <b>wor
   await until("the list goes on after it", `return !!${row("Yak")}`);
   expect("the page takes the mouse again", await run('return document.body.className.includes("pressing")'), false);
 
+  // ---- Components that a hook draws ------------------------------------------------------
+  // The hook writes their templates from the file `price`, in three places: alone, in a callout, and in a line.
+  fs.writeFileSync(file("mode"), "");
+  fs.mkdirSync(file("templates/components"), { recursive: true });
+  fs.writeFileSync(file("price"), "div 10");
+  fs.writeFileSync(file("templates/components/tip.html"), "<span class=\"tip\">{{ content }}</span>\n");
+  fs.appendFileSync(file("hook.mjs"), `
+const [tag, amount] = fs.readFileSync("price", "utf8").split(" ");
+fs.writeFileSync("templates/components/price.html", "{# Price\\nname: text\\n#}<" + tag + " class=\\"price\\"><h4>{{ name }}</h4><i>" + amount + (amount === "broken" ? "{% if %}" : "") + "</i></" + tag + ">\\n");
+fs.writeFileSync("templates/components/rate.html", "<em class=\\"rate\\">" + amount + "%</em>\\n");
+`);
+  const source = '---\ntitle: Prices\n---\n\nSee {{< tip >}}the {{< rate >}} rule{{< /tip >}} first. At {{< rate >}} a year.\n\n{{< price name="Small" >}}\n\n{{< callout type="note" title="Look" >}}\n{{< price name="Inside" >}}\n{{< /callout >}}\n\nThe end.\n';
+  fs.writeFileSync(file("content/docs/prices.md"), source);
+  await again();
+  const inPage = (body) => `const d = document.querySelector("#page").contentDocument, prices = [...d.querySelectorAll(".price")]; ${body}`;
+  const amounts = inPage('return [...d.querySelectorAll(".rate, .price i")].map((one) => one.textContent).join(" ")');
+  const shows = (what, wanted) => until(what, amounts + ` === ${JSON.stringify(wanted)}`, 9000);
+  const priced = (text) => fs.writeFileSync(file("price"), text);
+  await until("the page about prices is listed", `return !!${row("Prices")}`);
+  await click(row("Prices"));
+  await settled("content/docs/prices.md");
+  await shows("the first drawing", "10% 10% 10 10");
+  await run('window.asked = 0; const before = fetch; window.fetch = (...all) => { if (String(all[0]).includes("/render")) asked++; return before(...all); }; return 1');
+  priced("div 20");
+  await again();
+  await shows("every component shows what the hook wrote", "20% 20% 20 20");
+  expect("one question for all of them", await run("return asked <= 3"), true);
+  expect("the file after a drawing", fs.readFileSync(file("content/docs/prices.md"), "utf8"), source);
+  expect("nothing to save", await run('return document.querySelector("#status").textContent.includes("Saved") || document.querySelector("#status").textContent'), true);
+
+  // One change alone, as the next refresh would hide what this one left out.
+  fs.writeFileSync(file("templates/components/rate.html"), '<em class="rate">21%</em>\n');
+  await shows("what stands inside and behind another component", "21% 21% 20 20");
+
+  // Its form stays, with the caret in it, and goes on working, also when the template has another element.
+  const clickInPage = async (find) => {
+    const at = await until(find, inPage(`const e = ${find}; if (!e) return null; e.scrollIntoView({ block: "center" }); const f = document.querySelector("#page").getBoundingClientRect(), r = e.getBoundingClientRect(); return { x: f.x + r.x + r.width / 2, y: f.y + r.y + r.height / 2 }`));
+    for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+  };
+  const field = '[...document.querySelectorAll("#details [data-attribute=\\"name\\"] input")][0]';
+  await clickInPage('prices[0].querySelector("i")');
+  await click(field);
+  await press("End", "End", 35);
+  await send("Input.insertText", { text: "er" });
+  await until("the new name is drawn", inPage('return prices[0].querySelector("h4").textContent === "Smaller"'));
+  priced("section 30");
+  await again();
+  await shows("a picked component shows what the hook wrote", "30% 30% 30 30");
+  expect("the field keeps the caret", await run(`return document.activeElement === ${field} && ${field}.value`), "Smaller");
+  await send("Input.insertText", { text: " one" });
+  await until("the form still changes it", inPage('return prices[0].querySelector("h4").textContent === "Smaller one"'));
+  const named = source.replace('"Small"', '"Smaller one"');
+  for (let i = 0; i < 100 && fs.readFileSync(file("content/docs/prices.md"), "utf8") !== named; i++) await sleep(50);
+  expect("the file after the form", fs.readFileSync(file("content/docs/prices.md"), "utf8"), named);
+
+  // A title that someone types on the page is not drawn again under the caret.
+  await clickInPage('prices[1].querySelector("h4")');
+  await press("End", "End", 35);
+  priced("section 40");
+  await again();
+  await shows("the others show what the hook wrote", "40% 40% 40 30");
+  await send("Input.insertText", { text: "r" });
+  await until("typing goes on", inPage('return prices[1].querySelector("h4").textContent === "Insider"'));
+  const last = named.replace('"Inside"', '"Insider"');
+  for (let i = 0; i < 100 && fs.readFileSync(file("content/docs/prices.md"), "utf8") !== last; i++) await sleep(50);
+  expect("the file after typing on the page", fs.readFileSync(file("content/docs/prices.md"), "utf8"), last);
+  await clickInPage('[...d.querySelectorAll("[data-rp-root] p")].at(-1)');
+
+  // While a template is broken, the page stays as it was.
+  priced("section broken");
+  await again();
+  await sleep(1500);
+  expect("a broken template leaves the last drawing", await run(amounts), "40% 40% 40 40");
+  await press("End", "End", 35);
+  await send("Input.insertText", { text: " Now" });
+  await until("saving says what is wrong with the site", 'return document.querySelector("#notice").checkVisibility() && document.querySelector("#notice").textContent.includes("price.html")');
+  priced("section 50");
+  await again();
+  await shows("the good template is shown", "50% 50% 50 50");
+  await until("nothing is said to be wrong any more", 'return document.querySelector("#notice").hidden');
+  expect("the file at the end", fs.readFileSync(file("content/docs/prices.md"), "utf8"), last.replace("The end.", "The end. Now"));
+
+  // Everything that holds on to a component while the hook draws it: an open dialog, the grip, and Undo.
+  // The two neighbors have no empty line between them, and Undo must not add one.
+  const pair = `---\ntitle: Pair\n---\n\nTop.\n\n- {{< price name="Listed" >}}\n- b\n\n{{< price name="One" >}}\n{{< price name="Two" >}}\n\nThe end.\n`;
+  const pairFile = file("content/docs/pair.md");
+  const stored = async (what, wanted) => { for (let i = 0; i < 100 && fs.readFileSync(pairFile, "utf8") !== wanted; i++) await sleep(50); expect(what, fs.readFileSync(pairFile, "utf8"), wanted); };
+  const draw = async (text, wanted) => { priced(text); await again(); await shows("drawn with " + text, wanted); };
+  const typeAtEnd = async (text) => { await clickInPage('[...d.querySelectorAll("[data-rp-root] p")].at(-1)'); await press("End", "End", 35); await send("Input.insertText", { text }); };
+  fs.writeFileSync(pairFile, pair);
+  await until("the pair is listed", `return !!${row("Pair")}`);
+  await click(row("Pair"));
+  await settled("content/docs/pair.md");
+  await shows("the pair", "50 50 50");
+
+  await run(inPage("window.touched = 0; new MutationObserver((all) => { touched += all.filter((one) => one.type === 'childList' && one.target.closest?.('.price, rp-inline, ul')).length; }).observe(d.querySelector('[data-rp-root]'), { subtree: true, childList: true }); return 1"));
+  await typeAtEnd(" More");
+  await stored("typing beside components", pair.replace("end.", "end. More"));
+  await sleep(700);
+  expect("components that were drawn again without a change", await run("return touched"), 0);
+  await draw("section 41", "41 41 41");
+  await draw("details 45", "45 41 41");
+  expect("a box does not become a fold", await run(inPage("return prices.slice(1).map((one) => one.checkVisibility() && one.tagName).join()")), "SECTION,SECTION");
+  await draw("section 41", "41 41 41");
+  await press("z", "KeyZ", 90, 2);
+  await stored("the file after Undo", pair);
+  await shows("Undo leaves no old drawing", "41 41 41");
+
+  // A box can't be in a paragraph. Undo reads the page from HTML, and the box would fall out as text of the page.
+  const falls = `---\ntitle: Falls\n---\n\nAt {{< rate >}} a year.\n\nThe end.\n`;
+  const fallsFile = file("content/docs/falls.md");
+  fs.writeFileSync(fallsFile, falls);
+  const rate = fs.readFileSync(file("hook.mjs"), "utf8");
+  await until("the page with paragraphs is listed", `return !!${row("Falls")}`);
+  await click(row("Falls"));
+  await settled("content/docs/falls.md");
+  await shows("the page with paragraphs", "41%");
+  fs.writeFileSync(file("hook.mjs"), rate.replaceAll("<em class", "<div class").replace('">" + amount + "%</em>', '"><p>" + amount + "%</p></div>'));
+  await again();
+  await sleep(1500);
+  await typeAtEnd(" More");
+  for (let i = 0; i < 100 && !fs.readFileSync(fallsFile, "utf8").includes("More"); i++) await sleep(50);
+  await press("z", "KeyZ", 90, 2);
+  for (let i = 0; i < 60 && fs.readFileSync(fallsFile, "utf8").includes("More"); i++) await sleep(50);
+  expect("a box in a paragraph after Undo", fs.readFileSync(fallsFile, "utf8"), falls);
+  fs.writeFileSync(file("hook.mjs"), rate);
+  await again();
+  await click(row("Pair"));
+  await settled("content/docs/pair.md");
+  await shows("the pair again", "41 41 41");
+
+  const middle = (find) => run(`const r = ${find}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }`);
+  const spot = (find) => run(inPage(`const f = document.querySelector("#page").getBoundingClientRect(), r = ${find}.getBoundingClientRect(); return { x: f.x + r.x + r.width / 2, y: f.y + r.y + r.height / 2 }`));
+  const move = (to, buttons) => send("Input.dispatchMouseEvent", { type: "mouseMoved", ...to, button: buttons ? "left" : "none", buttons });
+  await move(await spot("prices[2]"), 0);
+  await until("the grip is there", 'return document.querySelector("#grip").checkVisibility()');
+  const grip = await middle('document.querySelector("#grip")');
+  const top = (await spot('d.querySelector("[data-rp-root] p")')).y - 12;
+  await move(grip, 0);
+  await draw("div 42", "42 42 42");
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", ...grip, button: "left", clickCount: 1 });
+  await move({ x: grip.x, y: grip.y - 20 }, 1);
+  await move({ x: grip.x, y: top }, 1);
+  await draw("div 43", "43 43 43");
+  await move({ x: grip.x, y: top - 1 }, 1);
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: grip.x, y: top - 1, button: "left", clickCount: 1 });
+  await stored("the file after a drag", pair.replace('{{< price name="Two" >}}\n', "").replace("Top.", '{{< price name="Two" >}}\n\nTop.'));
+
+  await move(await spot("prices.at(-1)"), 0);
+  await click('document.querySelector("#grip")');
+  await click(button("Edit as Markdown"));
+  await until("the dialog is open", 'return document.querySelector("#dialog textarea")');
+  await run(`document.querySelector("#dialog textarea").value = '{{< price name="Written in the dialog" >}}'; return 1`);
+  await draw("div 44", "44 44 44");
+  await click(button("Apply", "#dialog"));
+  await until("what was written in the dialog is there", inPage('return prices.at(-1).textContent.startsWith("Written in the dialog")'));
+
   // ---- Other hooks in site.yaml --------------------------------------------------------
   fs.writeFileSync(file("site.yaml"), fs.readFileSync(file("site.yaml"), "utf8").replace("node hook.mjs", "node other.mjs"));
   await until("the editor says that they wait", `return ${wrong}?.startsWith("“hooks” in site.yaml changed")`);

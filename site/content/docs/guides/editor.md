@@ -226,6 +226,12 @@ In GitHub Codespaces redpen knows its public name and prints the whole link. If 
 
 `redpen serve` takes the same options and has no sign-in, because it cannot change anything.
 
+## See the Git branch
+
+*New in 0.38*
+
+For a site in a Git repository, the branch stands under the name of the site. When it changes, for example because an agent switched branches, the editor tells you, since you then write in the files of the other branch. The editor only shows the branch. To change it, use `git switch`.
+
 ## Put the site online
 
 *New in 0.34*
