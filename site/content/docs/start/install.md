@@ -1,19 +1,19 @@
 ---
 title: "Install redpen"
-description: "Install redpen from a prebuilt release binary, run it from the Nix flake or a Docker image, or build it from source with Blood."
+description: "Install redpen from a prebuilt release binary, run it from a Docker image or the Nix flake, or build it from source with Blood."
 order: 2
 sidebar_label: "Install"
-updated: "2026-12-27"
+updated: "2027-01-01"
 ---
 
-redpen is one program. On macOS, Linux, and Windows, a single command installs it. With Nix, install it from the flake. There is a Docker image too. To work on redpen itself, build it with Blood.
+redpen is one program. On macOS, Linux, and Windows, a single command installs it. There is also a Docker image, and a flake for people who use Nix. To work on redpen itself, build it with Blood.
 
 ## Supported platforms
 
 | Platform | Prebuilt release | Notes |
 | --- | --- | --- |
-| Linux x86_64 | Yes | `redpen-linux-x86_64.tar.gz` |
-| Linux arm64 | Yes | `redpen-linux-aarch64.tar.gz` |
+| Linux x86_64 | Yes | `redpen-linux-x86_64.tar.gz`. Needs glibc 2.36, as in Ubuntu 24.04 or Debian 12, or later; on an older system, use the [Docker image](#with-docker) |
+| Linux arm64 | Yes | `redpen-linux-aarch64.tar.gz`. Needs the same |
 | macOS 15 or later, arm64 (Apple silicon) | Yes | `redpen-macos-arm64.tar.gz` |
 | macOS Intel | No | There is no build yet; use the [Docker image](#with-docker) |
 | Windows x86_64 (10 or 11) | Yes | `redpen-windows-x86_64.zip` |
@@ -45,39 +45,9 @@ The installer detects the platform, downloads the matching release asset, verifi
 | Environment variable | Effect |
 | --- | --- |
 | `REDPEN_INSTALL_DIR` | Install directory; defaults to `~/.local/bin` |
-| `REDPEN_VERSION` | Pin a release tag such as `v0.7.1` (a leading `v` is added if omitted) |
+| `REDPEN_VERSION` | A release to install instead of the newest, such as `0.38.0`. [Deploying](../guides/deploying.md#which-redpen-builds-your-site) shows how a host uses the one that your site names |
 
 Supported release assets are listed in [Releases](../reference/releases.md).
-
-## With Nix
-
-The repository's flake exposes `redpen` as `packages.default` and pins Blood and every package dependency, so you do not need a local Blood toolchain.
-
-```sh title="terminal"
-# Install into your Nix profile
-nix profile install github:steveyackey/redpen
-redpen --version
-
-# Or run it once without installing
-nix run github:steveyackey/redpen -- new my-site
-
-# Or open a shell with redpen on PATH
-nix shell github:steveyackey/redpen
-```
-
-To update a Nix-managed install, use `nix profile upgrade redpen` or `nix flake update` rather than `redpen update`. Nix builds are cached in the [redpen Cachix cache](https://redpen.cachix.org), which `flake.nix` configures automatically.
-
-### Work on redpen from a clone
-
-```sh title="terminal"
-git clone https://github.com/steveyackey/redpen.git
-cd redpen
-nix develop          # Blood 0.0.30, bloodtest, and Python
-nix build            # release binary at ./result/bin/redpen
-./result/bin/redpen --help
-```
-
-Inside `nix develop`, run the CLI without building a binary with `blood run -- <args>`, or invoke the built binary as `./result/bin/redpen`. `scripts/check.sh` runs the checks, the tests, and the example builds.
 
 ## Windows
 
@@ -161,6 +131,36 @@ services:
 | `X.Y.Z`, such as `0.7.1` | One release. Use this in CI |
 
 Update with `docker pull ghcr.io/steveyackey/redpen`. Inside the image, `redpen update` updates only your site.
+
+## With Nix
+
+The repository's flake exposes `redpen` as `packages.default` and pins Blood and every package dependency, so you do not need a local Blood toolchain.
+
+```sh title="terminal"
+# Install into your Nix profile
+nix profile install github:steveyackey/redpen
+redpen --version
+
+# Or run it once without installing
+nix run github:steveyackey/redpen -- new my-site
+
+# Or open a shell with redpen on PATH
+nix shell github:steveyackey/redpen
+```
+
+To update a Nix-managed install, use `nix profile upgrade redpen` or `nix flake update` rather than `redpen update`. Nix builds are cached in the [redpen Cachix cache](https://redpen.cachix.org), which `flake.nix` configures automatically.
+
+### Work on redpen from a clone
+
+```sh title="terminal"
+git clone https://github.com/steveyackey/redpen.git
+cd redpen
+nix develop          # Blood 0.0.30, bloodtest, and Python
+nix build            # release binary at ./result/bin/redpen
+./result/bin/redpen --help
+```
+
+Inside `nix develop`, run the CLI without building a binary with `blood run -- <args>`, or invoke the built binary as `./result/bin/redpen`. `scripts/check.sh` runs the checks, the tests, and the example builds.
 
 ## Build from source with Blood
 

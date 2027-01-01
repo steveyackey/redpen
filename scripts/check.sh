@@ -26,6 +26,7 @@ Fast gate for the redpen repository. First, side by side:
   - scripts/sync-history.sh --check, and a test of that check (needs the release tags)
   - scripts/check-versions.sh
   - scripts/test-install.sh (how the installer treats arguments, and what it installs)
+  - scripts/test-action.sh (the GitHub action: which version it installs, and when it stops)
   - the stylesheets use their tokens (needs node)
   - blood check, lint, and test, one after another, then 200 fixed cases of each property test
 Then, unless --quick:
@@ -128,6 +129,7 @@ start "sync-history --check" scripts/sync-history.sh --check
 start "sync-history: the check fails when it has to" scripts/test-history.sh
 start "versions" scripts/check-versions.sh
 start "installer" scripts/test-install.sh
+start "GitHub action" scripts/test-action.sh
 if [ "$NODE" -eq 1 ]; then start "design tokens" node scripts/check-design.mjs - styles; fi
 start "blood check, lint, build, and test" blood_steps
 finish_steps
@@ -144,7 +146,7 @@ if [ "$QUICK" -eq 0 ]; then
   if [ "$NODE" -eq 1 ]; then
     start "links in the Markdown copies" node scripts/check-copies.mjs "$TMP/blog" "$TMP/docs" "$TMP/site"
     start "search order: browser vs redpen search" node scripts/check-search.mjs site "$TMP/site" "$TMP/redpen"
-    start "the timer in the guide on scheduled posts" node scripts/check-timer.mjs "$TMP/redpen"
+    start "the files in the guides on deploying and scheduled posts" node scripts/check-timer.mjs "$TMP/redpen"
     start "the script in the guide on code docs" node scripts/check-code-docs.mjs "$TMP/redpen"
     start "the API of the example on the docs site" node scripts/check-example-api.mjs "$TMP/site"
     finish_steps

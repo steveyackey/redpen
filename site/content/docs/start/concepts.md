@@ -103,7 +103,7 @@ Every build renders all content, and then writes only the files that changed. Th
 ## Where redpen stops
 
 - **Hosting:** `redpen serve` is for previews. Publish the output directory on any static host.
-- **Images:** they are shrunk when you add them in `redpen edit` or run `redpen optimize-images`. The build offers browsers the smaller copies it finds.
+- **Images:** they are shrunk when you add them in `redpen edit` or run `redpen optimize-images`. The build offers browsers the smaller copies it finds, and [makes smaller ones for phones](../guides/performance.md#smaller-images-for-phones).
 - **Navigation:** pages are ordinary links, and the browser loads each one.
 
 ## Next

@@ -237,7 +237,7 @@ For a site in a Git repository, the branch stands under the name of the site. Wh
 
 *New in 0.34*
 
-If your site is in Git and is published whenever something is pushed, as with [Cloudflare Pages or GitHub Pages](deploying.md), **Publish** in the editor can do the whole way. Allow it once, in a terminal:
+If your site is in Git and is published whenever something is pushed, as with [Cloudflare or GitHub Pages](deploying.md), **Publish** in the editor can do the whole way. Allow it once, in a terminal:
 
 ```sh
 redpen edit --allow-publish

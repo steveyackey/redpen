@@ -222,6 +222,7 @@ priv fn inspect_site_value(cfg: SiteConfig, topics: u64) -> Value {
     m.insert("fingerprint", Value.Bool(cfg.fingerprint))
     // `fingerprint` is false both when it is not set and when it turns versions off.
     m.insert("file_versions", Value.Bool(!cfg.plain_addresses))
+    m.insert("phone_images", Value.Bool(cfg.phone_images))
     m.insert("toc", Value.Bool(cfg.toc))
     m.insert("allow_raw_html", Value.Bool(cfg.allow_raw_html))
     m.insert("formulas", Value.Bool(has_formulas(cfg.raw)))

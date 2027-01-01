@@ -31,7 +31,7 @@ The first two parts are for a person who asks for a post or a change and doesn't
 
 redpen makes the files; a host shows them to the world. redpen has no command for this last step.
 
-1. **Find out how this site goes online.** Look in the site's `AGENTS.md` or README, then for `.github/workflows/`, `.gitlab-ci.yml`, `netlify.toml`, or `wrangler.toml`, then at `git remote -v`. If nothing shows it, ask where the site is now.
+1. **Find out how this site goes online.** Look in the site's `AGENTS.md` or README, then for `.github/workflows/`, `.gitlab-ci.yml`, `netlify.toml`, `build.sh`, or `wrangler.jsonc` (or `.toml`), then at `git remote -v`. If nothing shows it, ask where the site is now.
 2. **Check it:** `redpen check`, `redpen build`, `redpen audit --strict`. Fix what they report; don't pass the messages on. None of them notices a wrong `base_url`, such as the `https://example.com` of a new site, so look at it yourself.
 3. **Get a yes.** Going online is public. "Publish it" is a yes for that page. If other unpublished changes would go with it, name them first.
 4. **Publish** the way the site already does. When a push does it, commit only the files that belong to the change.
@@ -40,8 +40,8 @@ redpen makes the files; a host shows them to the world. redpen has no command fo
 
 **The first time:**
 
-1. Suggest GitHub with GitHub Pages: after the setup, every push updates the site. Some steps only the person can do, such as making an account or a token: give them one at a time, and do the rest.
-2. On a free GitHub account, GitHub Pages needs a public repository, where anyone can read drafts, removed posts, and original photos. Say so before you make it. If they don't want that, use a private repository and Cloudflare Pages, which needs an account and a token there too.
+1. Suggest Cloudflare, or GitHub Pages when the site is on GitHub in a public repository anyway and has no old addresses to redirect. After the setup, every push updates the site. Some steps only the person can do, such as making an account or a token: give them one at a time, and do the rest.
+2. On a free GitHub account, GitHub Pages needs a public repository, where anyone can read drafts, removed posts, and original photos. Say so before you make it. If they don't want that, use a private repository and Cloudflare, which needs an account there too.
 3. Set `base_url` to the final address, and put `public/` in `.gitignore`.
-4. Follow the steps for the host at <https://use-redpen.dev/docs/guides/deploying/>. The Cloudflare example is redpen's own: change its names and folders, and use the release installer in place of Nix. Create the Pages project once first: `npx wrangler pages project create NAME --production-branch=main`.
+4. Follow the steps for the host at <https://use-redpen.dev/docs/guides/deploying/>. They need only redpen and Git: one small file for the host and, except on GitHub, a `build.sh` that installs the release `site.yaml` names.
 5. Write in the site's `AGENTS.md` how it goes online and at which address, so that nobody has to find out again.
