@@ -1,6 +1,6 @@
 ---
 title: "Deploying"
-description: "Put your site online with Cloudflare, GitHub Pages, Netlify, GitLab, or your own server, and have every push update it."
+description: "Put your site online with Cloudflare, GitHub Pages, Netlify, Vercel, GitLab, or your own server, and have every push update it."
 order: 12
 updated: "2027-01-01"
 ---
@@ -14,10 +14,9 @@ updated: "2027-01-01"
 | [Cloudflare](#cloudflare) | Works with private repositories, and can publish [scheduled posts](scheduling.md#let-cloudflare-do-it) on time. **Take this one if you have no preference.** Your own domain has to use Cloudflare's name servers |
 | [GitHub Pages](#github-pages) | Nothing to sign up for when your site is on GitHub. With a free account the repository has to be public. Old addresses (`aliases`) don't redirect |
 | [Netlify](#netlify) | Works with private repositories, and with a domain that stays where it is |
+| [Vercel](#vercel) | Works with a domain that stays where it is. On the free plan, a private repository has to be your own, not one of an organization. Old addresses (`aliases`) don't redirect |
 | [GitLab Pages](#gitlab-pages) | For a site that is on GitLab |
 | [Your own server](#your-own-server) | nginx, Caddy, or a storage bucket |
-
-Vercel can't build a redpen site yet: the system of its build machines is too old for the redpen program.
 
 To show somebody a first version, you need none of this: run `redpen build` and drag the folder `public/` into [Netlify Drop](https://app.netlify.com/drop) or [Cloudflare](https://developers.cloudflare.com/pages/get-started/direct-upload/).
 
@@ -53,7 +52,7 @@ These steps are the same for every host that builds from Git.
 Then add the file for your host from below, and push. When a build fails, the site that is online stays as it was.
 
 - **A site with [hooks](hooks.md)** needs `redpen build --hooks` in `build.sh`, or `hooks: true` [on GitHub](#the-github-action).
-- **A site in a folder of the repository**, such as `site/`: put `build.sh` and the file for your host in that folder too, and name the folder in the settings of the host: **Root directory** at Cloudflare, **Base directory** at Netlify. For GitHub and GitLab, the change is described below.
+- **A site in a folder of the repository**, such as `site/`: put `build.sh` and the file for your host in that folder too, and name the folder in the settings of the host: **Root directory** at Cloudflare and Vercel, **Base directory** at Netlify. For GitHub and GitLab, the change is described below.
 
 ## Cloudflare
 
@@ -80,7 +79,7 @@ Change `name`, and push. Then, once, in the [Cloudflare dashboard](https://dash.
 
 **If you bought the domain elsewhere**, first [add it to Cloudflare](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/) and enter the two name servers that Cloudflare shows at the company you bought it from. The domain stays yours and is still paid there. If it already has mail or other sites, check that Cloudflare has copied all of its DNS records before you change the name servers. If you can't change them, take another host from the list.
 
-**Cloudflare Pages** is the older way, and its build machines are too old for the redpen program. A project that gets finished files, by drag and drop or with `npx wrangler pages deploy public`, can stay there. For one that should build from Git, use the setup above, and remove your domain from the Pages project before you add it there.
+**A project on Cloudflare Pages** can stay there. Set its build command to `sh build.sh` and its output directory to `public`; it needs no `wrangler.jsonc`. `redpen:` in `site.yaml` has to say 0.39 or later, because the system of its build machines is too old for earlier releases. If redpen still doesn't start there, choose the newest build system version in the settings of the project.
 
 ## GitHub Pages
 
@@ -150,6 +149,21 @@ The version after the `@` is the one of the action, not of redpen: you don't hav
 ```
 
 Push it. Then open **Add new project** in Netlify, choose **Import an existing project**, and pick your repository. Netlify reads the rest from the file.
+
+## Vercel
+
+*New in 0.39: earlier releases don't start on Vercel's build machines*
+
+```json title="vercel.json"
+{
+  "framework": null,
+  "buildCommand": "sh build.sh",
+  "outputDirectory": "public",
+  "trailingSlash": true
+}
+```
+
+Push it, with `redpen: 0.39.0` or later in `site.yaml`. Then add a new project in Vercel and import your repository. Vercel reads the rest from the file.
 
 ## GitLab Pages
 
@@ -223,7 +237,7 @@ redpen writes two files that some hosts read. `_redirects` leads from `aliases` 
 | --- | --- | --- |
 | Cloudflare, Netlify | Yes | Yes |
 | GitLab Pages | Yes | No |
-| GitHub Pages, your own server | No | No |
+| GitHub Pages, Vercel, your own server | No | No |
 
 Without `_redirects`, old addresses lead to the 404 page until you set the same rules at the host. Without `_headers`, the site works, but the security headers are missing, and a host may send the Markdown copies as a download. On your own server, copy the rules you want from `public/_headers`, and let browsers ask for HTML each time (`Cache-Control: no-cache`). What they may keep longer is in [Caching](performance.md#caching).
 

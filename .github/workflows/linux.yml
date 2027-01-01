@@ -1,0 +1,41 @@
+# Builds the Linux programs as a release does, and runs them on the oldest systems that they have to
+# work on. Only when something changes that decides what they need. release.yml also starts it for the pull request of a release.
+name: linux
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - ".github/workflows/linux.yml"
+      - ".github/workflows/release.yml"
+      - "scripts/build-linux.sh"
+      - "scripts/test-old-linux.sh"
+      - "scripts/smoke.sh"
+      - "flake.nix"
+      - "flake.lock"
+      - "package.lock"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  old-systems:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/blood-linux
+      - run: sudo apt-get update && sudo apt-get install -y clang
+      - run: nix develop --accept-flake-config .#release -c scripts/build-linux.sh
+      - run: scripts/test-old-linux.sh dist/redpen
