@@ -41,18 +41,42 @@ Or add the file in the [visual editor](#in-the-visual-editor), without writing a
 ## What readers get
 
 - **A start page** at the address of your page. Your own text comes first, then the servers, how to sign in, and all endpoints. Without a text of your own, it shows the description from the file.
-- **A page for each endpoint,** such as `/docs/api/create-planet/`: what it does, its parameters, its body, its answers, and an example request for curl, JavaScript, and Python.
+- **A page for each endpoint,** such as `/docs/api/create-planet/`: what it does, its parameters, its body, its answers, and an example request in [seven languages](#languages-of-the-examples).
 - **Pages for types** that are too deep to show on the page of an endpoint. The menu lists them when there are 60 or fewer.
 - **The file itself** to download, at `/docs/api/openapi.yaml`.
 
 The endpoints are in the menu, grouped by their tags, or by the first part of their path when there are none. They are in the search, the sitemap, and have [Markdown copies](seo-and-agents.md). `llms.txt` names the start page only, whose copy lists every endpoint with its address.
+
+## Languages of the examples
+
+*New in 0.38*
+
+Each endpoint has its example request for curl, JavaScript, Python, Go, Rust, C#, and Blood. They are whole programs or commands, with the values from your file, ready to copy and run.
+
+To show fewer, or another one first, list them in the page that has `openapi`:
+
+```yaml title="content/docs/api/index.md"
+---
+title: "Planets API"
+openapi: "/openapi.yaml"
+code_languages: [python, go, curl]
+---
+```
+
+The names are `curl`, `javascript`, `python`, `go`, `rust`, `csharp`, and `blood`. The first one is open when a page loads, and is the one in the Markdown copy.
+
+When a reader picks another language, the next endpoints open with it too. Their browser remembers it, which needs JavaScript: it works with `playground: true` or with [`page_script: true`](performance.md#the-page-script). Without both, each page opens with the first language.
+
+- **Code of your own:** an endpoint with `x-codeSamples` in the file shows those, and `code_languages` leaves them alone.
+- **Rust** uses the crate `reqwest`, and the first line says how to add it. **Python** uses `requests`.
+- **Blood** uses its packages `http` and `tls`. Their encryption is new and nobody has audited it yet, which is why the example names `tls.Unaudited`.
 
 ## In the visual editor
 
 In [`redpen edit`](editor.md), choose **New**, then **API docs**, and pick the file. redpen keeps a copy of it next to the new page, such as `content/docs/api/openapi.yaml`. Everything starts as a draft: publish the page, and its endpoints are online with it.
 
 - **A newer file:** open the page and choose **Replace file…** in the side panel. Before anything changes, you see which endpoints are new, changed, and gone, and which of your pages link to those that are gone. **Undo** brings the old file back.
-- **Try it** has a switch there.
+- **Try it** has a switch there, and each language of the examples a box to tick.
 - **Endpoints** are in the page list, below the page, and in its search. One opens as readers see it. Its text comes from the file, so it can't be edited.
 - **Moving the page** or its section keeps everything together: the page still finds its file, links to the endpoints follow, and their old addresses lead to the new ones.
 

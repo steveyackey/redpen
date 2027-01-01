@@ -92,6 +92,7 @@ Mirror contents:
 | `search/index.html` | `search_ui: true` + `search.html` | Static catalog plus one inline script |
 | `_assets/page.HASH.js`, `_assets/search.HASH.js`, `_assets/search-index.HASH.json` | `page_script: true` | The page script, the search code, and the index it reads |
 | `_assets/playground.HASH.js` | `playground: true` on the page of [an API](../guides/api-docs.md#let-readers-try-it) | The script of "Try it". Only the pages of that API's endpoints load it. New in 0.37 |
+| `_assets/api.HASH.js` | `page_script: true`, or `playground: true` on the page of an API | Remembers the [language of the examples](../guides/api-docs.md#languages-of-the-examples). Only the pages of endpoints load it. New in 0.38 |
 | `_assets/NAME.HASH.EXT` | `fingerprint: true` | Copies of the stylesheets, icons, and images that pages load |
 
 Exclusions and ordering:

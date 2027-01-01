@@ -393,7 +393,7 @@ function drawAll(panel, doc) {
     .filter((name) => name !== 'section_order' || !isIndex(doc.path))
     // The line above the page and its button are about this one.
     .filter((name) => name !== 'translation_of' || !doc.original)
-    .filter((name) => !doc.api || name !== 'openapi' && name !== 'playground');
+    .filter((name) => !doc.api || !['openapi', 'playground', 'code_languages'].includes(name));
   const add = h('button', { className: 'quiet', onclick: (event) => {
     const known = { ...Object.fromEntries(Object.entries(app.site.fields).filter(([, field]) => field.custom && field.kind !== 'map').map(([name, field]) => [name, field.kind])), ...KNOWN_FIELDS };
     openMenu([

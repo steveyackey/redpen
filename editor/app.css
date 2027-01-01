@@ -244,6 +244,9 @@ iframe { color-scheme: light dark; }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem; gap: .5rem; }
 .row { display: flex; gap: .375rem; }
 .toggle { display: flex; align-items: center; justify-content: space-between; min-height: 1.75rem; font-weight: 500; color: var(--muted); }
+.languages { display: flex; flex-wrap: wrap; gap: 0 .875rem; margin: .5rem 0 0; padding: 0; border: 0; }
+.languages legend { padding: 0; font-weight: 500; color: var(--muted); }
+.languages label { display: inline-flex; align-items: center; gap: .25rem; min-height: 1.75rem; }
 .removable { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem; align-items: end; }
 @media (hover: hover) { .removable .icon { opacity: 0; } }
 .removable:hover .icon, .removable .icon:focus-visible { opacity: 1; }

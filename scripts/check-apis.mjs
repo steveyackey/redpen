@@ -72,6 +72,17 @@ try {
   await click('document.querySelector("#details .api .toggle input")');
   await soon("Try it is on again", () => /^playground: true$/m.test(read(first)));
 
+  // ---- The languages of the examples -------------------------------------------------
+  const language = (title) => `[...document.querySelectorAll("#details .languages label")].find((one) => one.textContent.trim() === "${title}").querySelector("input")`;
+  expect("all languages are on", await run('return [...document.querySelectorAll("#details .languages input")].map((one) => one.checked).join()'), "true,true,true,true,true,true,true");
+  for (const title of ["curl", "JavaScript", "Go", "Rust"]) await click(language(title));
+  await soon("the others are in the file", () => /^code_languages:\s*(\[python, csharp, blood\]|\n\s*- python\n\s*- csharp\n\s*- blood)$/m.test(read(first)));
+  for (const title of ["C#", "Blood"]) await click(language(title));
+  expect("the last one can't go", await run(`return ${language("Python")}.disabled`), true);
+  for (const title of ["Rust", "curl", "JavaScript", "Go", "C#", "Blood"]) await click(language(title));
+  await soon("with all of them, the line is gone", () => !read(first).includes("code_languages"));
+  await shot("languages");
+
   // ---- Looking at an endpoint --------------------------------------------------------
   fs.writeFileSync(path.join(site, "content/docs/api/guide.md"), "---\ntitle: First steps\n---\n\nBegin with [the list](/docs/api/list-planets/) and [adding](/docs/api/add-planet/).\n");
   await until("the guide is listed", `return ${row("First steps")}`);
