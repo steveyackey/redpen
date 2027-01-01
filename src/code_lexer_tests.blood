@@ -162,8 +162,9 @@ test "code: the languages from before keep their colors" {
             sum = std.hash.fnv1a("$sum${code_shown(language, code)}")
         }
     }
-    // Taken from redpen 0.24.0.
-    std.test.assert_eq("sum", "$sum", "7133640960345193461")
+    // Taken with Blood 0.0.30, which colors the dots of `1.2.3`, hex floats, and JSX otherwise than 0.0.28 did.
+    // After a move to a new Blood, look at what changed before you take the new sum from the message.
+    std.test.assert_eq("sum $sum", "$sum", "4264670642542700666")
 }
 
 test "code: a misspelled language is told, and a real one is not" {

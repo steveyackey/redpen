@@ -544,8 +544,8 @@ priv fn audit_links(page: PageAudit, at: str, decoded_at: str, all_files: Set<st
             out.problems.push("${page.rel}: broken link \"$raw\"")
             continue
         }
-        if hash + 1u64 < v.len() && target.ends_with(".html") {
-            let frag = v[hash + 1u64..v.len()].clone()
+        let frag = link_id(v)
+        if !frag.is_empty() && target.ends_with(".html") {
             // An address that is redirected has no page here to look in.
             let there = if ids_by_page.get_view(target) is .Some(ids) { ids.contains(frag) || ids.contains(percent_decode(frag)) } else { true }
             if !there {
