@@ -121,8 +121,7 @@ jobs:
           nix develop --accept-flake-config ".#devShells.${{ matrix.system }}.release" -c sh -c '
             set -eu
             blood pkg fetch
-            # The wrapper runs blood in a sandbox with the loader of Nix, where the system clang
-            # cannot start. These runners have the usual loader, so skip it.
+            # Run the program itself, without the wrapper that gives it the compiler of Nix.
             blood=$(grep -o "/nix/store/[^ ]*/libexec/blood/blood" "$(command -v blood)" | tail -n 1)
             # No apostrophes here: this script is single-quoted.
             # Drop the compiler/linker search paths of the Nix shell so the system

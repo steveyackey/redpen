@@ -72,7 +72,7 @@ To update a Nix-managed install, use `nix profile upgrade redpen` or `nix flake 
 ```sh title="terminal"
 git clone https://github.com/steveyackey/redpen.git
 cd redpen
-nix develop          # Blood 0.0.28, bloodtest, and Python
+nix develop          # Blood 0.0.30, bloodtest, and Python
 nix build            # release binary at ./result/bin/redpen
 ./result/bin/redpen --help
 ```
@@ -164,7 +164,7 @@ Update with `docker pull ghcr.io/steveyackey/redpen`. Inside the image, `redpen 
 
 ## Build from source with Blood
 
-redpen targets **Blood 0.0.28** and pins its dependencies (`md`, `html`, `yaml`, `syntax`, and `image`) in `package.blood` and `package.lock`. With a matching Blood compiler on your `PATH`:
+redpen targets **Blood 0.0.30** and pins its dependencies (`md`, `html`, `yaml`, `syntax`, and `image`) in `package.blood` and `package.lock`. With a matching Blood compiler on your `PATH`:
 
 ```sh title="terminal"
 blood pkg install
