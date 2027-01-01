@@ -67,7 +67,7 @@ priv fn read(path: str) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoE
 }
 
 priv fn swapped(name: str, text: str, old: str, new: str) -> str fails { Problem } {
-    if text.split(old).len() != 2u64 { fail Problem { message: "This version of Blood has another $name. The files in templates/blood-ui are for Blood 0.0.30: look for newer ones in redpen's guide on Blood UI, or use that version" } }
+    if text.split(old).len() != 2u64 { fail Problem { message: "This version of Blood has another $name. The files in templates/blood-ui are for Blood 0.0.30: look for newer ones in redpen's guide on components written in Blood, or use that version" } }
     text.replace(old, new)
 }
 

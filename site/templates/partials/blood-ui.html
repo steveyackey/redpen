@@ -16,7 +16,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
 @keyframes wait { from { visibility: hidden; } }
 </style>
 <body data-block='{{ block }}'>
-<p id='waiting'>This part needs JavaScript. It is not shown while you edit.</p>
+<p id='waiting'>This part needs JavaScript.</p>
 <p id='error' role='alert' hidden></p>
 <div id='surface' role='group' aria-label='{{ title | escape | escape }}'><canvas id='back'></canvas><canvas id='labels'></canvas><div id='access'></div></div>
 <script type='module' src='/blood-ui/host.js'></script>"></iframe>

@@ -5,7 +5,7 @@ import * as render from './render.js'
 // Draw with Canvas 2D. With WebGPU, a block stays empty when the browser loses the graphics device.
 Object.defineProperty(navigator, 'gpu', { value: undefined })
 
-export const load = (path) => render.load(path === 'surface.wasm' ? new URL('blocks.wasm?0f8e3a1fdd', import.meta.url) : path)
+export const load = (path) => render.load(path === 'surface.wasm' ? new URL('blocks.wasm?6c7b5c5b66', import.meta.url) : path)
 
 /** Opens the block that the page asks for. They are all in one file. */
 export function openBlock(wasm, width, height, reduced) {

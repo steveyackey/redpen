@@ -44,7 +44,7 @@ This was tried on Linux in Chromium. It was not tried on a Mac, on Windows, or i
 
 {{< steps >}}
 
-1. In the folder of your site, copy the files of the components on this page. You can [look at them](https://github.com/steveyackey/redpen/tree/main/site/blood) first. Files that you already have stay as they are:
+1. In the folder of your site, copy the files of the components on this page. You can [look at them](https://github.com/steveyackey/redpen/tree/main/site/blood) first. It keeps files that you already have, and may end with an error that names them:
 
    ```sh title="terminal"
    curl -L https://github.com/steveyackey/redpen/archive/refs/heads/main.tar.gz | tar -xzk --strip-components=3 redpen-main/site/blood/workspace.blood redpen-main/site/blood/package.lock redpen-main/site/blood/templates
@@ -73,14 +73,23 @@ This was tried on Linux in Chromium. It was not tried on a Mac, on Windows, or i
 
 {{< /steps >}}
 
+{{< details summary="Your site already uses blood-web or Blood UI" >}}
+The command keeps your `workspace.blood`, `package.lock`, and `package.blood`, so add by hand what is new in them:
+
+- `workspace.blood` needs the folders of both kinds in `members`: `"templates/islands"`, `"templates/blood-ui/blocks"`, and `"templates/blood-ui/build"`.
+- `particles.blood` needs SerumUI and `ui.tokens` in `package.blood`, and its line in `main.blood`, as [shown below](#component-libraries-serumui). Or delete `particles.blood` and `particles.html`.
+
+Then run `blood pkg lock`.
+{{< /details >}}
+
 In a fresh copy of the site, run `redpen build --hooks` first too, before `redpen serve`, `redpen edit`, or `redpen check`.
 
 To use only one kind, take the hook of the other out of `site.yaml` and its folders out of `workspace.blood`, delete its files, and run `blood pkg lock`:
 
 | Kind | Its files |
 | --- | --- |
-| blood-web | `templates/islands/` |
-| Blood UI | `templates/blood-ui/`, `templates/components/switches.html`, `templates/components/particles.html` |
+| blood-web | `templates/islands/`, and after a build `static/islands/` and `templates/components/estimate.html` |
+| Blood UI | `templates/blood-ui/`, `templates/components/switches.html`, `templates/components/particles.html`, and after a build `static/blood-ui/` and `templates/partials/blood-ui.html` |
 
 Run `blood pkg lock` after each change to a `package.blood` too. It writes the exact versions into `package.lock`.
 
@@ -149,10 +158,10 @@ Fields can be text (`str`), whole numbers (`i64`), and on or off (`bool`). The n
 [data-bw-island]:not([data-bw-hydrated]) { pointer-events: none; }
 .estimate { display: grid; gap: .75rem; justify-items: start; padding: 1.25rem; margin-block: 1.5rem; border: 1px solid var(--border); border-radius: var(--radius); }
 .estimate-people { display: flex; align-items: center; gap: .75rem; }
-.estimate button { inline-size: 2.5rem; block-size: 2.5rem; font: inherit; font-size: 1.25rem; border: 1px solid var(--border); border-radius: var(--radius-s); background: transparent; color: inherit; cursor: pointer; }
+.estimate button { inline-size: 2.5rem; block-size: 2.5rem; font: inherit; font-size: 1.25em; border: 1px solid var(--border); border-radius: var(--radius-s); background: transparent; color: inherit; cursor: pointer; }
 .estimate-count { min-inline-size: 7rem; text-align: center; font-variant-numeric: tabular-nums; }
-.estimate-total { font-size: 1.75rem; font-variant-numeric: tabular-nums; }
-.blood-ui figcaption { margin-block-start: .5rem; color: var(--muted); font-size: .9375rem; }
+.estimate-total { font-size: 1.75em; font-variant-numeric: tabular-nums; }
+.blood-ui figcaption { margin-block-start: .5rem; color: var(--muted); font-size: var(--t-s); }
 ```
 
 The first line keeps the mouse off a component until its code is there, which takes a few seconds on a slow connection. With the keyboard, a box can still be ticked too early, and then doesn't match the price until the page is loaded again.
@@ -249,9 +258,10 @@ pub fn on(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
 }
 ```
 
-The library and its version stand in `package.blood`, next to `main.blood`. Another one works the same way, when it is a Blood package that draws with Blood UI:
+The library and its version stand in `package.blood`, next to `main.blood`. `ui.tokens` is the part of Blood UI with its colors, which this block uses. Another one works the same way, when it is a Blood package that draws with Blood UI:
 
 ```blood title="in templates/blood-ui/blocks/package.blood"
+Dep { name: "ui.tokens", source: .Blood }
 Dep { name: "serumui", source: .Git { url: "https://github.com/rishabhx29/serumui.git", rev: "47794747f1d280281632af0c33aaa975563d9165" }, allow_ffi: true }
 ```
 
