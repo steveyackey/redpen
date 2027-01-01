@@ -5,6 +5,8 @@ order: 11
 updated: "2026-12-31"
 ---
 
+*New in 0.35*
+
 A scheduled post is a draft with a time. From that time on, redpen builds it as a published post. It works for pages and docs too.
 
 Your site is made of plain files, so something has to build it again when the time comes. Set that up once: [on Cloudflare](#let-cloudflare-do-it) or [with GitHub Actions](#let-github-actions-do-it).

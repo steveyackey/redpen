@@ -4,6 +4,8 @@ description: "redpen is a static site generator written in Blood. Markdown and t
 base_url: "https://use-redpen.dev"
 author: "redpen contributors"
 language: "en"
+# The release that these docs describe, shown on each of them. The release pull request moves it on.
+redpen: 0.36.0 # x-release-please-version
 
 docs_dir: "content/docs"
 docs_path: "docs"
