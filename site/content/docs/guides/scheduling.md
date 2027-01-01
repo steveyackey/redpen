@@ -147,9 +147,9 @@ jobs:
       due: ${{ steps.list.outputs.latest != '' && steps.online.outputs.cache-hit != 'true' }}
     steps:
       - uses: actions/checkout@v7
-      - run: |
-          curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: steveyackey/redpen@v0.39.0
+        with:
+          build: false
       - id: list
         run: |
           redpen list --scheduled --json > "$RUNNER_TEMP/scheduled.json"
@@ -174,9 +174,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
-      - run: |
-          curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: steveyackey/redpen@v0.39.0
+        with:
+          build: false
       # The list comes first: a post that is due during the build is then never missed.
       - id: list
         run: |
@@ -200,7 +200,7 @@ jobs:
           key: online-${{ steps.list.outputs.latest }}
 ```
 
-It takes the place of the workflow that puts your site online today, and uses the newest redpen unless you [pin one](deploying.md#pinning-redpen-in-ci). In a private repository each look counts as a minute, about 1,440 a month: see [GitHub's prices](https://docs.github.com/en/billing/concepts/product-billing/github-actions). In a public one, GitHub turns the timer off after 60 days without a commit and sends you a mail.
+It takes the place of the workflow that puts your site online today, and uses the redpen that `site.yaml` names, through [redpen's GitHub action](deploying.md#the-github-action). In a private repository each look counts as a minute, about 1,440 a month: see [GitHub's prices](https://docs.github.com/en/billing/concepts/product-billing/github-actions). In a public one, GitHub turns the timer off after 60 days without a commit and sends you a mail.
 
 ## When something goes wrong
 
