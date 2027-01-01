@@ -44,7 +44,7 @@ hooks:
     - node scripts/code-docs.mjs .code-docs content/docs/code
 ```
 
-The package in `../store` gets the address `/docs/code/store/`. `{{.Dir}}` is the path to a package and starts with `..`, which takes the `go/` before it away again.
+The package in `../store` gets the address `/docs/code/store/`. `{{.Dir}}` is the path to a package and starts with `..`, which takes the `go/` before it away again. When your code is two folders up, write `../../...` and two folders: `.code-docs/go/go/{{.Dir}}/index.md`.
 
 - **Leave packages out** with `--exclude-dirs ../internal/...` at the end of the first line. Without it, packages in `internal/` get pages too.
 - **Examples** from your `_test.go` files are on the page of their package.
@@ -111,12 +111,12 @@ What `src/index.ts` exports gets a page. The menu groups the pages as classes, f
 ## Good to know
 
 - **While you write:** redpen doesn't watch your code. After a change there, save any page of the site, and the pages follow in a few seconds.
-- **A mistake in your code** that stops the tool stops `redpen build` too, and your last output stays as it was. In the preview, the old pages stay.
+- **A mistake in your code** that stops the tool stops `redpen build` too, and your last output stays as it was. In the preview, the old pages stay. gomarkdoc stops only at some mistakes, and can leave out a package it can't read, so run `go vet ./...` first if nothing else checks the code.
 - **When you deploy,** the language and its tool have to be installed there as well, before `redpen build --hooks`.
-- **Pages of your own** can be in `content/docs/code/` too, unless they have the name of a page from the code. The script replaces and deletes only pages with `made_from_code: true`. Take the folder out of `.gitignore` then, and name only what the tool makes.
+- **Pages of your own** can be in `content/docs/code/` too. The script replaces and deletes only pages with `made_from_code: true` at their top, and stops when one of yours has the name of a page from the code. Take the folder out of `.gitignore` then, and name only what the tool makes.
 - **Several libraries:** give each one its own lines and its own folder, such as `content/docs/client/`.
 - **[Versions](versions.md):** `redpen new version` keeps a copy of the pages with the old docs. Build once before you run it.
-- **Two warnings from `redpen audit`** can come from your comments: the same first sentence on two pages, and a bare web address as a link. To correct them, change the comment.
+- **Warnings from `redpen audit`** can come from your comments, such as the same first sentence on two pages, or a bare web address as a link. To correct them, change the comment.
 - **Another language** works the same way when its tool writes Markdown files that start with a heading. Put its command in place of the first line, and look at the pages it makes: each tool has habits of its own.
 
 ## The script
@@ -125,23 +125,30 @@ It gives each page a title and a description, turns the bits of HTML that the to
 
 ```js title="scripts/code-docs.mjs"
 // Makes pages from the Markdown of a docs tool: node scripts/code-docs.mjs FROM TO
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 const [from, to] = process.argv.slice(2);
-const mark = '\nmade_from_code: true\n';
 const markdown = (dir) => readdirSync(dir, { recursive: true }).filter((file) => file.endsWith('.md'));
 const read = (...path) => readFileSync(join(...path), 'utf8').replaceAll('\r\n', '\n');
-const plain = (text) => text.replace(/\[((?:\\.|[^\]\\])*)\]\(.*?\)/g, '$1').replace(/\\(.)/g, '$1')
-  .replace(/[*`]/g, '').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replace(/\s+/g, ' ').trim();
+const plain = (text) => text.replace(/\[((?:\\.|[^\]\\])*)\]\((?:<.*?>|\S*? '.*?'|[^\s)]*)\)/g, '$1')
+  .replace(/\\(.)/g, '$1').replace(/[*`]/g, '').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replace(/\s+/g, ' ').trim();
+
+// Blocks of code wait here, so that nothing below changes them.
+const code = [];
+const files = markdown(from).map((file) => ({
+  file,
+  source: read(from, file).replace(/^(`{3,}|~{3,}).*\n[^]*?^\1[`~]* *$/gm, (block) => `\0${code.push(block) - 1}\0`),
+}));
+if (files.length === 0) throw new Error(`${from} has no Markdown files`);
 
 // Only headings can have an id on a page, so links to other places lead to the page itself.
-const files = markdown(from).map((file) => ({ file, source: read(from, file) }));
-const noHeading = /^<a name=["'](.*?)["']><\/a>(?!\n+#)/gm;
-const places = new Set(files.flatMap(({ source }) => [...source.matchAll(noHeading)].map((match) => match[1])));
+const noHeading = /^<a name=["'](.*?)["']><\/a>(?!\n+#+ )/gm;
+const places = new Set(files.flatMap(({ file, source }) =>
+  [...source.matchAll(noHeading)].map((match) => `${file}#${match[1]}`)));
 
 // Turns the HTML of the tools into Markdown.
-function tidy(text, name) {
+function tidy(text, file) {
   return text
     .replace(/^<!--.*-->$/gm, '')
     .replace(/^<details><summary>(.*)<\/summary>\n<p>$/gm, '**$1**')
@@ -149,10 +156,11 @@ function tidy(text, name) {
     .replace(noHeading, '')
     .replace(/^<a name=["'](.*)["']><\/a>\n+(#+ .*)$/gm, '$2 {#$1}')
     .replace(/\[((?:\\.|[^\]\\])*)\]\((?:<#(.*?)>|(\S*?)#(\S*) '.*?')\)/g, (link, label, here, page, there) => {
-      if (!places.has(here ?? there)) return link;
-      return here || page === name ? label : `[${label}](${page})`;
+      const target = page ? join(dirname(file), page) : file;
+      if (!places.has(`${target}#${here ?? there}`)) return link;
+      return target === file ? label : `[${label}](${page})`;
     })
-    .replace(/^(#+) .*\n+(?=#)(?!\1)/gm, ''); // a heading with nothing below it
+    .replace(/^(#+) .*\n+(?!\1)(?=#+ )/gm, ''); // a heading with nothing below it
 }
 
 // Headings start at ## and skip no level.
@@ -164,20 +172,28 @@ function level(text) {
   });
 }
 
+// The first paragraph that the tool didn't write itself.
+const summary = (text) => text.split(/^#+ /m)[0].split(/\n{2,}/).map((part) => part.trim())
+  .find((part) => part && !/^(\0|[>|]|\*\*|- |(Inheritance|Derived|Implements|Attributes|Generated by)\s)/.test(part));
+
 const pages = files.map(({ file, source }) => {
-  const code = [];
-  const text = tidy(source.replace(/^```[^]*?^```$/gm, (block) => `\0${code.push(block) - 1}\0`), basename(file));
+  const text = tidy(source, file);
   const heading = text.match(/^#+ (.*)$/m);
   if (!heading) throw new Error(`${file} has no title`);
   const title = plain(heading[1]);
-  const body = level(text.replace(heading[0], '')).replace(/\0(\d+)\0/g, (_, i) => code[i]);
-  const about = plain(body.split(/\n{2,}/).find((part) => /^[A-Z](?!.*: |enerated by)/.test(part)) ?? title);
-  return { file, page: `---\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(about)}${mark}---\n${body}` };
+  const body = level(text.replace(heading[0], ''));
+  const front = `title: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(plain(summary(body) ?? title))}`;
+  return { file, page: `---\n${front}\nmade_from_code: true\n---\n${body.replace(/\0(\d+)\0/g, (_, i) => code[i])}` };
 });
 
 // Pages of an earlier run go away with their code. Pages that you wrote stay.
+const made = (path) => /^---\n(?:(?!---\n).*\n)*?made_from_code: true\n/.test(read(path));
+for (const { file } of pages) {
+  const path = join(to, file);
+  if (existsSync(path) && !made(path)) throw new Error(`${path} is a page of your own, and the code has one with the same name`);
+}
 mkdirSync(to, { recursive: true });
-for (const file of markdown(to)) if (read(to, file).includes(mark)) rmSync(join(to, file));
+for (const file of markdown(to)) if (made(join(to, file))) rmSync(join(to, file));
 for (const { file, page } of pages) {
   mkdirSync(dirname(join(to, file)), { recursive: true });
   writeFileSync(join(to, file), page);
