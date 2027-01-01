@@ -106,7 +106,7 @@ With `playground: true`, each endpoint has a **Try it** button. It opens a form 
 
 ### Sign in once
 
-*New in 0.39*
+*New in 0.40*
 
 At the top of the start page and of each endpoint is the button **Authorize**. A key that readers enter there is used by the forms of all endpoints, and the button then says that a key is entered. It doesn't check the key: whether it is right, the first answer shows. If the key is for another server than the first, such as a test server, the forms start with that one.
 
