@@ -1,12 +1,16 @@
 // A service worker in the place of `redpen edit`: it answers the addresses of the editor and the pages of the site
 // with redpen as WebAssembly (`_web/engine.js`), and publishes through GitHub (`_web/site.js`).
 import { marked, plainDir, Site } from './_web/site.js';
+import { GitHub } from './_web/github.js';
+import { account, signOut } from './_web/session.js';
 import { allChanges, asset, get, put } from './_web/store.js';
 
 /** Names this version of the editor. scripts/build-web-editor.sh puts it in. */
 const BUILD = 'BUILD';
 /** Requests that write nothing in the site. */
 const ASKS = /\/(render|stash|links|compare|trial|places|newer|publish)$/;
+/** What `web/signin` answers. */
+const SIGNIN = /^\/auth\/(app|start|callback|token|out)$/;
 /** A test may name another GitHub. Anywhere else, a link could send the access token to a stranger. */
 const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const encoder = new TextEncoder(), decoder = new TextDecoder();
@@ -63,13 +67,25 @@ const actions = {
       open = Promise.resolve(await Site.open({ api: LOCAL ? api : undefined, repo, branch, dir, token }, given, tellPages, say));
     });
   },
+  /** Who is signed in, and what they can open. */
+  async account({ api }) {
+    const is = await account();
+    if (!is?.signed) return { signin: !!is, ...is };
+    try { return { signin: true, ...is, repositories: await new GitHub({ api: LOCAL ? api : undefined }).repositories() }; } catch (error) {
+      // The cookie was there, but GitHub takes it no more.
+      if (error.status === 401) return { signin: true, signed: false, why: 'Your sign-in with GitHub has ended. Sign in again: your changes are kept.' };
+      return { signin: true, ...is, why: error.message };
+    }
+  },
+  /** After a Publish that runs: it must not go on as the next person. */
+  async out() { await alone(signOut); },
   /** `seen` are the changes that the answer is about. */
   async place() {
     const place = await get('place');
     if (!place) return { open: false };
     const changes = await allChanges(), site = await working().catch(() => null), { repo, branch, dir } = place;
     const files = site ? await site.differences().then(({ out, ignored }) => out.size + ignored.length) : [...changes.keys()].filter((path) => !path.startsWith('.redpen-trash/')).length;
-    return { open: true, repo, branch, dir, signed: !!await get('token'), changes: files || (place.sent?.length ? 1 : 0), seen: [...changes.values()].map((one) => one.stamp), notes: site?.notes ?? [] };
+    return { open: true, repo, branch, dir, signed: !!(await get('token') || await get('session')), changes: files || (place.sent?.length ? 1 : 0), seen: [...changes.values()].map((one) => one.stamp), notes: site?.notes ?? [] };
   },
   async close({ seen }) { await alone(async () => { await Site.forget(new Set(seen)); open = null; }); },
   async branches() { return { branches: await (await working()).github.branches() }; },
@@ -100,9 +116,9 @@ function events(site, url) {
 }
 
 async function publishing(site, method, body) {
-  const about = { on: !!site.github.token, message: '', running: false, result: {} };
+  const about = { on: !!await site.github.key(), message: '', running: false, result: {} };
   if (method === 'GET') return json(about);
-  if (!about.on) return json({ error: 'Publishing needs an access token.' }, 409);
+  if (!about.on) return json({ error: 'You are not signed in to GitHub. Sign in on the page where you open a site: your changes are kept.' }, 409);
   try { return json({ ...about, result: await site.publish(JSON.parse(decoder.decode(body))) }); } catch (error) { return json({ ...about, result: { end: 'failed', why: error.message } }); }
 }
 
@@ -138,14 +154,14 @@ async function answer(request, url) {
 }
 
 // A newer worker waits until the last page of the older one is closed, so two never work on the same changes.
-const CACHE = 'redpen-' + BUILD, FILES = ['/_web/index.html', '/_web/start.js', '/_web/edit.js', '/_web/redpen.wasm'];
+const CACHE = 'redpen-' + BUILD, FILES = ['/_web/', '/_web/start.js', '/_web/edit.js', '/_web/redpen.wasm'];
 addEventListener('install', (event) => event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((name) => new Request(name, { cache: 'reload' }))))));
 addEventListener('activate', (event) => event.waitUntil((async () => { for (const name of await caches.keys()) if (name !== CACHE) await caches.delete(name); await clients.claim(); })()));
 addEventListener('fetch', (event) => {
   const { request, clientId } = event, url = new URL(request.url);
-  if (url.origin !== location.origin || url.pathname === '/sw.js') return;
+  if (url.origin !== location.origin || url.pathname === '/sw.js' || SIGNIN.test(url.pathname)) return;
   if (url.pathname.startsWith('/_web/api/')) return event.respondWith(own(url.pathname.slice(10), request, clientId));
-  if (url.pathname.startsWith('/_web/')) { const name = url.pathname === '/_web/' ? '/_web/index.html' : url.pathname; return FILES.includes(name) ? event.respondWith(asset(name)) : undefined; }
+  if (url.pathname.startsWith('/_web/')) { return FILES.includes(url.pathname) ? event.respondWith(asset(url.pathname)) : undefined; }
   event.respondWith(answer(request, url).catch((error) => url.pathname.startsWith('/_redpen/api/') ? json({ error: error.message }, 500)
     : new Response(`<!doctype html><meta charset="utf-8"><title>redpen</title><p>${error.message.replace(/[<&]/g, (c) => `&#${c.charCodeAt(0)};`)}</p><p><a href="/_web/">Open a site</a></p>`, { status: 500, headers: headed('text/html') })));
 });

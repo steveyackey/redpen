@@ -22,8 +22,7 @@ printf '#!/bin/sh\nexec "%s" --allow-undefined "$@"\n' "$WASM_LD" > "$TMP/wasm-l
 chmod +x "$TMP/wasm-ld"
 BLOOD_WASM_LD="$TMP/wasm-ld" blood build redpen --target wasm32-unknown-unknown --emit cdylib --release --opt z -o "$TMP/redpen.wasm"
 
-cp -R web/. "$OUT"
-rm -f "$OUT/README.md" "$OUT/.gitignore"
+cp -R web/_web web/index.html "$OUT"
 cp "$TMP/redpen.wasm" "$OUT/_web/redpen.wasm"
 # The browser takes a new version when this name changes.
 BUILD=$(cd "$OUT" && cat _web/* | (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-16)

@@ -1,0 +1,17 @@
+# The editor for browsers and its sign-in, as one Worker at Cloudflare. scripts/build-web-signin.sh puts this next to
+# what it builds, and the editor goes in the folder `web` beside it.
+# The secret CLIENT_SECRET is set at Cloudflare and nowhere else: Settings > Variables and Secrets of the Worker.
+name = "redpen-editor"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = false
+routes = [{ pattern = "edit.use-redpen.dev", custom_domain = true }]
+
+[assets]
+directory = "web"
+run_worker_first = ["/auth/*"]
+
+[vars]
+# Neither is secret: everybody who signs in sees them.
+APP = "redpen-editor"
+CLIENT_ID = ""
