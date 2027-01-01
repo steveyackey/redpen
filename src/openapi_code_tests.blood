@@ -56,6 +56,34 @@ test "example languages: no text ends the string it is in" {
     for made in [go_string("a\r\n\"b"), rust_string("a\r\n\"b"), csharp_string("a\r\n\"b"), blood_string("a\r\n\"b")] { assert made == "\"a\\r\\n\\\"b\"" }
 }
 
+test "example languages: characters that nobody sees are numbers" {
+    for (char, hex) in [("\u{2028}", "2028"), ("\u{85}", "0085"), ("\u{feff}", "feff"), ("\u{202e}", "202e"), ("\u{2066}", "2066")] {
+        for made in [go_string("a\n$char"), csharp_string("a\n$char")] { assert made == "\"a\\n\\u$hex\"" }
+        for made in [rust_string("a\n$char"), blood_string("a\n$char")] { assert made == "\"a\\n\\u{$hex}\"" }
+    }
+}
+
+test "example languages: headers with one name are one, and .NET takes values that are only examples" {
+    assert joined_headers([("Cookie", "a=1"), ("X-Key", "KEY"), ("cookie", "b=2"), ("x-key", "mine")]) == [("Cookie", "a=1; b=2"), ("X-Key", "KEY, mine")]
+    let c = text_call("")
+    c.method = "GET"
+    c.headers = [("If-Match", "IF_MATCH"), ("Expires", "x"), ("X-Key", "KEY"), ("Content-Type", "weird")]
+    let code = csharp_code(c)
+    for part in ["request.Headers.TryAddWithoutValidation(\"If-Match\"", "request.Headers.Add(\"X-Key\"", "request.Content = new ByteArrayContent([]);", "request.Content.Headers.TryAddWithoutValidation(\"Expires\"", "TryAddWithoutValidation(\"Content-Type\", \"weird\")"] { assert code.contains(part) }
+}
+
+test "example languages: a translation leaves the choice to the page that it translates" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        ad_site("/s", PLANETS, "languages: [en, de]\n")?
+        let of = "title: The API\ndescription: Calls\nopenapi: /openapi.yaml\ncode_languages: [go, curl]"
+        pv_write("/s", "docs/api/index.md", of, "Start here.")?
+        write_text_file("/s", "content/translations/de/docs/api/index.md", "---\ntitle: Die API\ncode_languages: [rust]\n---\n\nHallo.\n")?
+        let page = ad_built("/s")?.lookup("de/docs/api/list-planets/index.html") ?? ""
+        assert page.contains(">Go</label>") && !page.contains(">Rust</label>")
+        assert cli_test_run(["check", "/s"]).1.contains("`code_languages` does nothing in a translation")
+    }
+}
+
 test "example languages: the pages show what the setting says, and the first one is in the Markdown copy" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         ad_site("/s", PLANETS)?

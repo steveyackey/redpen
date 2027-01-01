@@ -36,6 +36,16 @@ const spec = trickySpec(port, port);
 // A method that only newer files can have, and answers without a body.
 spec.openapi = "3.2.0";
 spec.paths["/search"] = { query: { operationId: "search", summary: "search", requestBody: { content: { "application/json": { schema: { type: "object" }, example: { q: "a" } } } }, responses: { 204: { description: "Fine" } } } };
+// What a browser can't send, and values that only some languages have trouble with.
+const text = { type: "string" };
+const answer = { 200: { description: "Fine", content: { "application/json": { schema: { type: "object" } } } } };
+spec.components.securitySchemes.seat = { type: "apiKey", in: "cookie", name: "seat" };
+const header = (name, example) => ({ name, in: "header", required: true, schema: text, ...(example && { example }) });
+const HEADERS = ["If-Match", "If-None-Match", "If-Modified-Since", "Range", "Date", "Via", "User-Agent", "Expires", "Last-Modified", "Allow", "Content-Language"];
+spec.paths["/cookies"] = { get: { operationId: "cookies", security: [{ seat: [] }], parameters: ["a", "b"].map((name) => ({ name, in: "cookie", required: true, schema: text, example: name })), responses: answer } };
+spec.paths["/headers"] = { get: { operationId: "headers", security: [{ key: [] }], parameters: [...HEADERS.map((name) => header(name, name === "User-Agent" ? "me (" : "")), header("x-key", "mine"), header("X-Trace", "é")], responses: answer } };
+spec.paths["/hidden"] = { post: { operationId: "hidden", requestBody: { content: { weird: { schema: text, example: "a\u2028b\u2029c\u0085d\ufeffe\u202ef\u2066\"g\"\nh" } } }, responses: answer } };
+spec.paths["/quoted"] = { post: { operationId: "quoted", requestBody: { content: { "multipart/form-data": { schema: { type: "object" }, example: { 'a"b': "c\u202ed", "tags[]": "e", "a b": "f" } } } }, responses: answer } };
 const site = path.join(work, "site");
 execFileSync(redpen, ["new", site], { stdio: "ignore" });
 fs.writeFileSync(path.join(site, "openapi.json"), JSON.stringify(spec));
@@ -48,7 +58,7 @@ const codesOf = (name) => {
   const group = html.slice(html.indexOf('<div class="tabs api-code"'), html.indexOf("</div></div></div>", html.indexOf('<div class="tabs api-code"')));
   return new Map([...group.matchAll(/<label[^>]*>([^<]*)<\/label><div class="tab-panel">[^]*?<code[^>]*>([^]*?)<\/code>/g)].map(([, title, code]) => [title, plain(code)]));
 };
-const names = [...SAME, "upload", "put-blob", "get-body", "two-ways", "search"];
+const names = [...SAME, "upload", "put-blob", "get-body", "two-ways", "search", "cookies", "headers", "hidden", "quoted"];
 const codes = new Map(names.map((name) => [name, codesOf(name)]));
 fs.writeFileSync(path.join(work, "file.bin"), "bytes\0\r\n");
 
@@ -128,7 +138,7 @@ const LANGUAGES = {
 const ask = async (program, args) => {
   seen.length = 0;
   const { said } = await run(program, args);
-  return { count: seen.length, got: seen[0] && shape(seen[0]), said };
+  return { count: seen.length, got: seen[0] && { ...shape(seen[0]), more: seen[0].url.endsWith("/headers") && HEADERS.map((name) => seen[0].headers[name.toLowerCase()]) }, said };
 };
 const truth = new Map();
 for (const name of names) {

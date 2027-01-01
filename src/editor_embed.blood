@@ -7791,17 +7791,20 @@ async function textOf(file) {
 }
 
 /** Which languages the example requests are in. An order of one's own in the file stays, and the last one can't go. */
-function languageChoice({ languages, chosen }) {
+function languageChoice({ languages }, { code_languages: given }) {
   const all = languages.map((one) => one.name);
-  const boxes = languages.map((one) => h('label', {}, h('input', { type: 'checkbox', checked: one.on, onchange: ({ target }) => {
-    const usual = (names) => all.filter((name) => names.includes(name));
+  const usual = (names) => all.filter((name) => names.includes(name));
+  // The file may have other names for them, as `C#` and `golang`.
+  const named = [given ?? []].flat().map((it) => languages.find((one) => one.names.includes(String(it).trim().toLowerCase()))?.name);
+  let chosen = [...new Set(named.filter(Boolean))];
+  if (!chosen.length) chosen = all;
+  const fields = h('fieldset', { className: 'languages' }, h('legend', {}, 'Example requests in'), ...languages.map(({ name, title }) => h('label', {}, h('input', { type: 'checkbox', checked: chosen.includes(name), disabled: String(chosen) === name, onchange: ({ target }) => {
     const own = String(chosen) !== String(usual(chosen));
-    chosen = target.checked ? [...chosen, one.name] : chosen.filter((name) => name !== one.name);
+    chosen = target.checked ? [...chosen, name] : chosen.filter((one) => one !== name);
     if (!own) chosen = usual(chosen);
     for (const box of fields.querySelectorAll('input')) box.disabled = box.checked && chosen.length === 1;
     app.set('code_languages', String(chosen) === String(all) ? null : chosen);
-  }, disabled: one.on && chosen.length === 1 }), ' ', one.title));
-  const fields = h('fieldset', { className: 'languages' }, h('legend', {}, 'Example requests in'), ...boxes);
+  } }), ' ', title)));
   return fields;
 }
 
@@ -7816,7 +7819,7 @@ function apiSection({ api, fields }) {
     api.own ? h('p', {}, h('button', { 'aria-haspopup': 'dialog', onclick: () => newerDialog(app.doc.path, api) }, api.there ? 'Replace file…' : 'Choose file…')) : null,
     toggle('Try it', fields.playground === true, (on) => app.set('playground', on || null)),
     h('small', { className: 'muted' }, 'Readers can send requests from each endpoint’s page. Your API has to allow requests from the address of this site (CORS).'),
-    languageChoice(api));
+    languageChoice(api, fields));
 }
 
 /** Some of the names in a list, and how many more there are. */

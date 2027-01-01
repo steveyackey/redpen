@@ -81,7 +81,7 @@ export const SAME = ["plain", "lists", "send-json", "send-text", "send-form", "o
 
 const partsOf = (text, type) => text.split(`--${/boundary="?([^";]+)/.exec(type)[1]}`).slice(1, -1).map((part) => {
   const [head, ...rest] = part.split("\r\n\r\n");
-  const given = (name) => new RegExp(`[; ]${name}=(?:"([^"]*)"|([^;\\r]*))`, "i").exec(head)?.slice(1).find((it) => it !== undefined);
+  const given = (name) => new RegExp(`[; ]${name}=(?:"((?:[^"\\\\]|\\\\.)*)"|([^;\\r]*))`, "i").exec(head)?.slice(1).find((it) => it !== undefined)?.replaceAll('\\"', "%22");
   return [given("name"), given("filename"), rest.join("\r\n\r\n").slice(0, -2)];
 });
 
@@ -92,6 +92,6 @@ export const shape = ({ method, url, headers, body }) => {
   const form = type.startsWith("application/x-www-form-urlencoded");
   return {
     method, path: decodeURIComponent(at.pathname), query: [...at.searchParams], key: headers["x-key"], trace: headers["x-trace"], list: headers["x-list"]?.replaceAll(", ", ","), auth: headers.authorization,
-    type: type.split(";")[0], body: type.startsWith("multipart") ? partsOf(body.toString("latin1"), type) : form ? [...new URLSearchParams(body.toString())] : type.includes("json") ? JSON.parse(body) : body.toString(),
+    type: type.split(";")[0], cookie: headers.cookie, sized: !headers["transfer-encoding"], body: type.startsWith("multipart") ? partsOf(body.toString("latin1"), type) : form ? [...new URLSearchParams(body.toString())] : type.includes("json") ? JSON.parse(body) : body.toString(),
   };
 };

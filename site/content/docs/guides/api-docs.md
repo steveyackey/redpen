@@ -67,8 +67,9 @@ The names are `curl`, `javascript`, `python`, `go`, `rust`, `csharp`, and `blood
 
 When a reader picks another language, the next endpoints open with it too. Their browser remembers it, which needs JavaScript: it works with `playground: true` or with [`page_script: true`](performance.md#the-page-script). Without both, each page opens with the first language.
 
+- **[Translations](translations.md)** of the page have the languages of the original.
 - **Code of your own:** an endpoint with `x-codeSamples` in the file shows those, and `code_languages` leaves them alone.
-- **Rust** uses the crate `reqwest`, and the first line says how to add it. **Python** uses `requests`.
+- **Rust** uses the crate `reqwest`, and the first line says how to add it. **Python** uses `requests`. **C#** needs .NET 8 or newer.
 - **Blood** uses its packages `http` and `tls`. Their encryption is new and nobody has audited it yet, which is why the example names `tls.Unaudited`.
 
 ## In the visual editor

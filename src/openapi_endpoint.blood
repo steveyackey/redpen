@@ -92,7 +92,20 @@ fn Spec.endpoint(s: Spec, op: ApiOp, mut r: ApiReader) -> ApiEndpoint {
         out.play.blocked = true
     }
     if !op.hook { out.samples = s.own_samples(op) }
+    call.headers = joined_headers(call.headers)
     out.call = call
+    out
+}
+
+/// Headers with the same name as one, because in most languages setting a header replaces the one before.
+priv fn joined_headers(headers: Vec<(str, str)>) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = Vec.new()
+    for (name, value) in headers {
+        let low = ascii_lower(name)
+        let at = out.len()
+        for i in 0..out.len() { if ascii_lower(out[i].0) == low { at = i } }
+        if at == out.len() { out.push((name.clone(), value.clone())) } else { out[at] = (out[at].0.clone(), "${out[at].1}${if low == "cookie" { "; " } else { ", " }}$value") }
+    }
     out
 }
 

@@ -75,7 +75,18 @@ try {
   // ---- The languages of the examples -------------------------------------------------
   const language = (title) => `[...document.querySelectorAll("#details .languages label")].find((one) => one.textContent.trim() === "${title}").querySelector("input")`;
   expect("all languages are on", await run('return [...document.querySelectorAll("#details .languages input")].map((one) => one.checked).join()'), "true,true,true,true,true,true,true");
-  for (const title of ["curl", "JavaScript", "Go", "Rust"]) await click(language(title));
+  const boxes = 'return [...document.querySelectorAll("#details .languages input")].map((one) => Number(one.checked)).join("")';
+  const goIsOff = () => /code_languages/.test(read(first)) && !/\bgo\b/.test(read(first));
+  await click(language("Go"));
+  await soon("Go is off in the file", goIsOff);
+  // Both draw the details again, from what the page has now.
+  await click('document.querySelector("#undo")');
+  await soon("Undo brings Go back", () => !read(first).includes("code_languages"));
+  expect("and its box", await run(boxes), "1111111");
+  await click('document.querySelector("#redo")');
+  await soon("Redo takes it away", goIsOff);
+  expect("its box too", await run(boxes), "1110111");
+  for (const title of ["curl", "JavaScript", "Rust"]) await click(language(title));
   await soon("the others are in the file", () => /^code_languages:\s*(\[python, csharp, blood\]|\n\s*- python\n\s*- csharp\n\s*- blood)$/m.test(read(first)));
   for (const title of ["C#", "Blood"]) await click(language(title));
   expect("the last one can't go", await run(`return ${language("Python")}.disabled`), true);

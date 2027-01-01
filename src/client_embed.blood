@@ -690,7 +690,8 @@ if (!group) return;
 const nameOf = (input) => input.labels[0]?.textContent;
 try {
 const last = localStorage.getItem("redpen-code");
-for (const input of group.querySelectorAll("input")) if (nameOf(input) === last) input.checked = true;
+const same = [...group.querySelectorAll("input")].find((input) => nameOf(input) === last);
+if (same) same.checked = true;
 } catch {}
 group.addEventListener("change", ({ target }) => {
 try { localStorage.setItem("redpen-code", nameOf(target)); } catch {}

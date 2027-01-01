@@ -65,9 +65,22 @@ priv fn call_samples(c: ApiCall, languages: Vec<str>) -> Vec<ApiSample> {
 
 // ---- Parts -----------------------------------------------------------------
 
+/// Characters that end a line in C#, are refused in Go or Rust, or turn the text around them: as they are, and their numbers.
+priv const HIDDEN_CHARS: str = "\u{85} 0085 \u{feff} feff \u{2028} 2028 \u{2029} 2029 \u{202a} 202a \u{202b} 202b \u{202c} 202c \u{202d} 202d \u{202e} 202e \u{2066} 2066 \u{2067} 2067 \u{2068} 2068 \u{2069} 2069"
+
+/// `text` with those characters as numbers, in braces for Rust and Blood.
+priv fn without_hidden(move text: str, braces: bool) -> str {
+    let parts = HIDDEN_CHARS.split(" ")
+    for i in 0u64..parts.len() / 2u64 {
+        let mark = parts[i * 2u64]
+        if text.contains(mark) { text = text.replace(mark, if braces { "\\u{${parts[i * 2u64 + 1u64]}}" } else { "\\u${parts[i * 2u64 + 1u64]}" }) }
+    }
+    text
+}
+
 /// Whether `text` is easier to read as it is than with escapes, and has nothing that only escapes can show.
 priv fn reads_raw(text: str) -> bool {
-    (text.contains("\"") || text.contains("\n") || text.contains("\\")) && !std.bytes.of_str(text).any(|b| b < 0x20u8 && b != '\n' && b != '\t' || b == 0x7fu8)
+    (text.contains("\"") || text.contains("\n") || text.contains("\\")) && !std.bytes.of_str(text).any(|b| b < 0x20u8 && b != '\n' && b != '\t' || b == 0x7fu8) && without_hidden(text.clone(), false) == text
 }
 
 /// As many of `mark` as no run in `text` has.
@@ -113,18 +126,18 @@ priv fn brace_quoted(text: str, blood: bool) -> str {
     }
     out.push(text[from..text.len()])
     out.push("\"")
-    out
+    without_hidden(out, true)
 }
 
 priv fn rust_string(text: str) -> str { hash_string(text, brace_quoted(text, false)) }
 
 priv fn blood_string(text: str) -> str { hash_string(text, brace_quoted(text, true)) }
 
-priv fn go_string(text: str) -> str { if reads_raw(text) && !text.contains("`") { "`$text`" } else { code_string(text) } }
+priv fn go_string(text: str) -> str { if reads_raw(text) && !text.contains("`") { "`$text`" } else { without_hidden(code_string(text), false) } }
 
 /// Three quotes or more on lines of their own. What is in front of the last ones is taken off every line.
 priv fn csharp_string(text: str) -> str {
-    if !reads_raw(text) { return code_string(text) }
+    if !reads_raw(text) { return without_hidden(code_string(text), false) }
     let marks = longer_run(text, "\"", 3u64)
     "$marks\n    ${indented(text, "    ")}\n    $marks"
 }
@@ -153,9 +166,10 @@ priv fn go_code(c: ApiCall) -> str {
         out.push("\tbody := strings.NewReader(${go_string(c.body)})\n")
         body = "body"
     } else if c.file {
-        let _ = uses.insert("os")
-        out.push("\tbody, err := os.Open(\"file.bin\")\n$stop")
-        body = "body"
+        // With an open file, Go would not say how long the body is, and some servers want to know.
+        for name in ["bytes", "os"] { let _ = uses.insert(name.clone()) }
+        out.push("\tfile, err := os.ReadFile(\"file.bin\")\n$stop")
+        body = "bytes.NewReader(file)"
     } else if c.multipart && !c.form.is_empty() {
         for name in ["bytes", "mime/multipart"] { let _ = uses.insert(name.clone()) }
         out.push("\tvar body bytes.Buffer\n\tform := multipart.NewWriter(&body)\n")
@@ -203,13 +217,15 @@ priv fn rust_code(c: ApiCall) -> str {
     let usual = "GET POST PUT PATCH DELETE HEAD".split(" ").contains(c.method)
     steps.push(if usual { ".${ascii_lower(c.method)}(${rust_string(c.url)})" } else { ".request(${if c.method == "OPTIONS" { "reqwest::Method::OPTIONS" } else { "${rust_string(c.method)}.parse()?" }}, ${rust_string(c.url)})" })
     if c.basic { steps.push(".basic_auth(\"USER\", Some(\"PASSWORD\"))") }
-    for (name, value) in c.headers { steps.push(".header(${rust_string(name)}, ${rust_string(value)})") }
+    for (name, value) in c.headers { steps.push(".header(${rust_string(name)}, ${rust_string(value)}${if std.text.is_ascii(value) { "" } else { ".as_bytes()" }})") }
     if !c.body.is_empty() { steps.push(".body(${rust_string(c.body)})") }
     if c.file { steps.push(".body(std::fs::read(\"file.bin\")?)") }
     let form = ""
     if c.multipart && !c.form.is_empty() {
         features.push("multipart")
         form = "    let form = reqwest::blocking::multipart::Form::new()"
+        // Else it writes such names in a way that few servers read.
+        if c.form.any(|f| url_encode(f.0) != f.0) { form.push("\n        .percent_encode_noop()") }
         for (name, value) in c.form { form.push(if value == "@" { "\n        .file(${rust_string(name)}, \"file.bin\")?" } else { "\n        .text(${rust_string(name)}, ${rust_string(value)})" }) }
         form.push(";\n")
         steps.push(".multipart(form)")
@@ -223,9 +239,23 @@ priv fn rust_code(c: ApiCall) -> str {
     "// cargo add reqwest --features ${std.text.join(features, ",")}\nfn main() -> Result<(), Box<dyn std::error::Error>> {\n$form    let response = reqwest::blocking::Client::new()\n        ${std.text.join(steps, "\n        ")}\n$end    Ok(())\n}"
 }
 
+/// Headers that .NET has on the body, besides those that start with `content-`.
+priv const NET_BODY_HEADERS: str = " allow expires last-modified "
+/// Headers whose values .NET reads, so that `Add` refuses an example that is not a real one.
+priv const NET_READ_HEADERS: str = " accept accept-charset accept-encoding accept-language cache-control connection date expect from host if-match if-modified-since if-none-match if-range if-unmodified-since max-forwards pragma proxy-authorization range referer te trailer transfer-encoding upgrade user-agent via warning "
+
+/// Whether `kind` is a content type that .NET can read: `type/name`, with nothing else or with parameters.
+priv fn is_plain_type(kind: str) -> bool {
+    let name = kind[0u64..kind.find(";") ?? kind.len()].trim()
+    let parts = name.split("/")
+    parts.len() == 2u64 && !parts.any(|p| p.is_empty() || p.contains(" ") || p.contains(",") || !std.text.is_ascii(p))
+}
+
 priv fn csharp_code(c: ApiCall) -> str {
     let uses: Vec<str> = Vec.new()
-    let out = "using var client = new HttpClient();\n"
+    let ascii = !c.headers.any(|h| !std.text.is_ascii(h.1))
+    let out = if ascii { "using var client = new HttpClient();\n" } else { "using var client = new HttpClient(new SocketsHttpHandler { RequestHeaderEncodingSelector = (_, _) => Encoding.UTF8 });\n" }
+    if !ascii { uses.push("System.Text") }
     let content = ""
     let kind = ""
     let more = ""
@@ -233,17 +263,22 @@ priv fn csharp_code(c: ApiCall) -> str {
     for (name, value) in c.headers {
         let low = ascii_lower(name)
         // .NET has the headers of a body on the body.
-        if low == "content-type" { kind = value.clone() } else if low.starts_with("content-") { more.push("request.Content.Headers.Add(${csharp_string(name)}, ${csharp_string(value)});\n") } else { heads.push("request.Headers.Add(${csharp_string(name)}, ${csharp_string(value)});\n") }
+        if low == "content-type" { kind = value.clone() } else if low.starts_with("content-") || NET_BODY_HEADERS.contains(" $low ") {
+            more.push("request.Content.Headers.TryAddWithoutValidation(${csharp_string(name)}, ${csharp_string(value)});\n")
+        } else {
+            heads.push("request.Headers.${if NET_READ_HEADERS.contains(" $low ") { "TryAddWithoutValidation" } else { "Add" }}(${csharp_string(name)}, ${csharp_string(value)});\n")
+        }
     }
     if !c.body.is_empty() { content = "new StringContent(${csharp_string(c.body)})" }
     if c.file { content = "new ByteArrayContent(File.ReadAllBytes(\"file.bin\"))" }
     if c.multipart && !c.form.is_empty() {
-        let parts: Vec<str> = c.form.map(|f| if f.1 == "@" { "    { new ByteArrayContent(File.ReadAllBytes(\"file.bin\")), ${csharp_string(f.0)}, \"file.bin\" },\n" } else { "    { new StringContent(${csharp_string(f.1)}), ${csharp_string(f.0)} },\n" })
+        let parts: Vec<str> = c.form.map(|f| if f.1 == "@" { "    { new ByteArrayContent(File.ReadAllBytes(\"file.bin\")), ${csharp_string(f.0.replace("\"", "%22"))}, \"file.bin\" },\n" } else { "    { new StringContent(${csharp_string(f.1)}), ${csharp_string(f.0.replace("\"", "%22"))} },\n" })
         content = "new MultipartFormDataContent\n{\n${std.text.join(parts, "")}}"
     } else if !c.form.is_empty() {
         let fields: Vec<str> = c.form.map(|f| "    new(${csharp_string(f.0)}, ${csharp_string(f.1)}),\n")
         content = "new FormUrlEncodedContent([\n${std.text.join(fields, "")}])"
     }
+    if content.is_empty() && (!kind.is_empty() || !more.is_empty()) { content = "new ByteArrayContent([])" }
     let usual = is_usual_method(c.method)
     let method = if usual { "HttpMethod.${title_method(c.method)}" } else { "new HttpMethod(${csharp_string(c.method)})" }
     if c.method == "GET" && content.is_empty() && heads.is_empty() && !c.basic {
@@ -251,20 +286,23 @@ priv fn csharp_code(c: ApiCall) -> str {
     } else {
         out.push("using var request = new HttpRequestMessage($method, ${csharp_string(c.url)});\n$heads")
         if c.basic {
-            for name in ["System.Net.Http.Headers", "System.Text"] { uses.push(name.clone()) }
+            for name in ["System.Net.Http.Headers", "System.Text"] { if !uses.contains(name) { uses.push(name.clone()) } }
             out.push("request.Headers.Authorization = new AuthenticationHeaderValue(\"Basic\", Convert.ToBase64String(Encoding.UTF8.GetBytes(\"USER:PASSWORD\")));\n")
         }
         if !content.is_empty() {
             out.push("request.Content = $content;\n")
             if !kind.is_empty() {
-                if uses.is_empty() { uses.push("System.Net.Http.Headers") }
-                out.push("request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(${csharp_string(kind)});\n")
+                if is_plain_type(kind) {
+                    if !uses.contains("System.Net.Http.Headers") { uses.push("System.Net.Http.Headers") }
+                    out.push("request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(${csharp_string(kind)});\n")
+                } else { out.push("request.Content.Headers.Remove(\"Content-Type\");\nrequest.Content.Headers.TryAddWithoutValidation(\"Content-Type\", ${csharp_string(kind)});\n") }
             }
             out.push(more)
         }
         out.push("\nusing var response = await client.SendAsync(request);\n")
     }
     out.push(if c.answers_json { "Console.WriteLine(await response.Content.ReadAsStringAsync());" } else { "Console.WriteLine((int)response.StatusCode);" })
+    uses.sort()
     let top = std.text.join(uses.map(|u| "using $u;\n"), "")
     "$top${if top.is_empty() { "" } else { "\n" }}$out"
 }

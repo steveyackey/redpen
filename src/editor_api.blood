@@ -24,7 +24,7 @@ priv fn endpoint_docs(p: Preview, start: Doc) -> Vec<Doc> {
 /// Where the page `d` of an API is once the start page is at `now`.
 priv fn endpoint_url(d: Doc, now: str) -> str { if d.api is .Some(mark) { "${folder_url(now)}${d.url[mark.base.len()..d.url.len()]}" } else { d.url.clone() } }
 
-/// What the details of a page say about its API: `{file, own, there, endpoints, problem, languages: [{name, title, on}], chosen}`. `chosen` has their order.
+/// What the details of a page say about its API: `{file, own, there, endpoints, problem, languages: [{name, title, names}]}`. `names` are all that a file can have for a language.
 priv fn api_value(p: Preview, path: str, fields: Value) -> Option<Value> needs { std.sys.Fs } {
     let .Some(place) = edit_place(p, path) else { return .None }
     if !place.lang.is_empty() { return .None }
@@ -32,17 +32,16 @@ priv fn api_value(p: Preview, path: str, fields: Value) -> Option<Value> needs {
     let m: Map<str, Value> = Map.new()
     m.insert("file", Value.Str(file.clone()))
     m.insert("own", Value.Bool(owns_spec(p, file)))
-    let chosen = api_languages(fields)
     let languages: Vec<Value> = Vec.new()
     for (name, title) in example_languages() {
         let one: Map<str, Value> = Map.new()
         one.insert("name", Value.Str(name.clone()))
         one.insert("title", Value.Str(title.clone()))
-        one.insert("on", Value.Bool(chosen.contains(name)))
+        let names = code_names_of(name)
+        one.insert("names", Value.List((if names.is_empty() { name.clone() } else { names }).split(" ").map(|n| Value.Str(n.clone()))))
         languages.push(Value.Map(one))
     }
     m.insert("languages", Value.List(languages))
-    m.insert("chosen", Value.List(chosen.map(|name| Value.Str(name.clone()))))
     m.insert("there", Value.Bool(stat_or_none("${p.root}/$file").is_some()))
     if p.site.apis.get_view(file) is .Some(api) {
         if api.spec is .Some(s) { m.insert("endpoints", Value.UInt(s.ops.len())) }
