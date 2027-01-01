@@ -214,6 +214,7 @@ priv fn api_warnings(cfg: SiteConfig, apis: Map<str, ApiFile>, docs: [Doc]) -> V
             continue
         }
         let .Some(path) = api_path(cfg, d) else { continue }
+        if d.lang.is_empty() && api_ask(cfg, d.extra) == .No { warn_once(mut out, "its pages have no prompt for an AI agent, because that needs full addresses. Write the address of your site as `base_url` into site.yaml", at) }
         if apis.get_view(path) is .Some(file) && file.spec is .Some(s) {
             for clash in s.clashes.view_of() { warn_once(mut out, clash, path) }
             for note in file.notes.view_of() { warn_once(mut out, note, path) }
@@ -253,7 +254,7 @@ priv fn add_api_pages(cfg: SiteConfig, apis: Map<str, ApiFile>, mut docs: Vec<Do
         let .Some(path) = api_path(cfg, docs[i]) else { continue }
         let .Some(file) = apis.get_view(path) else { continue }
         let .Some(s) = file.spec else { continue }
-        docs[i].api = .Some(ApiMark { file: path.clone(), part: .Start, base: folder_url(docs[i].url), start: docs[i].title.clone(), method: "", after: "", rank: 0u64, section: "", download: api_file_url(file, folder_url(docs[i].url)), playground: value_bool_or(docs[i].extra, "playground", false), languages: api_languages(docs[i].extra), ask: if cfg.page_script || value_bool_or(docs[i].extra, "playground", false) { .Button } else if cfg.base_url.is_empty() { .No } else { .Text } })
+        docs[i].api = .Some(ApiMark { file: path.clone(), part: .Start, base: folder_url(docs[i].url), start: docs[i].title.clone(), method: "", after: "", rank: 0u64, section: "", download: api_file_url(file, folder_url(docs[i].url)), playground: value_bool_or(docs[i].extra, "playground", false), languages: api_languages(docs[i].extra), ask: api_ask(cfg, docs[i].extra) })
         let pages = api_docs(cfg, s, file.types, docs[i], folders)
         if light { made.append_move(pages) } else {
             with_start_part(cfg.ui, file, mut docs[i])
@@ -286,6 +287,11 @@ priv fn api_file_url(file: ApiFile, base: str) -> str {
 priv fn has_own_text(s: Spec, d: Doc) -> bool {
     if !d.body.trim().is_empty() { return true }
     !d.description.is_empty() && s.at(s.root, "info") is .Some(info) && api_markdown(s.text(info, "description")) == d.description
+}
+
+/// How the pages of an API show the prompt for an agent. Only a script can do without the address of the site.
+priv fn api_ask(cfg: SiteConfig, fields: Value) -> ApiAsk {
+    if cfg.page_script || value_bool_or(fields, "playground", false) { .Button } else if cfg.base_url.is_empty() { .No } else { .Text }
 }
 
 /// How the pages of the API that this start page is for are written.

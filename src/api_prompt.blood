@@ -38,7 +38,10 @@ priv fn Spec.ask_sign_in(s: Spec, scheme: yaml.NodeId) -> str {
             }
             "OAuth 2, with an access token in the header `Authorization: Bearer TOKEN`${if from.is_empty() { "" } else { ". Tokens come from ${std.text.join(from, " or ")}" }}"
         },
-        "openIdConnect" => "OpenID Connect, with an access token in the header `Authorization: Bearer TOKEN`. ${ask_line(s.text(scheme, "openIdConnectUrl"))} says where tokens come from",
+        "openIdConnect" => {
+            let url = ask_line(s.text(scheme, "openIdConnectUrl"))
+            "OpenID Connect, with an access token in the header `Authorization: Bearer TOKEN`${if url.is_empty() { "" } else { ". $url says where tokens come from" }}"
+        },
         "apiKey" => match s.text(scheme, "in") {
             "query" => "`${ask_line(s.text(scheme, "name"))}=KEY` in the query of the address",
             "cookie" => "the cookie `${ask_line(s.text(scheme, "name"))}=KEY`",

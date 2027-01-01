@@ -89,12 +89,14 @@ test "api prompt: the button comes only with scripts, and is hidden until one sh
 }
 
 test "api prompt: without an address of the site, there is a prompt only where a script can complete it" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         for (settings, shown) in [("", false), ("page_script: true\n", true)] {
             ad_site("/s", PV_API)?
             write_text_file("/s", "site.yaml", "title: T\ndescription: Words\nauthor: A\n$settings")?
             let html = ad_built("/s")?.lookup("docs/api/index.html") ?? ""
             assert !prompt_on(html).is_empty() == shown && html.contains(ASK_BUTTON) == shown
+            let warned = cli_test_run(["check", "/s"]).1.contains("no prompt for an AI agent")
+            assert warned != shown
         }
     }
 }
@@ -110,6 +112,8 @@ test "api prompt: languages and older versions name their own pages, in a previe
         let p = Preview.open("/s", false)
         let shown = pv_outputs(mut p)?
         for rel in files.keys_view() { assert ad_unhashed(shown.lookup(rel) ?? "") == ad_unhashed(files.lookup(rel) ?? "") }
+        // The original beside a translation in the editor has no path in its links, but its prompt is the same.
+        assert prompt_on(original_page(mut p, "content/translations/de/docs/api/index.md")? ?? "").contains("https://t.example/sub/docs/api/openapi.yaml\n")
 
         ad_site("/v", PV_API)?
         assert new_version("/v", "2.0", "1.0").is_ok()
