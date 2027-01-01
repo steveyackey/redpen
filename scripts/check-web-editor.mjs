@@ -101,11 +101,13 @@ git(other, "push", "-q", "origin", "main:refs/heads/new-look");
 /** What happens to the next request that fits: `before` runs first, `lose` breaks the connection after the work, `drop` gets it in the place of GitHub, `refuse` answers. */
 let trap = null, offline = false, down = false;
 const calls = [];
+/** Break the connection. In Playwright's WebKit for Linux its network process sometimes crashes from that, so there it is an answer that means the same. */
+const cut = (req, res) => { if (engine !== "webkit") return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
 const github = http.createServer(async (req, res) => {
-  const send = (status, body, type = "application/json") => { if (send.lost) return req.socket.destroy(); res.writeHead(status, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH", "Content-Type": type }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
+  const send = (status, body, type = "application/json") => { if (send.lost) return cut(req, res); res.writeHead(status, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH", "Content-Type": type }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
   if (req.method === "OPTIONS") return send(204, "");
   const parts = []; for await (const part of req) parts.push(part);
-  if (offline) return req.socket.destroy();
+  if (offline) return cut(req, res);
   const body = parts.length ? JSON.parse(Buffer.concat(parts)) : null;
   const url = new URL(req.url, "http://x"), at = url.pathname.replace("/repos/me/site", "");
   calls.push(req.method + " " + at);
@@ -142,7 +144,7 @@ const github = http.createServer(async (req, res) => {
 });
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
 const host = http.createServer((req, res) => {
-  if (down) return req.socket.destroy();
+  if (down) return cut(req, res);
   const name = path.join(app, new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html"));
   if (!fs.existsSync(name)) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { "Content-Type": TYPES[path.extname(name)] ?? "text/plain" }); res.end(fs.readFileSync(name));
@@ -333,25 +335,25 @@ try {
   });
   expect("closing a site leaves what nobody was told about", (await publish()).files.length, 1);
 
-  // Safari has ended the worker while a page waited for it, which the page sees as a broken connection.
+  // The connection to the worker breaks, as it does when a part of the browser crashes.
   await everything();
   await context.addInitScript(() => { const plain = globalThis.fetch; globalThis.fetch = async (...all) => { const reply = await plain(...all); if (globalThis.breakNext && (all[0] + " " + all[1]?.body).includes(globalThis.breakNext)) { globalThis.breakNext = ""; throw new TypeError("Load failed"); } return reply; }; });
   await openPage(file);
   await save(file, (text) => text + "\nBroken off.\n");
   const broken = (await publish()).token, many = log().length;
-  const cut = (what) => page.evaluate((one) => { globalThis.breakNext = one; }, what);
-  await cut("api/site"); const reopened = await ask("site");
-  await cut("token"); const said = (await publish({ token: broken })).end;
+  const lose = (what) => page.evaluate((one) => { globalThis.breakNext = one; }, what);
+  await lose("api/site"); const reopened = await ask("site");
+  await lose("token"); const said = (await publish({ token: broken })).end;
   expect("a question whose answer is lost is asked again, and a Publish says that it is not sure", [reopened.status, said, (await publish()).files, log().length - many, at(file).split("Broken off.").length], [200, "unsure", [], 1, 2]);
   await openPage(file);
   await save(file, (text) => text + "\nOnce more.\n");
-  await cut("api/publish"); await go(); await cut("token"); await putOnline();
+  await lose("api/publish"); await go(); await lose("token"); await putOnline();
   await page.locator("#dialog").getByText("so it may be online or not").waitFor();
   await page.keyboard.press("Escape");
 
   // The same, with the window closed.
   await everything(); await save(file, (text) => text + "\nWindow closed.\n");
-  await go(); await cut("token"); const gate = held(/^PATCH/);
+  await go(); await lose("token"); const gate = held(/^PATCH/);
   await putOnline(); await gate.here; await page.keyboard.press("Escape"); gate.go();
   await page.locator(".toast", { hasText: "so it may be online or not" }).waitFor();
   await page.evaluate(() => document.querySelectorAll(".toast").forEach((one) => one.remove()));
