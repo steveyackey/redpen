@@ -358,17 +358,22 @@ test "editor api: an endpoint never takes the address of another page" {
     }
 }
 
-test "editor api: a page from the trash brings its file" {
-    // A3, when Undo is taken back by way of the trash
+test "editor api: a page from the trash never takes another file" {
+    // F1: which of the files in the trash was its own can't be told, so the editor asks for it.
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         ea_site("/s", ea_ops("mars venus"))?
         let p = Preview.open("/s", true)
-        let (_, made) = ed_call(mut p, "POST", "/_redpen/api/new", ea_body([("kind", "api"), ("name", "a.yaml"), ("text", ea_ops("sun"))]))
-        let page = value_str_or(made, "path", "")
-        assert undo_all(mut p, made) == 200u16
-        assert !std.sys.Fs.exists("/s/$page")?
-        let (status, _) = ed_call(mut p, "POST", "/_redpen/api/restore", ea_body([("path", page.clone()), ("from", ".redpen-trash/$page")]))
-        assert status == 200u16 && p.error == .None
-        assert ea_text("/s", "${parent_rel(page)}/openapi.yaml") == ea_ops("sun")
+        let page = ""
+        for name in ["sun", "moon"] {
+            let (_, made) = ed_call(mut p, "POST", "/_redpen/api/new", ea_body([("kind", "api"), ("name", "a.yaml"), ("text", ea_ops(name))]))
+            page = value_str_or(made, "path", "")
+            assert undo_all(mut p, made) == 200u16
+        }
+        let (status, back) = ed_call(mut p, "POST", "/_redpen/api/restore", ea_body([("path", page.clone()), ("from", ".redpen-trash/${page.replace("index.md", "index~2.md")}")]))
+        assert status == 200u16 && value_str_or(back, "error", "").contains("there is no such file")
+        assert !std.sys.Fs.exists("/s/${parent_rel(page)}/openapi.yaml")?
+        let (_, look) = ed_call(mut p, "POST", "/_redpen/api/newer", ea_body([("path", page.clone()), ("text", ea_ops("moon"))]))
+        let (mended, _) = ed_call(mut p, "POST", "/_redpen/api/api", ea_body([("path", page.clone()), ("text", ea_ops("moon")), ("base", value_str_or(look, "base", ""))]))
+        assert mended == 200u16 && p.error == .None
     }
 }
