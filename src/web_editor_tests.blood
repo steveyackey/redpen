@@ -1,0 +1,68 @@
+/// The editor in the browser, as far as it needs no browser. Ids are those of its plan. `scripts/check-web-editor.mjs`
+/// has the rest.
+namespace redpen
+
+priv fn web_test_site(config: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_file_vec("/site", "site.yaml", std.bytes.of_str("title: Test\nbase_url: https://example.com\n$config"))?
+    write_file_vec("/site", "content/pages/a.md", std.bytes.of_str("---\ntitle: A\n---\n\nText.\n"))?
+    write_file_vec("/site", "templates/base.html", std.bytes.of_str("{{ content | safe }}"))?
+}
+
+test "web editor: a site for a newer redpen does not open, and the reason names no command (F5)" {
+    provide { std.sys.MemFs, ChicagoEvening, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        web_test_site("redpen: 0.999.0\n")?
+        let why = web_refusal(web_site("/site"))
+        assert why.contains("made for redpen 0.999.0") && why.contains(CLI_VERSION) && !why.contains("redpen update")
+        web_test_site("redpen: $CLI_VERSION\n")?
+        assert web_refusal(web_site("/site")) == ""
+        web_test_site("title: [\n")?
+        assert !web_refusal(web_site("/site")).is_empty()
+    }
+}
+
+test "web editor: a site with hooks says that they don't run, and no other site does (F4)" {
+    provide { std.sys.MemFs, ChicagoEvening, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        web_test_site("hooks:\n  before_build:\n    - tailwindcss -o static/site.css\n")?
+        assert web_site("/site").hooks.message.contains("don’t run in a browser")
+        web_test_site("hooks:\n  after_build:\n    - deploy\n")?
+        assert web_site("/site").hooks.message.is_empty()
+        web_test_site("")?
+        assert web_site("/site").hooks.message.is_empty()
+    }
+}
+
+priv fn web_joined(path: str, base: str, mine: str, theirs: str, prefer: DocSide) -> str {
+    let cfg = default_config()
+    if web_merge(cfg, TemplateSet.new(), path, base, mine, theirs, prefer) is .Clean(text) { text } else { "clash" }
+}
+
+test "web editor: pages merge as in Publish, across seeds (A5)" (seed: u64) {
+    let d = Dice { state: seed }
+    let blocks: Vec<str> = Vec.new()
+    for i in 0..4u64 + d.roll(5u64) { blocks.push("Block $i of ${dc_block(mut d)}") }
+    let (base, mine, theirs) = (dc_doc("T", blocks), dc_doc("T", dc_edit(mut d, blocks, 0u64)), dc_doc("T", dc_edit(mut d, blocks, 1u64)))
+    for side in [DocSide.Neither, DocSide.Mine, DocSide.Theirs] {
+        assert web_joined("content/pages/a.md", base, mine, theirs, side) == dc_merge(base, mine, theirs, side)
+    }
+}
+
+priv fn web_two(a: str, b: str) -> str { "---\ntitle: T\n---\n\n$a\n\nBetween.\n\n$b\n" }
+
+test "web editor: the same words on both sides wait for a person, who decides only there (F3)" {
+    let (base, mine, theirs) = (web_two("One.", "Two."), web_two("One, mine.", "Two."), web_two("One, theirs.", "Two, theirs."))
+    assert web_joined("content/pages/a.md", base, mine, theirs, .Neither) == "clash"
+    assert web_joined("content/pages/a.md", base, mine, theirs, .Mine) == web_two("One, mine.", "Two, theirs.")
+    assert web_joined("content/pages/a.md", base, mine, theirs, .Theirs) == theirs
+}
+
+test "web editor: site.yaml merges by line, and other files never (A5)" {
+    let (base, mine, theirs) = ("title: T\nauthor: A\ntopics:\n  - a\n", "title: T\nauthor: A\ntopics:\n  - a\n  - b\n", "title: New\nauthor: A\ntopics:\n  - a\n")
+    assert web_joined("site.yaml", base, mine, theirs, .Neither) == "title: New\nauthor: A\ntopics:\n  - a\n  - b\n"
+    assert web_joined("site.yaml", base, "title: Mine\nauthor: A\ntopics:\n  - a\n", theirs, .Neither) == "clash"
+    for path in ["static/a.svg", "README.md", "content/docs/api.yaml"] {
+        assert web_joined(path, base, mine, theirs, .Neither) == "clash"
+        assert web_joined(path, base, mine, theirs, .Mine) == mine
+        assert web_joined(path, base, mine, theirs, .Theirs) == theirs
+        assert web_joined(path, base, base, theirs, .Neither) == theirs
+    }
+}

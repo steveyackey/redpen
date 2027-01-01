@@ -1,0 +1,221 @@
+/// The editor's server as a WebAssembly module, for a browser that has no `redpen edit` behind it (`web/`).
+///
+/// The site lives on a disk in memory. JavaScript puts the files in, asks what a browser would ask `redpen edit`,
+/// and reads back what is there then. Nothing here is in the redpen program.
+namespace redpen
+
+shareable extern service WebHost {
+    /// Takes the answer to the call that is running.
+    fn take(data: [u8]) = "rp_take"
+    fn wall_ms() -> f64 = "rp_wall_ms"
+    /// Minutes east of UTC at a time in milliseconds.
+    fn zone_minutes(at_ms: f64) -> i32 = "rp_zone_minutes"
+}
+
+layer WebClock: std.sys.Clock needs { WebHost } {
+    fn now() -> u64 { (WebHost.wall_ms() * 1000000.0).to_u64() }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: (WebHost.wall_ms() * 1000000.0).to_i64() } }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { WebHost.zone_minutes(t.ns.to_f64() / 1000000.0).to_i64() * 60 }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+const WEB_ROOT: str = "/site"
+
+linear struct WebSite {
+    disk: std.sys.MemoryVolume
+    source: ServeSource
+}
+
+/// Load the site at `root` as `redpen edit` does, without its hooks: a browser can't run programs.
+priv fn web_site(root: str) -> Preview needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let p = Preview.open(root, true)
+    tell_about_hooks(mut p)
+    p
+}
+
+/// Why the site does not open at all, or empty. A page with a fault opens, so that it can be put right.
+priv fn web_refusal(p: Preview) -> str {
+    if p.config_error is .Some(why) { return why.clone() }
+    // There is nothing to run here, and this redpen is the one that the address gives everybody.
+    let why = p.cfg.version_problem.replace(" Run `redpen update` to get a newer redpen", " The editor in the browser has to get that version first. `redpen edit` on a computer can open the site today")
+    if why.is_empty() { "" } else { "site.yaml: $why" }
+}
+
+priv fn tell_about_hooks(mut p: Preview) {
+    p.hooks.message = if p.cfg.hooks.before.is_empty() { "" } else { "The commands in `hooks` don’t run in a browser. What they make can be missing or old here. The site itself is not affected." }
+}
+
+priv fn line_parts(text: str) -> Vec<DocPart> {
+    let out: Vec<DocPart> = Vec.new()
+    let at: u64 = 0u64
+    while at < text.len() {
+        let end = (find_from(text, at, "\n") ?? text.len() - 1u64) + 1u64
+        out.push(DocPart { before: "", gap: "", text: text[at..end].clone() })
+        at = end
+    }
+    out
+}
+
+/// Bring two versions of the file `path` together that both come from `base`, as Publish in `redpen edit` does:
+/// pages block by block, `site.yaml` line by line. Of other files one side has to be chosen.
+priv fn web_merge(cfg: SiteConfig, ts: TemplateSet, path: str, base: str, mine: str, theirs: str, prefer: DocSide) -> DocMerge {
+    if mine == base || mine == theirs { return .Clean(theirs.clone()) }
+    if theirs == base { return .Clean(mine.clone()) }
+    if path == "site.yaml" {
+        let (b, m, t) = (line_parts(base), line_parts(mine), line_parts(theirs))
+        if merge_parts(b, m, t, prefer) is .Some(lines) && !doubled(lines, m, t) { return .Clean(joined_fields(lines)) }
+    } else if path.ends_with(".md") && site_folders(cfg, "") is .Ok(at) && is_site_file(at, path) {
+        return merge_docs(base, mine, theirs, prefer, cfg.allow_raw_html, ts)
+    }
+    match prefer {
+        .Neither => .Clash,
+        .Mine => .Clean(mine.clone()),
+        .Theirs => .Clean(theirs.clone()),
+    }
+}
+
+priv fn web_error(why: str) needs { WebHost } { WebHost.take(std.bytes.of_str("HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\n\r\n$why")) }
+
+/// A new, empty disk. Returns its handle, or 0.
+@export("rp_new")
+pub fn web_new() -> u64 {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        let site = WebSite { disk: std.sys.MemoryVolume.new(), source: ServeSource.editor(empty_preview(WEB_ROOT, true)) }
+        match move std.hot.try_box_new(move site) { .Ok(at) => at, .Err(back) => { let WebSite { disk, source: _ } = move back; std.sys.MemoryVolume.close(move disk); 0u64 } }
+    }
+}
+
+/// Write a file of the site, as it is in the repository.
+@export("rp_put")
+pub fn web_put(at: u64, path: [u8], data: [u8]) -> i32 {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, i32>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            let rel = std.text.from_utf8_slice(path) ?? ""
+            try {
+                write_file_vec(WEB_ROOT, rel, data.to_vec())?
+                0i32
+            } catch { std.sys.IoError { .. } => 1i32 }
+        })
+    }
+}
+
+/// Remove a file, as somebody else did in the repository.
+@export("rp_remove")
+pub fn web_remove(at: u64, path: [u8]) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            std.sys.Fs.remove("$WEB_ROOT/${std.text.from_utf8_slice(path) ?? ""}") ?? ()
+        })
+    }
+}
+
+/// Notice files that were put in or removed since. Hands back the version of the site.
+@export("rp_refresh")
+pub fn web_refresh(at: u64) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            let _ = Preview.refresh(mut s.source.site)
+            tell_about_hooks(mut s.source.site)
+            WebHost.take(std.bytes.of_str("web-${s.source.site.version}"))
+        })
+    }
+}
+
+/// Load the site from the files that were put in. Hands back why it can't be opened, or nothing.
+@export("rp_open")
+pub fn web_open(at: u64) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            s.source = ServeSource.editor(web_site(WEB_ROOT))
+            // The browser stops this at any time. A page that is open must not take the new count for an older one.
+            s.source.site.version = (WebHost.wall_ms() / 100.0).to_u64()
+            WebHost.take(std.bytes.of_str(web_refusal(s.source.site)))
+        })
+    }
+}
+
+/// Answer one request, given as the head of an HTTP request and its body.
+@export("rp_ask")
+pub fn web_ask(at: u64, head: [u8], body: [u8]) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            try {
+                let (reply, _) = answer(mut s.source, "web", std.text.from_utf8_slice(head) ?? "", std.bytes.Bytes.from_vec(body.to_vec()))?
+                WebHost.take(reply.view_of())
+            } catch { std.sys.IoError { kind, path } => web_error(cli_io_message(kind, path)) }
+        })
+    }
+}
+
+/// The bytes of a file of the site.
+@export("rp_read")
+pub fn web_read(at: u64, path: [u8]) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            WebHost.take(std.sys.Fs.read("$WEB_ROOT/${std.text.from_utf8_slice(path) ?? ""}") ?? Vec.new())
+        })
+    }
+}
+
+priv fn web_walk(rel: str, mut out: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for one in std.sys.Fs.list(if rel.is_empty() { WEB_ROOT } else { "$WEB_ROOT/$rel" })? {
+        let path = if rel.is_empty() { one.name.clone() } else { "$rel/${one.name}" }
+        if one.kind is .Dir { web_walk(path, mut out)? } else { out.push("$path\n") }
+    }
+}
+
+/// The paths of all files on the disk, one on each line.
+@export("rp_list")
+pub fn web_list(at: u64) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            let out = ""
+            web_walk("", mut out) ?? ()
+            WebHost.take(std.bytes.of_str(out))
+        })
+    }
+}
+
+/// Two versions of a file together. `side` is `mine`, `theirs`, or empty, and decides only where both changed the
+/// same text. Hands back `+` and the text, or nothing when a person has to decide.
+@export("rp_merge")
+pub fn web_merged(at: u64, path: [u8], side: [u8], base: [u8], mine: [u8], theirs: [u8]) {
+    provide { WebHost } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            let text = try {
+                let side = match std.text.from_utf8_slice(side)? { "mine" => DocSide.Mine, "theirs" => DocSide.Theirs, _ => DocSide.Neither }
+                web_merge(s.source.site.cfg, s.source.site.site.ts, std.text.from_utf8_slice(path)?, std.text.from_utf8_slice(base)?, std.text.from_utf8_slice(mine)?, std.text.from_utf8_slice(theirs)?, side)
+            } catch { std.Malformed { .. } => .Clash }
+            if text is .Clean(both) { WebHost.take(std.bytes.of_str("+$both")) }
+        })
+    }
+}
+
+/// Why a site with the text `config` as its `site.yaml` would not open, or nothing.
+@export("rp_usable")
+pub fn web_usable(at: u64, config: [u8]) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            try {
+                write_file_vec("/other", "site.yaml", config.to_vec())?
+                WebHost.take(std.bytes.of_str(web_refusal(web_site("/other"))))
+            } catch { std.sys.IoError { kind, path } => WebHost.take(std.bytes.of_str(cli_io_message(kind, path))) }
+        })
+    }
+}

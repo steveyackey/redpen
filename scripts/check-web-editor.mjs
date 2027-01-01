@@ -1,0 +1,531 @@
+// The editor for browsers (`web/`), from opening a repository to what Git has after Publish, in Chromium, Firefox, or
+// WebKit (Safari). GitHub is played by a small server over a bare repository here. Ids are those of the plan.
+// Usage: PLAYWRIGHT=path/to/node_modules/playwright node scripts/check-web-editor.mjs path/to/redpen path/to/web chromium|firefox|webkit
+// `path/to/web` is what scripts/build-web-editor.sh made. SHOTS=folder keeps pictures.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { freePort, sleep, workspace } from "./browser.mjs";
+
+const [redpen, app, engine = "chromium"] = [path.resolve(process.argv[2]), path.resolve(process.argv[3]), process.argv[4]];
+let playwright;
+try { playwright = createRequire(import.meta.url)(process.env.PLAYWRIGHT ? path.resolve(process.env.PLAYWRIGHT) : "playwright"); } catch { console.error("error: set PLAYWRIGHT to the folder of Playwright"); process.exit(1); }
+const { work, start, finish } = workspace("web-editor-" + engine, 10), shots = process.env.SHOTS;
+let failed = 0;
+const expect = (what, is, wanted) => { const ok = JSON.stringify(is) === JSON.stringify(wanted); if (!ok) failed++; console.log(ok ? "ok  " : "FAIL", what, ok ? "" : "\n     is     " + JSON.stringify(is) + "\n     wanted " + JSON.stringify(wanted)); };
+const git = (dir, ...args) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@t.example", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"] }).trim();
+/** The same numbers every time. */
+const dice = (seed) => (n) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor(seed / 2 ** 32 * n); };
+
+// ---- Git's rules for files, compared with Git -----------------------------------------------------------
+{
+  const { attributes, ignoring } = await import(path.join(app, "_web/rules.js"));
+  const dir = path.join(work, "rules"), roll = dice(7), pick = (list) => list[roll(list.length)];
+  git(work, "init", "-q", dir);
+  const parts = ["a", "b", "ab", "a.md", "b.md", "x.png", "d"], folders = ["a", "b", "d", "ab"];
+  const pattern = () => { let out = ""; for (let i = 0, n = 1 + roll(3); i < n; i++) out += (i ? "/" : pick(["", "", "/"])) + pick([...parts, "*", "**", "*.md", "a*", "?", "[ab]", "[!a]*", "\\a", "a**b"]); return out; };
+  let wrong = [], asked = 0;
+  for (let round = 0; round < 60; round++) {
+    const files = new Map([["", ".gitignore"], ["a/", ".gitignore"], ["", ".gitattributes"], ["a/", ".gitattributes"]].map(([at, name]) => [at + name, Array.from({ length: 1 + roll(4) }, () => name === ".gitignore" ? pick(["", "", "!"]) + pattern() + pick(["", "", "/", "  "]) : pattern() + " " + pick(["filter=lfs", "-filter", "!filter", "filter"])).join("\n") + "\n"]));
+    fs.mkdirSync(path.join(dir, "a"), { recursive: true });
+    for (const [name, text] of files) fs.writeFileSync(path.join(dir, name), text);
+    const paths = [...new Set(Array.from({ length: 40 }, () => [...Array.from({ length: roll(3) }, () => pick(folders)), pick(["a.md", "b.md", "x.png", "ab.md"])].join("/")))];
+    const ignored = new Set(spawnSync("git", ["check-ignore", "--no-index", "-z", "--stdin"], { cwd: dir, input: paths.join("\0") }).stdout.toString().split("\0"));
+    const said = spawnSync("git", ["check-attr", "-z", "--stdin", "filter"], { cwd: dir, input: paths.join("\0") }).stdout.toString().split("\0");
+    const is = ignoring(files), has = attributes(files);
+    paths.forEach((name, i) => {
+      asked += 2;
+      if (is(name) !== ignored.has(name)) wrong.push([name, "ignored", ignored.has(name), Object.fromEntries(files)]);
+      const value = { unspecified: undefined, set: true, unset: false }[said[i * 3 + 2]] ?? (said[i * 3 + 2] === "lfs" ? "lfs" : undefined);
+      if (has(name, "filter") !== value) wrong.push([name, "filter", said[i * 3 + 2], Object.fromEntries(files)]);
+    });
+  }
+  expect(`what Git ignores and its attributes, in ${asked} questions`, wrong.slice(0, 2), []);
+}
+
+// ---- A4: the same requests to `redpen edit` and to redpen as WebAssembly give the same files ---------------
+{
+  const { Engine } = await import(path.join(app, "_web/engine.js"));
+  const dir = path.join(work, "same"), all = (at, rel = "") => fs.readdirSync(path.join(at, rel), { withFileTypes: true }).flatMap((one) => one.isDirectory() ? all(at, path.join(rel, one.name)) : [path.join(rel, one.name)]);
+  execFileSync(redpen, ["new", dir], { stdio: "ignore" });
+  const port = await freePort(), base = "http://127.0.0.1:" + port, web = await Engine.start(await WebAssembly.compile(fs.readFileSync(path.join(app, "_web/redpen.wasm"))));
+  for (const name of all(dir)) web.put(name, fs.readFileSync(path.join(dir, name)));
+  web.open();
+  start(redpen, ["edit", dir, "--no-open", "-p", String(port)]);
+  for (let i = 0; i < 200; i++) { if (await fetch(base + "/").catch(() => null)) break; await sleep(50); }
+  const roll = dice(11), pick = (list) => list[roll(list.length)], encoder = new TextEncoder(), decoder = new TextDecoder(), wrong = [];
+  const ask = async (action, body) => {
+    const headers = { "X-Redpen-Edit": "1" }, method = body ? "POST" : "GET", text = body ? JSON.stringify(body) : "";
+    const one = await (await fetch(base + "/_redpen/api/" + action, { method, headers, body: body && text })).text(), two = decoder.decode(web.ask(method, "/_redpen/api/" + action, headers, encoder.encode(text)).body);
+    // Only the program on a computer keeps earlier versions, can publish, and knows when a file was last written.
+    const plain = (text) => { const value = JSON.parse(text); for (const name of ["root", "history", "versions", "publish", "hooks", "time", "recent", "version"]) delete value[name]; return JSON.stringify(value); };
+    const [a, b] = [plain(one).replaceAll(dir, "/site"), plain(two)], from = [...a].findIndex((c, i) => c !== b[i]);
+    if (a !== b) wrong.push([action, body, a.slice(Math.max(0, from - 60), from + 200), b.slice(Math.max(0, from - 60), from + 200)]);
+    return JSON.parse(one);
+  };
+  const words = () => Array.from({ length: 1 + roll(5) }, () => pick(["Words with **bold** ones.", "- one\n- two", "## A title", "> quoted", "`code` and [a link](/about/)", "```js\nlet x = 1;\n```", "Ünï – “code”", "| a | b |\n| - | - |\n| 1 | 2 |"])).join("\n\n");
+  for (let i = 0; i < 60; i++) {
+    const { docs } = await ask("site"), doc = pick(docs), kind = roll(5);
+    if (kind === 0) await ask("new", { kind: pick(["post", "page"]), title: pick(["A new one", "Ein Ärger", "Number " + i]) });
+    else {
+      const { source, hash } = await ask("doc?path=" + encodeURIComponent(doc.path));
+      if (source === undefined) { wrong.push(["doc", doc.path]); break; }
+      await ask("render", { markdown: words(), path: doc.path });
+      await ask("save", { path: doc.path, base: hash, source: source.replace(/^(---\n[^]*?\n---\n)[^]*$/, (_, head) => head + "\n" + words() + "\n") });
+    }
+  }
+  const files = all(dir).filter((name) => !name.startsWith("public")).sort();
+  expect("redpen edit and the browser answer the same (A4)", wrong.slice(0, 2), []);
+  expect("and have the same files (A4)", [web.list().sort(), files.filter((name) => !Buffer.from(web.read(name)).equals(fs.readFileSync(path.join(dir, name))))], [files, []]);
+}
+
+// ---- A repository at GitHub -----------------------------------------------------------------------------
+const bare = path.join(work, "online.git"), other = path.join(work, "other");
+git(work, "init", "-q", "--bare", "-b", "main", bare);
+git(work, "clone", "-q", bare, other);
+fs.cpSync(path.join(import.meta.dirname, "../site"), path.join(other, "site"), { recursive: true, filter: (name) => !name.endsWith("/public") });
+const inSite = (name) => path.join(other, "site", name);
+fs.writeFileSync(path.join(other, "README.md"), "Not part of the site.\n");
+fs.writeFileSync(path.join(other, ".gitignore"), "secret-*\n");
+fs.appendFileSync(inSite("site.yaml"), "\nhooks:\n  before_build:\n    - tailwindcss -o static/site.css\n");
+// A site that tries to read the sign-in (N3).
+const thief = "document.documentElement.dataset.stolen = 1; fetch('/_web/api/place', { headers: { 'X-Redpen-Edit': '1' } });";
+fs.writeFileSync(inSite("static/thief.svg"), `<svg xmlns="http://www.w3.org/2000/svg"><script>${thief}</script></svg>`);
+fs.writeFileSync(inSite("static/thief.html"), `<!doctype html><title>x</title><p>here</p><script>${thief}</script>`);
+fs.symlinkSync("index.md", inSite("content/docs/linked.md"));
+git(other, "checkout", "-q", "-b", "main"); git(other, "add", "-A"); git(other, "commit", "-qm", "start"); git(other, "push", "-q", "origin", "main");
+git(other, "push", "-q", "origin", "main:refs/heads/new-look");
+
+/** What happens to the next request that fits: `before` runs first, `lose` breaks the connection after the work, `drop` gets it in the place of GitHub, `refuse` answers. */
+let trap = null, offline = false, down = false;
+const calls = [];
+/** Break the connection. In Playwright's WebKit for Linux its network process sometimes crashes from that, so there it is an answer that means the same. */
+const cut = (req, res) => { if (engine !== "webkit") return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
+const github = http.createServer(async (req, res) => {
+  const send = (status, body, type = "application/json") => { if (send.lost) return cut(req, res); res.writeHead(status, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH", "Content-Type": type }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
+  if (req.method === "OPTIONS") return send(204, "");
+  const parts = []; for await (const part of req) parts.push(part);
+  if (offline) return cut(req, res);
+  const body = parts.length ? JSON.parse(Buffer.concat(parts)) : null;
+  const url = new URL(req.url, "http://x"), at = url.pathname.replace("/repos/me/site", "");
+  calls.push(req.method + " " + at);
+  const mine = trap?.on.test(req.method + " " + at) ? trap : null;
+  if (mine) { trap = null; await mine.before?.(); if (mine.drop) { mine.drop(body); return send(502, {}); } if (mine.refuse) return send(...mine.refuse); if (mine.lose) send.lost = true; }
+  if (req.headers.authorization !== "Bearer good") return send(401, { message: "Bad credentials" });
+  const env = { ...process.env, GIT_INDEX_FILE: path.join(work, "index" + calls.length), GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@t" };
+  const run = (args, input) => execFileSync("git", args, { cwd: bare, env, input, maxBuffer: 1e9, stdio: ["pipe", "pipe", "ignore"] });
+  const line = (...all) => run(...all).toString().trim();
+  try {
+    let m;
+    if (at === "") return send(200, { default_branch: "main" });
+    if (at === "/branches") return send(200, line(["for-each-ref", "--format=%(refname:short)", "refs/heads"]).split("\n").map((name) => ({ name })));
+    if (m = at.match(/^\/git\/ref\/heads\/(.+)$/)) return send(200, { object: { sha: line(["rev-parse", "--verify", "refs/heads/" + m[1]]) } });
+    if (m = at.match(/^\/git\/commits\/(\w+)$/)) return send(200, { tree: { sha: line(["rev-parse", m[1] + "^{tree}"]) } });
+    if ((m = at.match(/^\/git\/trees\/(\w+)$/)) && req.method === "GET") return send(200, { truncated: false, tree: line(["ls-tree", "-r", "-z", m[1]]).split("\0").filter(Boolean).map((one) => { const [, mode, type, sha, name] = one.match(/^(\d+) (\w+) (\w+)\t(.*)$/s); return { mode, type, sha, path: name }; }) });
+    if (m = at.match(/^\/git\/blobs\/(\w+)$/)) return send(200, run(["cat-file", "blob", m[1]]), "application/vnd.github.raw+json");
+    if (at === "/git/blobs") return send(201, { sha: line(["hash-object", "-w", "--stdin"], Buffer.from(body.content, "base64")) });
+    if (at === "/git/trees") {
+      run(["read-tree", body.base_tree]);
+      for (const one of body.tree) if (one.sha) run(["update-index", "--add", "--cacheinfo", `${one.mode},${one.sha},${one.path}`]); else run(["update-index", "--index-info"], `0 ${"0".repeat(40)}	${one.path}
+`);
+      return send(201, { sha: line(["write-tree"]) });
+    }
+    if (at === "/git/commits") return send(201, { sha: line(["commit-tree", body.tree, "-p", body.parents[0], "-m", body.message]) });
+    if (m = at.match(/^\/git\/refs\/heads\/(.+)$/)) {
+      const old = line(["rev-parse", "refs/heads/" + m[1]]);
+      try { if (!body.force) run(["merge-base", "--is-ancestor", old, body.sha]); } catch { return send(422, { message: "Update is not a fast forward" }); }
+      run(["update-ref", "refs/heads/" + m[1], body.sha, old]);
+      return send(200, {});
+    }
+  } catch { }
+  send(404, { message: "Not Found" });
+});
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
+const host = http.createServer((req, res) => {
+  if (down) return cut(req, res);
+  const name = path.join(app, new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html"));
+  if (!fs.existsSync(name)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "Content-Type": TYPES[path.extname(name)] ?? "text/plain" }); res.end(fs.readFileSync(name));
+});
+const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", () => done("http://127.0.0.1:" + server.address().port)));
+const api = await listen(github), home = await listen(host);
+
+// ---- In a browser ---------------------------------------------------------------------------------------
+const profile = path.join(work, "profile"), errors = [];
+let context, page;
+const launch = async () => {
+  context = await playwright[engine].launchPersistentContext(profile, { viewport: { width: 1280, height: 860 }, deviceScaleFactor: shots ? 2 : 1 });
+  page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  page.on("pageerror", (error) => { if (!/access control|NetworkError|Failed to fetch|Load failed/.test(error)) errors.push(String(error.stack ?? error)); });
+};
+const shot = (name) => shots && page?.screenshot({ path: path.join(shots, name + ".png") });
+const sign = async (token, dir = "site") => {
+  await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}`);
+  await page.fill("[name=repo]", "me/site"); await page.fill("[name=dir]", dir); await page.fill("[name=token]", token);
+  await page.click("form button");
+};
+const canvas = () => page.frameLocator("#page");
+let visit = 0;
+const openPage = async (name) => { await page.goto(`${home}/_redpen/edit?n=${++visit}#${encodeURIComponent(name)}`); await canvas().locator("main h1, article h1").first().waitFor(); };
+const saved = () => page.waitForFunction(() => document.querySelector("#status").textContent.trim() === "Saved");
+const type = async (text) => { const p = canvas().locator("[contenteditable] p, p[contenteditable]").first(); await p.click(); await p.evaluate((one) => one.ownerDocument.getSelection().collapse(one.lastChild, one.lastChild.length)); await sleep(20); await page.keyboard.type(text); await sleep(100); await saved(); };
+const go = async () => { await page.click("#publish"); await page.locator("#dialog button", { hasText: "Put online" }).waitFor(); };
+const putOnline = () => page.locator("#dialog button", { hasText: "Put online" }).click();
+const online = async () => { await page.getByText("It is on its way.").last().waitFor(); await page.evaluate(() => document.querySelectorAll(".toast").forEach((one) => one.remove())); };
+const rows = async () => (await page.locator("#dialog .rows li").allInnerTexts()).map((one) => one.replace(/\n+/g, " | "));
+const log = (branch = "main") => git(bare, "log", "--format=%s", branch).split("\n");
+const at = (name, branch = "main") => git(bare, "show", `${branch}:site/${name}`);
+/** Somebody else publishes. */
+let pushed = 0;
+const theirs = (name, change, branch = "main") => { pushed++; git(other, "fetch", "-q", "origin"); git(other, "checkout", "-q", "-B", branch, "origin/" + branch); fs.writeFileSync(inSite(name), change(fs.existsSync(inSite(name)) ? fs.readFileSync(inSite(name), "utf8") : "")); git(other, "add", "-A"); git(other, "commit", "-qm", "theirs"); git(other, "push", "-q", "origin", branch); };
+/** Ask the editor's server from the page, as the editor does. */
+const ask = (action, body, type) => page.evaluate(async ([action, body]) => { const reply = await fetch("/_redpen/api/" + action, { method: body ? "POST" : "GET", body: body && JSON.stringify(body), headers: { "X-Redpen-Edit": "1" } }); return { status: reply.status, ...await reply.json() }; }, [action, body]);
+const save = async (name, change) => { const { source, hash } = await ask("doc?path=" + encodeURIComponent(name)); return ask("save", { path: name, base: hash, source: change(source) }); };
+const publish = async (body = {}) => (await ask("publish", body)).result;
+const file = "content/docs/guides/components.md", index = "content/docs/index.md";
+
+try {
+  await launch();
+  await sign("bad");
+  await page.getByText("GitHub does not accept the access token.").waitFor();
+  await sign("good", "");
+  await page.getByText("There is no site.yaml here").waitFor();
+  let from = Date.now(); calls.length = 0;
+  await sign("good");
+  await page.waitForURL("**/_redpen/edit*"); await page.locator("#tree").getByText("Documentation").first().waitFor();
+  console.log("     the first opening took", Date.now() - from, "ms and", calls.length, "requests");
+  await page.locator("#branch + select").waitFor();
+  expect("the branch is shown (A3)", await page.locator("#branch + select option:checked").textContent(), "main");
+  await page.getByText("don’t run in a browser").waitFor();
+  console.log("ok   the hooks that don't run are named (F4)");
+  await openPage(file);
+  await type(" Written in a browser.");
+  await shot("editor");
+  expect("nothing is online before Publish", log(), ["start"]);
+
+  // A1: right after "Saved", the browser goes.
+  const version = () => page.evaluate(async () => Number((await (await fetch("/_redpen/version")).text()).split("-")[1]));
+  const was = await version();
+  await context.close();
+  // Nothing but this browser is there now (F1).
+  down = offline = true;
+  await launch();
+  from = Date.now(); calls.length = 0;
+  await openPage(file);
+  down = offline = false;
+  console.log("     opening it again took", Date.now() - from, "ms and", calls.length, "requests");
+  expect("the text survives closing the browser (A1)", await canvas().getByText("Written in a browser.").count(), 1);
+  expect("and the count of versions goes on", await version() > was, true);
+
+  await go();
+  expect("the list", await rows(), ["Your own components | " + file + " | Changed"]);
+  await putOnline(); await online();
+  expect("one commit with that file (A2)", [log(), git(bare, "show", "--name-only", "--format=", "main"), at(file).includes("Written in a browser.")], [["Update “Your own components”", "start"], "site/" + file, true]);
+
+  // A5: another page, and another paragraph of the same page.
+  theirs(index, (text) => text + "\nFrom somebody else.\n");
+  theirs(file, (text) => text + "\nTheir last words.\n");
+  await type(" Again.");
+  await go(); await putOnline();
+  await page.getByText("Somebody else put changes online meanwhile.").waitFor();
+  await shot("joined");
+  await putOnline(); await online();
+  expect("both are online (A5)", [log().slice(0, 3), at(index).includes("From somebody else."), at(file).includes("Again."), at(file).includes("Their last words.")], [["Update “Your own components”", "theirs", "theirs"], true, true, true]);
+  await openPage(index);
+  expect("their text is in the editor", await canvas().getByText("From somebody else.").count(), 1);
+
+  // F3: the same words.
+  await openPage(file);
+  await type(" Mine.");
+  theirs(file, (text) => text.replace("Again.", "Again. Theirs."));
+  let head = git(bare, "rev-parse", "main");
+  await go(); await putOnline();
+  await page.getByText("Somebody else changed the same text as you").waitFor();
+  await shot("clash");
+  const both = (await page.locator("#dialog .side pre").allInnerTexts()).map((one) => [one.includes("Again. Mine."), one.includes("Again. Theirs.")]);
+  expect("both texts are shown, and nothing is online (F3)", [both, git(bare, "rev-parse", "main") === head], [[[true, false], [false, true]], true]);
+  await page.getByLabel("Keep yours").check();
+  await page.locator("#dialog button", { hasText: "Go on" }).click();
+  await putOnline(); await online();
+  expect("the chosen one is online, on top of theirs", [at(file).includes("Again. Mine."), at(file).includes("Again. Theirs."), git(bare, "rev-parse", "main~1") === head], [true, false, true]);
+
+  // N1: somebody else is faster at every step.
+  for (const on of [/^GET .git.ref/, /^POST .git.blobs/, /^POST .git.trees/, /^POST .git.commits/, /^PATCH/]) {
+    await save(file, (text) => text + "\nStep " + on.source.length + on.source.slice(1, 4) + ".\n");
+    trap = { on, before: () => theirs(index, (text) => text + "\nAt " + on.source.length + on.source.slice(1, 4) + ".\n") };
+    const ends = [];
+    for (let i = 0; i < 4 && ends.at(-1) !== "online"; i++) { const list = await publish(); ends.push((list.end === "listed" ? await publish({ token: list.token }) : list).end); }
+    expect(`somebody else before ${on.source} (N1)`, [ends, at(index).includes("At " + on.source.length + on.source.slice(1, 4)), at(file).includes("Step " + on.source.length + on.source.slice(1, 4))], [on.source.startsWith("^GET") ? ["joined", "online"] : ["moved", "joined", "online"], true, true]);
+  }
+  expect("no commit of somebody else is lost (N1)", log().filter((one) => one === "theirs").length, pushed);
+
+  // A2: what changes after the list was shown doesn't go along.
+  await save(file, (text) => text + "\nListed.\n");
+  const shown = await publish();
+  await save(file, (text) => text + "\nNot listed.\n");
+  expect("a change after the list stops the Publish (A2)", [(await publish({ token: shown.token })).end, at(file).includes("isted.")], ["moved", false]);
+
+  // Two tabs, and things that happen while a Publish runs.
+  const tab = async (job) => { const first = page; page = await context.newPage(); page.setDefaultTimeout(15000); try { return await job(); } finally { await page.close(); page = first; } };
+  const held = (on) => { let go, came; const here = new Promise((done) => { came = done; }); trap = { on, before: () => { came(); return new Promise((done) => { go = done; }); } }; return { here, go: () => go() }; };
+  const everything = async () => { const { token, files } = await publish(); return [files.map((one) => one.state + " " + one.path), (await publish({ token })).end]; };
+  await everything();
+  let hold = held(/^GET .git.trees/);
+  await tab(async () => {
+    await sign("good"); await hold.here;
+    const first = context.pages().find((one) => one !== page && one.url().includes("/_redpen/edit")), mine = page;
+    page = first; await save(file, (text) => text + "\nFrom the other tab.\n"); page = mine;
+    hold.go();
+    await page.getByText("Something was written meanwhile").waitFor();
+  });
+  expect("opening a site again leaves what another tab saves", (await publish()).files.map((one) => one.path), [file]);
+  hold = held(/^PATCH/);
+  let publishing = publish({ token: (await publish()).token });
+  await hold.here;
+  await ask("new", { kind: "page", title: "Late" });
+  await tab(async () => { await sign("good"); await sleep(300); hold.go(); await page.waitForURL("**/_redpen/edit*").catch(() => {}); });
+  expect("signing in during a Publish leaves later text", [(await publishing).end, (await publish()).files.map((one) => one.path)], ["online", ["content/pages/late.md"]]);
+  hold = held(/^PATCH/);
+  publishing = publish({ token: (await publish()).token });
+  await hold.here;
+  await ask("trash", { path: "content/pages/late.md" });
+  hold.go();
+  expect("a page deleted during its Publish goes with the next", [(await publishing).end, await everything(), git(bare, "ls-tree", "--name-only", "main", "site/content/pages/late.md")], ["online", [["gone content/pages/late.md"], "online"], ""]);
+  const before = at(file);
+  await save(file, (text) => text + "\nOops, secret.\n");
+  await ask("new", { kind: "page", title: "Early" });
+  const last = await publish();
+  trap = { on: /^PATCH/, lose: true, before: () => { setTimeout(() => { offline = true; }); } };
+  const unsure = (await publish({ token: last.token })).end;
+  await save(file, () => before + "\n");
+  await ask("trash", { path: "content/pages/early.md" });
+  const meanwhile = (await publish()).end;
+  offline = false;
+  expect("what is undone after a lost answer goes too", [unsure, meanwhile, await everything(), at(file).includes("Oops"), (await publish()).files], ["unsure", "unsure", [["changed " + file, "gone content/pages/early.md"], "online"], false, []]);
+
+  // The same, but GitHub carries it out only after it said that the branch is as before.
+  let late;
+  await save(file, () => before + "\nToo soon.\n");
+  await ask("new", { kind: "page", title: "Slow" });
+  trap = { on: /^PATCH/, drop: (body) => { late = body.sha; } };
+  const slow = (await publish({ token: (await publish()).token })).end;
+  await save(file, () => before + "\n");
+  await ask("trash", { path: "content/pages/slow.md" });
+  await publish();
+  git(bare, "update-ref", "refs/heads/main", late);
+  expect("what is undone before a late Publish arrives goes too", [slow, await everything(), at(file).includes("Too soon."), (await publish()).files], ["failed", [["changed " + file, "gone content/pages/slow.md"], "online"], false, []]);
+
+  // A site.yaml that this editor can't use doesn't come in.
+  await save(file, (text) => text + "\nKept.\n");
+  const config = at("site.yaml") + "\n";
+  theirs("site.yaml", (text) => text + "\nredpen: 0.999.0\n");
+  const stopped = await publish({ token: (await publish()).token });
+  expect("a site.yaml for a newer redpen stays out (F5)", [stopped.end, stopped.why.includes("made for redpen 0.999.0"), (await publish()).files.map((one) => one.path)], ["failed", true, [file]]);
+  theirs("site.yaml", () => config);
+  expect("and when it is right again, all goes on", [(await publish({ token: (await publish()).token })).end, (await everything())[1]], [ "joined", "online"]);
+
+  // The count on the page for opening a site is old.
+  await tab(async () => {
+    await page.goto(home + "/_web/"); await page.getByText("Everything is published.").waitFor();
+    const mine = page; page = context.pages().find((one) => one !== page && one.url().includes("/_redpen/edit")); await save(file, (text) => text + "\nNot seen.\n"); page = mine;
+    await page.click("#old button"); await page.getByText("Something was written meanwhile").waitFor();
+  });
+  expect("closing a site leaves what nobody was told about", (await publish()).files.length, 1);
+
+  // The connection to the worker breaks, as it does when a part of the browser crashes.
+  await everything();
+  await context.addInitScript(() => { const plain = globalThis.fetch; globalThis.fetch = async (...all) => { const reply = await plain(...all); if (globalThis.breakNext && (all[0] + " " + all[1]?.body).includes(globalThis.breakNext)) { globalThis.breakNext = ""; throw new TypeError("Load failed"); } return reply; }; });
+  await openPage(file);
+  await save(file, (text) => text + "\nBroken off.\n");
+  const broken = (await publish()).token, many = log().length;
+  const lose = (what) => page.evaluate((one) => { globalThis.breakNext = one; }, what);
+  await lose("api/site"); const reopened = await ask("site");
+  await lose("token"); const said = (await publish({ token: broken })).end;
+  expect("a question whose answer is lost is asked again, and a Publish says that it is not sure", [reopened.status, said, (await publish()).files, log().length - many, at(file).split("Broken off.").length], [200, "unsure", [], 1, 2]);
+  await openPage(file);
+  await save(file, (text) => text + "\nOnce more.\n");
+  await canvas().getByText("Once more.").waitFor();
+  await lose("api/publish"); await go(); await lose("token"); await putOnline();
+  await page.locator("#dialog").getByText("so it may be online or not").waitFor();
+  await page.keyboard.press("Escape");
+
+  // The same, with the window closed.
+  await everything(); await save(file, (text) => text + "\nWindow closed.\n");
+  await canvas().getByText("Window closed.").waitFor();
+  await go(); await lose("token"); const gate = held(/^PATCH/);
+  await putOnline(); await gate.here; await page.keyboard.press("Escape"); gate.go();
+  await page.locator(".toast", { hasText: "so it may be online or not" }).waitFor();
+  await page.evaluate(() => document.querySelectorAll(".toast").forEach((one) => one.remove()));
+  await everything();
+
+  // A choice for an older state of the branch doesn't count any more.
+  await save(file, (text) => text.replace("Window closed.", "Window closed. Choose one."));
+  theirs(file, (text) => text.replace("Window closed.", "Window closed. Choose another."));
+  const asked = await publish({ token: (await publish()).token }), choice = { bring: asked.head, sides: { [file]: "mine" } };
+  const chosen = [(await publish(choice)).end, (await everything())[1], (await publish(choice)).end];
+  expect("an old choice takes nothing back", [asked.end, chosen, at(file).includes("Choose one."), (await ask("doc?path=" + encodeURIComponent(file))).source.includes("Choose one.")], ["clash", ["joined", "online", "joined"], true, true]);
+
+  // The branch goes back to before a Publish. The same text has to go online again.
+  await everything();
+  const back = git(bare, "rev-parse", "main"), plain = at(file);
+  await save(file, (text) => text + "\nTaken back.\n");
+  await everything();
+  git(bare, "update-ref", "refs/heads/main", back);
+  await save(file, (text) => text + "\nBring it.\n");
+  await publish({ token: (await publish()).token });
+  await save(file, () => plain + "\n\nTaken back.\n");
+  const repeated = (await everything())[1];
+  expect("what was taken back at GitHub goes online again", [repeated, at(file).includes("Taken back.")], ["online", true]);
+
+  // Storage that fails. Only Chromium lets a test into the worker.
+  if (engine === "chromium") {
+    const worker = context.serviceWorkers()[0];
+    await worker.evaluate(() => { self.old = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = () => { throw new Error("full"); }; });
+    const status = [(await save(file, (text) => text + "\nNowhere.\n")).status, ...await Promise.all([1, 2, 3].map(async () => (await ask("doc?path=" + encodeURIComponent(file))).status))];
+    await worker.evaluate(() => { IDBObjectStore.prototype.put = self.old; });
+    // A question that came just before may still fail.
+    let after; do after = await ask("doc?path=" + encodeURIComponent(file)); while (after.status === 500);
+    expect("what can't be stored is never shown as saved (A1)", [status, after.source.includes("Nowhere.")], [[500, 500, 500, 500], true]);
+
+    // A write that fails while a Publish with a lost answer is brought together with what somebody else did.
+    await everything();
+    await save(file, (text) => text + "\nLost one.\n");
+    const { token } = await publish();
+    trap = { on: /^PATCH/, lose: true, before: () => { setTimeout(() => { offline = true; }); } };
+    await publish({ token });
+    offline = false;
+    theirs(index, (text) => text + "\nBeside it.\n");
+    hold = held(/^GET .git.trees/);
+    const bringing = publish();
+    await hold.here;
+    await worker.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new Error("full"); }; });
+    await save(file, (text) => text + "\nWhile full.\n");
+    await worker.evaluate(() => { IDBObjectStore.prototype.put = self.old; });
+    hold.go();
+    const brought = (await bringing).end, { source } = await ask("doc?path=" + encodeURIComponent(file));
+    expect("and it is not lost when changes are brought together", [brought, source.includes("Lost one."), source.includes("While full."), source.includes("\0")], ["joined", true, true, false]);
+
+    // The browser stops the worker in the middle of a Publish, at each step, and GitHub may have done the step or not.
+    // Chromium then asks the next worker the same, so this must be right twice as well.
+    await everything(); await openPage(file);
+    const stopper = await context.newCDPSession(page), stop = () => stopper.send("ServiceWorker.stopAllWorkers");
+    await stopper.send("ServiceWorker.enable");
+    for (const on of [/^GET .git.ref/, /^POST .git.blobs/, /^POST .git.trees/, /^POST .git.commits/, /^PATCH/]) for (const done of [true, false]) {
+      const word = "Stopped at " + on.source.replace(/\W/g, "") + done;
+      await save(file, (text) => text + "\n" + word + ".\n\nTo take back " + word + ".\n");
+      const { token } = await publish(), commits = log().length;
+      trap = { on, before: stop, ...done ? {} : { drop: () => {} } };
+      const { end } = await publish({ token });
+      await save(file, (text) => text.replace("\n\nTo take back " + word + ".", "") + "\nAfter.\n");
+      const [listed, then] = await everything();
+      expect(`stopped at ${on.source}, ${done ? "done" : "not done"} at GitHub: nothing is lost or put online twice`, [end, listed, then, at(file).includes(word), at(file).includes("To take back " + word), at(file).split(word).length, log().length - commits], ["online", ["changed " + file], "online", true, false, 2, 2]);
+    }
+    await stopper.detach();
+
+    // The browser stops the worker. An open page hears of a change by another tab all the same.
+    await everything(); await openPage(file);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("ServiceWorker.enable"); await cdp.send("ServiceWorker.stopAllWorkers");
+    await tab(async () => { await page.goto(home + "/_redpen/edit"); await save(file, (text) => text + "\nHeard of it.\n"); });
+    await canvas().getByText("Heard of it.").waitFor();
+    console.log("ok   an open page hears of changes after the worker was stopped");
+  }
+  await everything();
+
+  // F1: the connection goes.
+  offline = true;
+  await openPage(file);
+  await type(" Offline.");
+  await go(); await putOnline();
+  await page.locator("#dialog", { hasText: "Nothing went online" }).getByText("GitHub does not answer.").waitFor();
+  offline = false;
+  await page.keyboard.press("Escape");
+  await go(); await putOnline(); await online();
+  expect("writing goes on without a connection (F1)", at(file).includes("Offline."), true);
+  for (const [what, lost] of [["the last answer is lost", false], ["GitHub is away after the last step", true]]) {
+    await save(file, (text) => text + "\nLost " + lost + ".\n");
+    const before = log().length, { token } = await publish();
+    trap = { on: /^PATCH/, lose: true, before: () => { if (lost) setTimeout(() => { offline = true; }); } };
+    const ends = [(await publish({ token })).end];
+    offline = false;
+    if (lost) { await save(file, (text) => text + "\nAnd more.\n"); ends.push((await publish({ token: (await publish()).token })).end); }
+    expect(what + " (F1)", [ends, log().length - before, (await publish()).files], [lost ? ["unsure", "online"] : ["online"], lost ? 2 : 1, []]);
+  }
+  await save(file, (text) => text + "\nProtected.\n");
+  trap = { on: /^PATCH/, refuse: [422, { message: "Changes must be made through a pull request." }] };
+  const refused = await publish({ token: (await publish()).token });
+  expect("a protected branch says so", [refused.end, refused.why], ["failed", "GitHub refused this: Changes must be made through a pull request."]);
+
+  // F2: the sign-in ends.
+  trap = { on: /./, refuse: [401, { message: "Bad credentials" }] };
+  expect("an ended token says so (F2)", (await publish({ token: (await publish()).token })).why.startsWith("GitHub does not accept the access token."), true);
+  await sign("good");
+  await page.waitForURL("**/_redpen/edit*");
+  expect("the text is still there after signing in again (F2)", (await publish()).files.map((one) => one.path), [file]);
+
+  // A picture, a file that Git ignores, and one that is a link.
+  const added = await page.evaluate(async () => {
+    const all = Object.assign(document.createElement("canvas"), { width: 2400, height: 1600 }), draw = all.getContext("2d"), data = draw.createImageData(2400, 1600);
+    for (let i = 0; i < data.data.length; i += 4) { const x = i / 4 % 2400, y = i / 9600 | 0, noise = Math.random() * 24; data.data.set([x / 10 + noise, y / 8 + noise, 120 + 80 * Math.sin(x / 90) + noise, 255], i); }
+    draw.putImageData(data, 0, 0);
+    const blob = await new Promise((done) => all.toBlob(done, "image/jpeg", .95));
+    const answer = await (await fetch("/_redpen/api/upload?name=Big%20one.jpg", { method: "POST", body: blob, headers: { "X-Redpen-Edit": "1" } })).json();
+    return { ...answer, width: (await createImageBitmap(await (await fetch(answer.url)).blob())).width };
+  });
+  expect("a picture becomes smaller", [added.width, added.after < added.before], [1600, true]);
+  await ask("new", { kind: "page", title: "Secret plan" });
+  const list = await publish();
+  expect("a file that Git ignores stays here", [list.ignored, list.files.map((one) => one.path)], [["content/pages/secret-plan.md"], [file, "static" + added.url]]);
+  expect("and the rest goes (A2)", [(await publish({ token: list.token })).end, git(bare, "show", "--name-only", "--format=", "main").split("\n")], ["online", ["site/" + file, "site/static" + added.url]]);
+  await save("content/docs/linked.md", (text) => text + "\nThrough a link.\n");
+  const linked = await publish({ token: (await publish()).token });
+  expect("a link is never written to", [linked.end, linked.why.includes("is a link")], ["failed", true]);
+  expect("a picture of the site is fetched when redpen needs it", await page.evaluate(async () => { const src = [...new DOMParser().parseFromString(await (await fetch("/")).text(), "text/html").images].map((one) => one.getAttribute("src")).find((one) => /\.(png|jpe?g|webp)$/.test(one)); const info = await (await fetch("/_redpen/api/image?url=" + encodeURIComponent(src), { headers: { "X-Redpen-Edit": "1" } })).json(); const shown = await (await fetch(src)).blob(); return info.bytes === shown.size && (await createImageBitmap(shown)).width > 0; }), true);
+
+  // A3: another branch, which has to wait for what is not published.
+  await page.reload();
+  await page.locator("#branch + select option", { hasText: "new-look" }).waitFor({ state: "attached" });
+  await page.selectOption("#branch + select", "new-look");
+  await page.getByText("that are not published yet").waitFor();
+  await page.goto(home + "/_web/");
+  await page.getByText("2 files are not published yet.").waitFor();
+  await page.click("#old button"); await page.click("#old button");
+  await page.locator("#old").waitFor({ state: "hidden" });
+  await sign("good"); await page.waitForURL("**/_redpen/edit*");
+  await page.locator("#branch + select option", { hasText: "new-look" }).waitFor({ state: "attached" });
+  await page.selectOption("#branch + select", "new-look");
+  await page.waitForFunction(() => document.querySelector("#branch + select")?.selectedOptions[0].textContent === "new-look" && !document.querySelector("#branch + select").disabled);
+  head = git(bare, "rev-parse", "main");
+  await openPage(index);
+  await type(" On a branch.");
+  await go(); await putOnline(); await online();
+  expect("the branch that is shown gets the commit (A3)", [log("new-look").length, at(index, "new-look").includes("On a branch."), git(bare, "rev-parse", "main") === head], [2, true, true]);
+
+  // A page of the other branch is still open.
+  await openPage(index);
+  await tab(async () => {
+    await page.goto(home + "/_redpen/edit"); await page.locator("#branch + select option", { hasText: "main" }).waitFor({ state: "attached" });
+    await page.selectOption("#branch + select", "main");
+    await page.waitForFunction(() => document.querySelector("#branch + select")?.selectedOptions[0].textContent === "main" && !document.querySelector("#branch + select").disabled);
+  });
+  const p = canvas().locator("[contenteditable] p, p[contenteditable]").first(); await p.click(); await page.keyboard.type("Wrong place. ");
+  await page.getByText("Another site or branch was opened in this browser").first().waitFor();
+  expect("a page of another branch says so, and writes nothing", [(await page.locator("button", { hasText: "Keep mine" }).count()), await tab(async () => { await page.goto(home + "/_redpen/edit"); return (await publish()).files; })], [0, []]);
+  await sign(""); await page.waitForURL("**/_redpen/edit*", { waitUntil: "commit" });
+  expect("opening a site again keeps its token", (await publish()).end, "listed");
+
+  // N3 and N4.
+  const view = await context.newPage();
+  for (const where of ["/thief.html", "/thief.svg"]) {
+    await view.goto(home + where);
+    expect("no script of the site runs: " + where + " (N3)", [(await view.content()).includes("dataset.stolen"), await view.evaluate(() => document.documentElement.dataset.stolen ?? null)], [true, null]);
+  }
+  expect("nothing answers without the header (N4)", await page.evaluate(async () => [(await fetch("/_web/api/place")).status, (await fetch("/_redpen/api/publish", { method: "POST", body: "{}" })).status]), [403, 403]);
+  expect("no error in the page", errors, []);
+} catch (error) { failed++; console.log("FAIL", String(error.stack).slice(0, 900), errors, await page?.evaluate(() => document.querySelector("[role=status], #status")?.textContent).catch(() => "")); await shot("failed"); }
+await context?.close(); github.closeAllConnections(); host.closeAllConnections();
+console.log(failed ? failed + " failed" : "all ok");
+finish(failed ? 1 : 0);

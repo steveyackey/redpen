@@ -1,0 +1,98 @@
+// What the editor needs of GitHub, through its REST API. It never forces a branch.
+
+const API = 'https://api.github.com';
+const branchPath = (branch) => branch.split('/').map(encodeURIComponent).join('/');
+
+export class GitHub {
+  /** `api` is for tests. */
+  constructor({ api = API, repo, token }) { Object.assign(this, { base: api + '/repos/' + repo, repo, token, requests: 0 }); }
+
+  async call(path, { method = 'GET', body, raw } = {}) {
+    this.requests++;
+    const headers = { Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json' };
+    if (this.token) headers.Authorization = 'Bearer ' + this.token;
+    const lost = () => Object.assign(new Error('GitHub does not answer. Check the connection.'), { lost: true });
+    let response;
+    try {
+      response = await fetch(this.base + path, { method, headers, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(60000) });
+      if (response.ok) return raw ? new Uint8Array(await response.arrayBuffer()) : await response.json();
+    } catch { throw lost(); }
+    if (response.status >= 500) throw lost();
+    const { message = '' } = await response.json().catch(() => ({}));
+    const limit = response.headers.get('x-ratelimit-remaining') === '0' || response.status === 429;
+    const why = limit ? 'GitHub allows no more requests for now. ' + (this.token ? 'Try again in an hour.' : 'It allows many more with an access token.')
+      : { 401: 'GitHub does not accept the access token. It may have ended. Open the site again with a new one: your changes are kept.', 404: 'GitHub has no such repository or branch, or the token can’t see it.' }[response.status] ?? 'GitHub refused this: ' + message;
+    throw Object.assign(new Error(why), { status: response.status, said: message });
+  }
+
+  async mainBranch() { return (await this.call('')).default_branch; }
+
+  async branches() {
+    const all = [];
+    for (let page = 1; ; page++) {
+      const some = await this.call('/branches?per_page=100&page=' + page);
+      all.push(...some.map((one) => one.name));
+      if (some.length < 100) return all;
+    }
+  }
+
+  async head(branch) { return (await this.call('/git/ref/heads/' + branchPath(branch))).object.sha; }
+
+  /**
+   * The files of a commit: `{ tree, files, rules, outside }`. `files` maps each path below `dir` to `{ sha, mode }`.
+   * `rules` has the `.gitignore` and `.gitattributes` files that say something about them, by their path in the
+   * repository, and `outside` the rest, where a link may lead to.
+   */
+  async files(commit, dir) {
+    const { tree } = await this.call('/git/commits/' + commit);
+    const all = await this.call('/git/trees/' + tree.sha + '?recursive=1');
+    if (all.truncated) throw new Error('This repository has more files than GitHub lists at once, so it can’t be edited here.');
+    const at = dir ? dir + '/' : '', files = new Map(), rules = new Map(), outside = new Map();
+    for (const { type, path, sha, mode } of all.tree) {
+      if (type !== 'blob') continue;
+      if (path.startsWith(at)) files.set(path.slice(at.length), { sha, mode }); else outside.set(path, sha);
+      const name = path.slice(path.lastIndexOf('/') + 1), folder = path.slice(0, -name.length);
+      if ((name === '.gitignore' || name === '.gitattributes') && (folder.startsWith(at) || at.startsWith(folder))) rules.set(path, sha);
+    }
+    return { tree: tree.sha, files, rules, outside };
+  }
+
+  /**
+   * The bytes of a file. Without a token, GitHub's API answers only 60 times an hour, so public files come from
+   * where GitHub serves them raw: there by the commit `at` and their path.
+   */
+  async blob(sha, at, path) {
+    if (this.token || !this.base.startsWith(API)) return this.call('/git/blobs/' + sha, { raw: true });
+    const response = await fetch(`https://raw.githubusercontent.com/${this.repo}/${at}/${path.split('/').map(encodeURIComponent).join('/')}`, { signal: AbortSignal.timeout(60000) }).catch(() => null);
+    if (!response?.ok) throw new Error('GitHub does not hand out ' + path + '.');
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  /**
+   * Make a commit on top of `head`, which is on no branch yet. `changes` are `{ path, mode, bytes, sha }`: `bytes`
+   * of a new text, or only `sha` for what GitHub has already, or neither for a file that goes.
+   */
+  async commit({ head, tree, changes, message }) {
+    const entries = [], queue = changes.values();
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (const { path, mode, bytes, sha } of queue) {
+        const id = bytes ? (await this.call('/git/blobs', { method: 'POST', body: { content: bytes.toBase64(), encoding: 'base64' } })).sha : sha ?? null;
+        // Another name for the same bytes would be another file than the one that was shown.
+        if (bytes && id !== sha) throw new Error('GitHub stored something else than what was sent for ' + path + '.');
+        entries.push({ path, mode, type: 'blob', sha: id });
+      }
+    }));
+    const made = await this.call('/git/trees', { method: 'POST', body: { base_tree: tree, tree: entries } });
+    const { sha } = await this.call('/git/commits', { method: 'POST', body: { message, tree: made.sha, parents: [head] } });
+    return { sha, tree: made.sha };
+  }
+
+  /** Put the branch on a commit that follows the one it is on. Returns false when somebody else moved it. */
+  async move(branch, sha) {
+    try { await this.call('/git/refs/heads/' + branchPath(branch), { method: 'PATCH', body: { sha, force: false } }); } catch (error) {
+      if (error.status === 422 && /fast.forward/i.test(error.said)) return false;
+      throw error;
+    }
+    return true;
+  }
+}

@@ -1,0 +1,44 @@
+// What is kept in this browser: `opened` is the id of the site that is open, `place` what it is, `token` the access
+// token, `blob:SHA` a file as GitHub has it, and `change:PATH` a file that is not published yet: `{ bytes, stamp }`,
+// with null for a removed one. Each change has a stamp of its own, so that nobody removes one that they don't know.
+
+const opened = new Promise((done, fail) => {
+  const ask = indexedDB.open('redpen-editor', 1);
+  ask.onupgradeneeded = () => ask.result.createObjectStore('kept');
+  ask.onsuccess = () => done(ask.result);
+  ask.onerror = () => fail(ask.error);
+});
+const CHANGES = IDBKeyRange.bound('change:', 'change;'), BLOBS = IDBKeyRange.bound('blob:', 'blob;');
+const changesOf = (keys, values) => new Map(keys.result.map((key, i) => [key.slice(7), values.result[i]]));
+
+/** Ends when the browser has it on its disk. */
+async function kept(mode, run) {
+  const change = (await opened).transaction('kept', mode, { durability: 'strict' });
+  const ends = new Promise((done, fail) => { change.oncomplete = done; change.onerror = change.onabort = () => fail(change.why ?? new Error('This browser can’t store the changes: ' + (change.error?.message ?? 'no reason given'))); });
+  const result = run(change.objectStore('kept'), change);
+  await ends;
+  return result;
+}
+
+export const get = async (key) => (await kept('readonly', (all) => all.get(key))).result;
+export const put = (key, value) => kept('readwrite', (all) => { all.put(value, key); });
+export const blobKeys = async () => (await kept('readonly', (all) => all.getAllKeys(BLOBS))).result;
+export async function allChanges() { return changesOf(...await kept('readonly', (all) => [all.getAllKeys(CHANGES), all.getAll(CHANGES)])); }
+
+/**
+ * Look and write in one step, with nobody in between, whether another tab or an older worker. `run` gets the id of the
+ * site that is open and all changes, and returns `{ put: [[key, value]], gone: [key] }`. When it throws, nothing is written.
+ */
+export const step = (run) => kept('readwrite', (all, change) => {
+  const id = all.get('opened'), keys = all.getAllKeys(CHANGES), values = all.getAll(CHANGES);
+  values.onsuccess = () => {
+    try {
+      const { put: pairs = [], gone = [] } = run(id.result, changesOf(keys, values));
+      for (const key of gone) all.delete(key);
+      for (const [key, value] of pairs) all.put(value, key);
+    } catch (error) { change.why = error; change.abort(); }
+  };
+});
+
+/** A file of the editor itself, as it was when this worker was installed. It is there without a connection too. */
+export const asset = async (name) => await caches.match(name) ?? fetch(name);

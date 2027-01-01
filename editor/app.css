@@ -326,6 +326,8 @@ dialog form, .labels { display: grid; gap: 1rem; }
 dialog h2 { font-size: var(--t-l); }
 .output { max-height: 50vh; margin: 0; padding: .75rem; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; }
 .labels code { overflow-wrap: anywhere; }
+.labels .side { display: grid; gap: .25rem; width: 100%; }
+.side .output { max-height: 25vh; }
 .labels header { display: flex; align-items: center; justify-content: space-between; }
 .labels section { display: grid; gap: .5rem; justify-items: start; padding-top: 1rem; border-top: 1px solid var(--line); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
