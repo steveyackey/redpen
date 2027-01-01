@@ -65,6 +65,13 @@ try {
   expect("a long name leaves the button in its place", await run('const r = document.querySelector("#new").getBoundingClientRect(), s = document.querySelector("#sidebar").getBoundingClientRect(), b = document.querySelector("#branch").getBoundingClientRect(); return r.right <= s.right && b.right <= r.left && b.bottom <= document.querySelector("#filter").getBoundingClientRect().top'), true);
   git(site, "switch", "--quiet", "--detach");
   await branch("No branch", "on no branch");
+  const told = () => run('return [...document.querySelectorAll("#toasts .toast")].filter((one) => one.textContent.includes("on no branch")).length');
+  await until("a message about it", 'return document.querySelector("#toasts").textContent.includes("on no branch")');
+  git(site, "commit", "--quiet", "--allow-empty", "--message", "on no branch");
+  await branch("No branch", git(site, "rev-parse", "HEAD").slice(0, 7));
+  expect("messages for another commit on no branch", await told() <= 1, true);
+  // The question after a switch gets lost once.
+  await run('window.kept = fetch; window.fetch = (url, ...more) => { if (!String(url).includes("/api/branch")) return kept(url, ...more); window.fetch = kept; return Promise.reject(new Error("lost")); }');
   git(site, "switch", "--quiet", "main");
   await branch("main");
   fs.renameSync(path.join(site, ".git"), path.join(work, "moved"));

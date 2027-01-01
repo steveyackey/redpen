@@ -2,7 +2,7 @@
 namespace redpen
 
 test "branch: what the file HEAD says, and never a wrong name" {
-    assert branch_in("ref: refs/heads/main") == no_branch("main", "")
+    assert branch_in("ref: refs/heads/main") == no_branch("main", "") && branch_in("ref:  refs/heads/main") == no_branch("main", "")
     assert branch_in("ref: refs/heads/feature/new–look") == no_branch("feature/new–look", "")
     let commit = branch_in("0123456789abcdef0123456789abcdef01234567")
     assert commit.name == "No branch" && commit.about.contains("0123456")
@@ -11,7 +11,8 @@ test "branch: what the file HEAD says, and never a wrong name" {
 
 test "branch: the same as Git says, in folders, worktrees, and submodules, after every switch (A1, N1)" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        let .Some(path) = std.sys.Env.var("PATH") else { return }
+        let path = std.sys.Env.var("PATH") ?? ""
+        assert !path.is_empty()
         let tmp = std.r#test.TempDir.with_prefix("redpen-branch")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let at = std.sys.Fs.resolve(tmp.path())?
@@ -37,7 +38,23 @@ test "branch: the same as Git says, in folders, worktrees, and submodules, after
         assert git_branch("$at/work").name == "No branch" && git_branch("$at/work").about.contains(pb_git(d, "work", "rev-parse HEAD")[0..7])
         // An empty folder `.git` is no repository for Git either.
         std.sys.Fs.make_dir_all("$at/work/blog/.git")?
+        for part in ["HEAD", "refs/heads/fake"] { write_text_file("$at/work/blog/.git", part, "ref: refs/heads/fake\n")? }
         assert git_branch("$at/work/blog/site").name == "No branch"
+        // A rebase that stops has the name of its branch, and no news at each commit.
+        let _ = pb_git(d, "work", "switch --quiet fix-1")
+        let _ = pb_git(d, "work", "commit --quiet --allow-empty --message two")
+        let _ = pb_git(d, "work", "rebase --quiet --exec false --root")
+        assert pb_git(d, "work", "branch --show-current") == "" && git_branch("$at/work").name == "fix-1 (rebasing)"
+        let _ = pb_git(d, "work", "rebase --abort")
+        assert git_branch("$at/work") == no_branch("fix-1", "")
+        if !std.os.windows() {
+            // A link to a repository, and a link in the place of HEAD.
+            std.sys.Fs.make_dir_all("$at/linked")?
+            std.sys.Fs.symlink("$at/work/.git", "$at/linked/.git")?
+            assert git_branch("$at/linked").name == "fix-1"
+            let _ = pb_git(d, "work", "-c core.preferSymlinkRefs=true symbolic-ref HEAD refs/heads/a/b/c")
+            assert pb_git(d, "work", "branch --show-current") == "a/b/c" && git_branch("$at/work") == no_branch("a/b/c", "")
+        }
     }
 }
 

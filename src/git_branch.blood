@@ -28,16 +28,15 @@ priv fn git_branch(root: str) -> GitBranch needs { std.sys.Fs } {
     try {
         let dir = std.sys.Fs.resolve(root)?
         while !dir.is_empty() {
-            let at = "$dir/.git"
-            let linked = false
-            if std.sys.Fs.exists(at)? {
+            if std.sys.Fs.exists("$dir/.git")? {
+                let at = std.sys.Fs.resolve("$dir/.git")?
                 if !(std.sys.Fs.stat(at)?.kind is .Dir) {
                     let to = std.text.from_utf8_lossy(std.sys.Fs.read(at)?).trim().replace("gitdir: ", "")
-                    at = if to.starts_with("/") || (std.os.windows() && to.len() > 1u64 && to[1..2] == ":") { to } else { "$dir/$to" }
-                    linked = true
+                    let bytes = std.bytes.of_str(to)
+                    return branch_of(if to.starts_with("/") || (std.os.windows() && bytes.len() > 1u64 && bytes[1] == ':') { to } else { "$dir/$to" })?
                 }
                 // Git looks further up when a folder only has the name of a repository.
-                if linked || std.sys.Fs.exists("$at/HEAD")? { return branch_in(std.text.from_utf8_lossy(std.sys.Fs.read("$at/HEAD")?).trim()) }
+                if ["HEAD", "objects", "refs"].all({ part => std.sys.Fs.exists("$at/$part") ?? false }) { return branch_of(at)? }
             }
             dir = folder_above(dir)
         }
@@ -45,17 +44,35 @@ priv fn git_branch(root: str) -> GitBranch needs { std.sys.Fs } {
     } catch { std.sys.IoError { kind, path } => no_branch("Branch unknown", "redpen can’t read which Git branch this site is on: $path: ${kind.message()}") }
 }
 
+/// The branch of the folder `at`, in which Git keeps a repository or a worktree.
+priv fn branch_of(at: str) -> GitBranch needs { std.sys.Fs } fails { std.sys.IoError } {
+    // While Git moves commits one by one, it is on no branch, and keeps its name here.
+    for dir in ["rebase-merge", "rebase-apply"] {
+        let name = (std.sys.Fs.read_text("$at/$dir/head-name") ?? "").trim().clone()
+        if name.starts_with("refs/heads/") {
+            let branch = name["refs/heads/".len()..name.len()].clone()
+            return no_branch("$branch (rebasing)", "Git is in the middle of a rebase of the branch “$branch”.")
+        }
+    }
+    // Older tools make it a link to the file of the branch.
+    let head = std.sys.Fs.resolve("$at/HEAD")?.replace("\\", "/")
+    let i = head.rfind("/refs/heads/") ?? u64.MAX
+    if i != u64.MAX && !head.ends_with("/HEAD") { return no_branch(head[i + "/refs/heads/".len()..head.len()].clone(), "") }
+    branch_in(std.text.from_utf8_lossy(std.sys.Fs.read("$at/HEAD")?).trim())
+}
+
 /// The branch that the text of a file `HEAD` names.
 priv fn branch_in(head: str) -> GitBranch {
-    if head.starts_with("ref: refs/heads/") {
-        let name = head["ref: refs/heads/".len()..head.len()].clone()
+    let ref = if head.starts_with("ref:") { head["ref:".len()..head.len()].trim().clone() } else { "" }
+    if ref.starts_with("refs/heads/") {
+        let name = ref["refs/heads/".len()..ref.len()].clone()
         // What Git writes there when it keeps the branches in tables (`extensions.refStorage = reftable`).
         if name == ".invalid" { return no_branch("Branch unknown", "This Git repository keeps its branches in a way that only Git can read. `git status` in a terminal says which one this is.") }
         return no_branch(name, "")
     }
     // A commit, as SHA-1 or SHA-256.
     if head.len() >= 40u64 && std.bytes.of_str(head).all({ c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') }) {
-        return no_branch("No branch", "Git is at the commit ${head[0..7]} and on no branch. What is committed now belongs to no branch.")
+        return no_branch("No branch", "Git is at the commit ${head[0..7]} and on no branch.")
     }
     no_branch("Branch unknown", "redpen does not understand what Git wrote about the branch of this site.")
 }

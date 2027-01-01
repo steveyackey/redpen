@@ -125,20 +125,26 @@ const app = {
   /** The Git branch that the site is on, as the server last told, or null before that. */
   branch: null,
 
-  /** Ask which branch the site is on, and say so when it is another one than before. */
-  async findBranch() {
+  /** Ask which branch the site is on. Another one than before is said, and so is what is unusual at the start. */
+  async findBranch(tries = 5) {
     const turn = this.askingBranch = {};
     let found;
-    // The next event asks again, also when the server is back.
-    try { found = await request('branch'); } catch { return; }
+    try { found = await request('branch'); } catch (error) {
+      if (this.askingBranch !== turn) return;
+      if (tries) return void setTimeout(() => { if (this.askingBranch === turn) this.findBranch(tries - 1); }, 1000);
+      // The old name may be wrong by now.
+      found = { name: 'Branch unknown', about: error.message };
+    }
     if (this.askingBranch !== turn || JSON.stringify(found) === JSON.stringify(this.branch)) return;
     const first = !this.branch;
+    const same = this.branch?.name === found.name;
     this.branch = found;
     const name = h('span', {}, found.name);
     $('branch').replaceChildren(icon('branch'), name);
     $('branch').title = plainWords(found.about) || 'Git branch: ' + found.name;
     $('branch').hidden = !found.name;
-    if (!first) toast(found.about ? plainWords(found.about) : found.name ? 'The site is on the Git branch “' + found.name + '” now.' : 'The site is in no Git repository now.');
+    // A commit on no branch is no news.
+    if (first ? found.about : !same) toast(found.about ? plainWords(found.about) : found.name ? 'The site is on the Git branch “' + found.name + '” now.' : 'The site is in no Git repository now.');
   },
 
   /** The line about a hook that failed or can't run, and the one about a page that a hook writes. */
