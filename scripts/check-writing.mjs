@@ -253,7 +253,10 @@ End words
     await caret("Plain words", true);
     await run(FRAME + `const c = document.createElement("canvas"); c.width = c.height = 40; c.getContext("2d").fillRect(0, 0, 30, 30);
       const data = new DataTransfer(); data.items.add(new File([await new Promise((done) => c.toBlob(done))], "harbour.png", { type: "image/png" }));
-      d.querySelector("[data-rp-root]").dispatchEvent(new f.contentWindow.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))`);
+      const event = new f.contentWindow.ClipboardEvent("paste", { bubbles: true, cancelable: true });
+      // Firefox leaves files out of a paste that a page makes.
+      Object.defineProperty(event, "clipboardData", { value: data });
+      d.querySelector("[data-rp-root]").dispatchEvent(event);`);
   };
   const upload = async () => {
     await paste();

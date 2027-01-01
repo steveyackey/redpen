@@ -53,7 +53,7 @@ const report = () => {
 if (only.length && only.every((name) => name === "styles")) process.exit(report());
 
 const space = workspace("check-design", 10);
-const PAGES = ["ar/docs/start/quickstart/", "ar/docs/start/install/", "ar/docs/1.0/start/quickstart/", "ar/search/", "ar/", "docs/1.0/start/quickstart/", "search/1.0/", "", "docs/", "docs/reference/cli/", "docs/guides/editor/", "docs/guides/getting-started/", "docs/start/install/", "blog/", "blog/hello-world/", "blog/markdown-kitchen-sink/", "about/", "tags/", "archive/", "search/?q=page", "404.html"];
+const PAGES = ["ar/docs/start/quickstart/", "ar/docs/start/install/", "ar/docs/1.0/start/quickstart/", "ar/search/", "ar/", "docs/1.0/start/quickstart/", "search/1.0/", "", "docs/", "docs/reference/cli/", "docs/guides/editor/", "docs/example-api/", "docs/guides/getting-started/", "docs/start/install/", "blog/", "blog/hello-world/", "blog/markdown-kitchen-sink/", "about/", "tags/", "archive/", "search/?q=page", "404.html"];
 try {
   const { send, run, size, press } = await openBrowser(space);
   const scheme = (dark, more = []) => send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: "reduce" }, ...more] });
@@ -77,7 +77,7 @@ try {
     await run("document.activeElement?.blur(); scrollTo(0, 0)");
     for (let i = 0; i < stops; i++) {
       await press("Tab", "Tab", 9);
-      const problem = await run(`
+      const look = () => run(`
         const e = document.activeElement;
         if (!e || e === document.body) return "end";
         if (e.tagName === "IFRAME" || e.id === "source") return "skip";
@@ -90,6 +90,9 @@ try {
         const points = [[.5, .5], [.1, .5], [.9, .5], [.5, .1], [.5, .9]].map(([x, y]) => document.elementFromPoint(box.x + box.width * x, box.y + box.height * y));
         if (!points.some((p) => p && (e.contains(p) || p.contains(e)))) return "covered while in focus: " + name;
         return "";`);
+      let problem = await look();
+      // WebKit scrolls to it a moment later.
+      for (let wait = 0; process.env.ENGINE && /^covered/.test(problem) && wait < 10; wait++) { await sleep(50); problem = await look(); }
       if (problem === "end") break;
       if (problem && problem !== "skip") fail(where, problem);
     }
@@ -161,6 +164,8 @@ try {
     const port = await freePort(), out = path.join(space.work, "out-" + name), base = `http://127.0.0.1:${port}/`;
     space.start(redpen, ["serve", folder, "-o", out, "-p", String(port)]);
     for (let i = 0; i < 100 && !await fetch(base).catch(() => null); i++) await sleep(50);
+    // Without this, a site that doesn't build has no pages to check, and so no problems.
+    if (!fs.existsSync(path.join(out, "index.html"))) throw new Error(`${name} did not build: run redpen build ${folder} to see why`);
     for (const page of PAGES) {
       if (!fs.existsSync(path.join(out, page.endsWith(".html") ? page : page.split("?")[0] + "index.html"))) continue;
       const label = name + "-" + (page.replace(/\?.*/, "").replaceAll("/", "-").replace(/-$/, "") || "home");

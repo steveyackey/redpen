@@ -13,7 +13,7 @@ const docs = "content/docs", german = "content/translations/de/docs";
 const read = (name) => fs.readFileSync(path.join(site, name), "utf8");
 const has = (name) => fs.existsSync(path.join(site, name));
 const put = (name, title, body, more = "") => { fs.mkdirSync(path.dirname(path.join(site, name)), { recursive: true }); fs.writeFileSync(path.join(site, name), `---\ntitle: ${title}\n${more}---\n\n${body}\n`); };
-const soon = async (what, test) => { for (let i = 0; i < 100; i++) { if (test()) return; await sleep(50); } throw new Error("this never happened: " + what); };
+const soon = async (what, test) => { for (let i = 0; i < 100; i++) { try { if (test()) return; } catch { /* a file that is not there yet */ } await sleep(50); } throw new Error("this never happened: " + what); };
 const files = () => Object.fromEntries(fs.readdirSync(path.join(site, "content"), { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => { const at = path.join(one.parentPath, one.name); return [path.relative(site, at), fs.readFileSync(at, "utf8")]; }));
 const choose = async (name) => { await click('document.querySelector("#language")'); await click(`[...document.querySelectorAll("#menu button")].find((one) => one.firstChild.textContent === ${JSON.stringify(name)})`); };
 const language = 'document.querySelector("#language").innerText.trim()';
@@ -109,6 +109,11 @@ try {
 
   // ---- The original in its frame leads nowhere --------------------------------------------------
   await run(`const link = ${pane}.createElement("a"); link.href = "/"; link.textContent = "x"; ${pane}.querySelector("#rp-original").append(link); link.click();`);
+  await sleep(200);
+  // One that the page gave a target of its own, before it had loaded.
+  await run(`const link = ${pane}.querySelector("#rp-original").lastElementChild; link.target = "_self"; document.querySelector("#original-page").onload(); link.click();`);
+  await sleep(200);
+  await run(`const drawing = ${pane}.createElement("div"); drawing.innerHTML = '<svg><a href="/"><text>x</text></a></svg>'; ${pane}.querySelector("#rp-original").append(drawing); document.querySelector("#original-page").onload(); drawing.querySelector("a").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));`);
   await sleep(200);
   expect("the frame after a click on a link", await run(`return ${pane}.location.pathname`), "/_redpen/edit/original");
   await click('document.querySelector("#original-close")');

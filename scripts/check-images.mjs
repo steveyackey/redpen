@@ -28,16 +28,20 @@ const paste = async (name, width, height, color) => {
   const before = await run(FRAME + 'return d.querySelectorAll("[data-rp-root] img").length');
   await run(FRAME + `const c = document.createElement("canvas"); c.width = ${width}; c.height = ${height}; const x = c.getContext("2d"); x.fillStyle = "${color}"; x.fillRect(0, 0, ${width / 2}, ${height});
     const data = new DataTransfer(); data.items.add(new File([await new Promise((done) => c.toBlob(done))], ${JSON.stringify(name)}, { type: "image/png" }));
-    d.querySelector("[data-rp-root]").dispatchEvent(new f.contentWindow.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))`);
+    const event = new f.contentWindow.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+    // Firefox leaves files out of an event that a script makes.
+    if (!event.clipboardData.files.length) Object.defineProperty(event, "clipboardData", { value: data });
+    d.querySelector("[data-rp-root]").dispatchEvent(event)`);
   await until("the picture is there", FRAME + `return d.querySelectorAll("[data-rp-root] img").length === ${before + 1}`);
 };
 const sizes = () => run(`return [...document.querySelectorAll('#details [aria-label="Size"] button')].map((b) => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : ""))`);
 /** The details move until the thumbnail and the sizes are there. */
 const atRest = async (what) => {
-  let last;
+  let last, still = 0;
   for (let i = 0; i < 60; i++) {
     const now = await run(`const r = ${what}?.getBoundingClientRect(); return r && r.width ? [r.x, r.y].join() : null`);
-    if (now && now === last) return;
+    still = now && now === last ? still + 1 : 0;
+    if (still === 4) return;
     last = now;
     await sleep(60);
   }
@@ -144,7 +148,7 @@ try {
 
   // ---- A late answer changes the picture it was asked for, not the one that is selected by then ----
   const two = START.replace("Words.\n", '{{< figure src="/images/install.webp" alt="First" width="440" >}}\n\n{{< figure src="/images/install.webp" alt="Second" caption="Two" >}}\n');
-  const figure = (alt) => `(() => { const f = document.querySelector("#page"), i = [...f.contentDocument.querySelectorAll("[data-rp-root] img")].find((i) => i.alt === "${alt}"), a = f.getBoundingClientRect(), r = i.getBoundingClientRect(); return { scrollIntoView() {}, getBoundingClientRect: () => ({ x: a.x + r.x, y: a.y + r.y, width: Math.min(r.width, 60), height: Math.min(r.height, 60) }) }; })()`;
+  const figure = (alt) => `(() => { const f = document.querySelector("#page"), i = [...f.contentDocument.querySelectorAll("[data-rp-root] img")].find((i) => i.alt === "${alt}"), a = f.getBoundingClientRect(); return { scrollIntoView: () => i.scrollIntoView({ block: "nearest", behavior: "instant" }), getBoundingClientRect: () => { const r = i.getBoundingClientRect(); return { x: a.x + r.x, y: a.y + r.y, width: Math.min(r.width, 60), height: Math.min(r.height, 60) }; } }; })()`;
   const field = (name) => `document.querySelector('#details [data-attribute="${name}"] input')`;
   const chosen = (alt) => until(alt + " is chosen", `return ${field("alt")}?.value === "${alt}"`);
   await until("everything is saved", 'return document.querySelector("#status").textContent === "Saved"');

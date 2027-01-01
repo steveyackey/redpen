@@ -1,0 +1,41 @@
+name: browsers
+
+# The editor in Firefox and in WebKit, the engine of Safari.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - editor/**
+      - scripts/browser.mjs
+      - scripts/check-*
+      - scripts/editor-check.mjs
+      - src/access.blood
+      - src/preview*.blood
+      - src/serve*.blood
+      - src/edit*.blood
+      - flake.lock
+      - flake.nix
+      - .github/workflows/browsers.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browsers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  editor:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [firefox, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/blood-linux
+      - run: nix develop --accept-flake-config .#release -c blood build -o "$RUNNER_TEMP/redpen"
+      - run: nix develop --accept-flake-config .#browsers -c scripts/check-engines.sh "$RUNNER_TEMP/redpen" ${{ matrix.engine }}
