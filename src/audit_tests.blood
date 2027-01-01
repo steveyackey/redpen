@@ -282,7 +282,7 @@ test "a script that allowed_scripts names passes on the pages of every language"
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         for (root, base) in [("/top", "https://example.com"), ("/below", "https://example.com/team")] {
             assert cli_test_new_site(root) == 0u8
-            write_text_file(root, "site.yaml", "title: T\ndescription: D\nbase_url: $base\nlanguages: [en, de]\nallowed_scripts: [/js/mine.js]\n")?
+            write_text_file(root, "site.yaml", "title: T\ndescription: D\nbase_url: $base\nlanguages: [en, de]\nsearch_ui: true\nallowed_scripts: [/js/mine.js]\n")?
             write_text_file(root, "static/js/mine.js", "1\n")?
             write_text_file(root, "templates/partials/custom-head.html", "<script src=\"/js/mine.js\"></script>\n")?
             write_text_file(root, "content/pages/about.md", "---\ntitle: About\ndescription: Us\n---\n\nText.\n")?

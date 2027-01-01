@@ -78,6 +78,7 @@ The command keeps your `workspace.blood`, `package.lock`, and `package.blood`, s
 
 - `workspace.blood` needs the folders of both kinds in `members`: `"templates/islands"`, `"templates/blood-ui/blocks"`, and `"templates/blood-ui/build"`.
 - `particles.blood` needs SerumUI and `ui.tokens` in `package.blood`, and its line in `main.blood`, as [shown below](#component-libraries-serumui). Or delete `particles.blood` and `particles.html`.
+- `templates/blood-ui/frame.html` from the older guide shows a white box behind a block on a site that is always dark. Delete it before you run the command to get the new one.
 
 Then run `blood pkg lock`.
 {{< /details >}}
