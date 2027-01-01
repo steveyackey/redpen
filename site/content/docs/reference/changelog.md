@@ -6,6 +6,24 @@ llms: false
 toc_short: true
 ---
 
+## [0.39.0](https://github.com/steveyackey/redpen/compare/v0.38.0...v0.39.0) (2027-01-01)
+
+
+### Features
+
+* a GitHub action that builds a site with the redpen from its site.yaml ([#89](https://github.com/steveyackey/redpen/issues/89)) ([daf767d](https://github.com/steveyackey/redpen/commit/daf767de03e5664842fb5d81372fc91baad1e59b))
+* an "Edit this page" link on docs pages ([#87](https://github.com/steveyackey/redpen/issues/87)) ([3a251ba](https://github.com/steveyackey/redpen/commit/3a251ba18a5b8b29b255139d6491d0b846578f3d))
+* **build:** smaller copies of wide images for phones ([#82](https://github.com/steveyackey/redpen/issues/82)) ([0a7df18](https://github.com/steveyackey/redpen/commit/0a7df183101a6f0ad340b13780adf46dbdfb0451))
+* copy a prompt for an AI agent from the pages of an API ([#84](https://github.com/steveyackey/redpen/issues/84)) ([c7526fd](https://github.com/steveyackey/redpen/commit/c7526fd061db627d03af41b0d4320c3fa519cf17))
+
+
+### Bug Fixes
+
+* build with Blood 0.0.30 ([#79](https://github.com/steveyackey/redpen/issues/79)) ([dd264d3](https://github.com/steveyackey/redpen/commit/dd264d398012d55a4604d97affdfc42849e8eb64))
+* leave empty sections out of llms.txt and llms-small.txt ([#90](https://github.com/steveyackey/redpen/issues/90)) ([cda1083](https://github.com/steveyackey/redpen/commit/cda1083fd7fe79ac9e3460d2d17612638beeb2e0))
+* leave text fragments out when looking up the heading of a link ([#81](https://github.com/steveyackey/redpen/issues/81)) ([f3776d3](https://github.com/steveyackey/redpen/commit/f3776d3ed79734d1b638acd4e112ed78fcdf37bb))
+* start on older Linux systems, such as Ubuntu 22.04 and the build machines of Vercel ([#93](https://github.com/steveyackey/redpen/issues/93)) ([1718535](https://github.com/steveyackey/redpen/commit/1718535bb98ea234f87643f133f108f73c9f89fd))
+
 ## [0.38.0](https://github.com/steveyackey/redpen/compare/v0.37.1...v0.38.0) (2027-01-01)
 
 
