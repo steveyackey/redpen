@@ -2,16 +2,25 @@
 // What the editor has more in a browser: its branch can be changed, and another site opened. This is put at the end
 // of the editor's own code.
 {
+  notRunning = 'The browser stopped the editor for a moment. Try again; your text is still here.';
   // Another tab can open another site. Then nothing of this page may be written there.
   const plain = globalThis.fetch;
   globalThis.fetch = async (input, options = {}) => {
     if (typeof input !== 'string' || !input.startsWith('/_redpen/')) return plain(input, options);
-    const response = await plain(input, { ...options, headers: { ...options.headers, 'X-Redpen-Site': SITE } });
-    if (options.method === 'POST' && input.startsWith('/_redpen/api/publish')) setTimeout(look);
+    const ask = () => plain(input, { ...options, headers: { ...options.headers, 'X-Redpen-Site': SITE } }), publish = options.method === 'POST' && input.startsWith('/_redpen/api/publish');
+    let response;
+    try { response = await ask(); } catch (error) {
+      // The browser can stop the worker at any moment, and starts it again for the next question.
+      const looks = options.method !== 'POST' || publish && !/"(token|bring)"/.test(options.body);
+      if (options.signal?.aborted || !looks && !publish) throw error;
+      // The commits that were on their way are stored, so the next Publish finds out.
+      response = !looks ? Response.json({ result: { end: 'unsure', why: 'The browser stopped the editor in the middle of this, so it may be online or not. Try again: nothing goes online twice.' } }) : await ask();
+    }
+    if (publish) setTimeout(look);
     return response;
   };
   // The browser stops the worker when it likes, and the stream of news then falls silent without an error.
-  const look = async () => { const response = await plain('/_redpen/version').catch(() => null); if (response?.ok) outside({ data: await response.text() }); };
+  const look = async () => { const data = await plain('/_redpen/version').then((response) => response.ok && response.text()).catch(() => null); if (data) outside({ data }); };
   setInterval(() => { if (!document.hidden) look(); }, 10000);
   const ask = async (action, body) => {
     const response = await fetch('/_web/api/' + action, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { 'X-Redpen-Edit': '1' } });

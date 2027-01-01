@@ -333,6 +333,22 @@ try {
   });
   expect("closing a site leaves what nobody was told about", (await publish()).files.length, 1);
 
+  // Safari has ended the worker while a page waited for it, which the page sees as a broken connection.
+  await everything();
+  await context.addInitScript(() => { const plain = globalThis.fetch; globalThis.fetch = async (...all) => { const reply = await plain(...all); if (globalThis.breakNext && (all[0] + " " + all[1]?.body).includes(globalThis.breakNext)) { globalThis.breakNext = ""; throw new TypeError("Load failed"); } return reply; }; });
+  await openPage(file);
+  await save(file, (text) => text + "\nBroken off.\n");
+  const broken = (await publish()).token, many = log().length;
+  const cut = (what) => page.evaluate((one) => { globalThis.breakNext = one; }, what);
+  await cut("api/site"); const reopened = await ask("site");
+  await cut("token"); const said = (await publish({ token: broken })).end;
+  expect("a question whose answer is lost is asked again, and a Publish says that it is not sure", [reopened.status, said, (await publish()).files, log().length - many, at(file).split("Broken off.").length], [200, "unsure", [], 1, 2]);
+  await openPage(file);
+  await save(file, (text) => text + "\nOnce more.\n");
+  await cut("api/publish"); await go(); await cut("token"); await putOnline();
+  await page.locator("#dialog").getByText("so it may be online or not").waitFor();
+  await page.keyboard.press("Escape");
+
   // Storage that fails. Only Chromium lets a test into the worker.
   if (engine === "chromium") {
     const worker = context.serviceWorkers()[0];
@@ -358,6 +374,23 @@ try {
     hold.go();
     const brought = (await bringing).end, { source } = await ask("doc?path=" + encodeURIComponent(file));
     expect("and it is not lost when changes are brought together", [brought, source.includes("Lost one."), source.includes("While full."), source.includes("\0")], ["joined", true, true, false]);
+
+    // The browser stops the worker in the middle of a Publish, at each step, and GitHub may have done the step or not.
+    // Chromium then asks the next worker the same, so this must be right twice as well.
+    await everything(); await openPage(file);
+    const stopper = await context.newCDPSession(page), stop = () => stopper.send("ServiceWorker.stopAllWorkers");
+    await stopper.send("ServiceWorker.enable");
+    for (const on of [/^GET .git.ref/, /^POST .git.blobs/, /^POST .git.trees/, /^POST .git.commits/, /^PATCH/]) for (const done of [true, false]) {
+      const word = "Stopped at " + on.source.replace(/\W/g, "") + done;
+      await save(file, (text) => text + "\n" + word + ".\n\nTo take back " + word + ".\n");
+      const { token } = await publish(), commits = log().length;
+      trap = { on, before: stop, ...done ? {} : { drop: () => {} } };
+      const { end } = await publish({ token });
+      await save(file, (text) => text.replace("\n\nTo take back " + word + ".", "") + "\nAfter.\n");
+      const [listed, then] = await everything();
+      expect(`stopped at ${on.source}, ${done ? "done" : "not done"} at GitHub: nothing is lost or put online twice`, [["online", "moved", "unsure"].includes(end), listed, then, at(file).includes(word), at(file).includes("To take back " + word), at(file).split(word).length, log().length - commits], [true, ["changed " + file], "online", true, false, 2, end === "online" || on.source === "^PATCH" && done ? 2 : 1]);
+    }
+    await stopper.detach();
 
     // The browser stops the worker. An open page hears of a change by another tab all the same.
     await everything(); await openPage(file);

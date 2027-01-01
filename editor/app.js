@@ -14,6 +14,9 @@ const BUILTIN_ATTRIBUTES = {
   'link-card': { title: 'Title', href: '/' }, figure: { src: '/images/', alt: '' },
 };
 
+/** What to do when nobody answers. */
+let notRunning = 'The editor is not running. Start "redpen edit" again; your text is still here.';
+
 /** Ask the server. An error without a `status` means that no whole answer came, so a change may have been made. */
 async function request(action, options = {}) {
   let response;
@@ -25,7 +28,7 @@ async function request(action, options = {}) {
     const about = listed && (action.includes('?') ? '&' : '?') + listed;
     response = await fetch('/_redpen/api/' + action + about, { ...options, signal, headers: { 'X-Redpen-Edit': '1' } });
   } catch (error) {
-    throw new Error(error?.name === 'TimeoutError' ? 'The editor does not answer. Your text is still here.' : 'The editor is not running. Start "redpen edit" again; your text is still here.');
+    throw new Error(error?.name === 'TimeoutError' ? 'The editor does not answer. Your text is still here.' : notRunning);
   }
   const version = Number(response.headers.get('X-Redpen-Version') ?? 0);
   if (version) app.version = Math.max(app.version, version);
