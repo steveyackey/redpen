@@ -315,14 +315,14 @@ try {
   await click(button("Visual", "#bar"));
   await settled("content/docs/part-2/page-4.md");
 
-  expect("filters on a small site", await run('return document.querySelector("#show").hidden'), true);
+  expect("a small site has all its pages in the bar, and no way to a list", await run('return document.querySelectorAll("#tree .door").length'), 0);
 
   // ---- A larger site -------------------------------------------------------
   const large = makeSite("large", 180, 14);
   const last = "content/posts/post-1.md";
   await open(large, last);
   const inList = () => run('const r = document.querySelector("#tree a[aria-current]")?.getBoundingClientRect(), t = document.querySelector("#tree").getBoundingClientRect(); return !!r && r.top >= t.top && r.bottom <= t.bottom');
-  expect("the list shows the open post, far down the posts", await inList(), true);
+  expect("the bar shows the open post, however old it is", await inList(), true);
   expect("rows in the list", await run('return document.querySelectorAll("#tree a").length < 40'), true);
   await run('location.hash = "content/docs/part-13/page-4.md"');
   await settled("content/docs/part-13/page-4.md");
@@ -345,12 +345,7 @@ try {
   await press("Escape", "Escape", 27);
   expect("the list shows the open page after a search", await inList(), true);
 
-  await click('document.querySelector("#show")');
-  await click(button("Drafts", "#menu"));
-  expect("drafts only", await run('return document.querySelectorAll("#tree a").length'), 18);
-  await click('document.querySelector("#show")');
-  expect("no filter without pages", await run('return [...document.querySelectorAll("#menu small")].some((s) => s.textContent === "0")'), false);
-  await press("Escape", "Escape", 27);
+  expect("no way to a list without pages", await run('return [...document.querySelectorAll("#tree .door")].map((a) => a.textContent)'), ["Posts181", "Pages1", "Drafts18", "Docs101"]);
 
   // ---- The text of pages, and several pages at once -------------------------
   await run('location.hash = "content/docs/part-1/page-1.md"');
@@ -414,16 +409,14 @@ try {
 
   // Pages that have left the list are never changed unseen.
   await four();
-  await click('document.querySelector("#show")');
-  await click(button("Drafts", "#menu"));
+  await find("garden");
   expect("selected pages that are out of sight are counted", await run('return document.querySelector("#selection small").textContent'), "4 not shown in the list");
   await click(button("Move to trash", "#selection"));
   await until("the window that asks", 'return document.querySelector("#dialog").open');
   expect("the window names them", await run('return [...document.querySelectorAll("#dialog li")].map((l) => l.textContent)'), ["Chapter 1.2", "Chapter 1.3", "Chapter 1.4", "Chapter 1.5"]);
   await click(button("Cancel", "#dialog"));
   expect("Cancel changes nothing", pages(), untouched);
-  await click('document.querySelector("#show")');
-  await click(button("All pages", "#menu"));
+  await run('const f = document.querySelector("#filter"); f.value = ""; f.dispatchEvent(new Event("input"))');
   await click(button("Move to trash", "#selection"));
   await until("the window names the pages that link to them", 'return document.querySelector("#dialog").textContent.includes("Chapter 1.1")');
   await click(button("Move 4 pages", "#dialog"));
@@ -450,24 +443,23 @@ try {
   await until("what is said about a change without an answer", 'const said = document.querySelector("#toasts").textContent; return said.startsWith("There was no answer to the last change.") && !said.includes("Changing")');
   await press("Escape", "Escape", 27);
 
-  await click('document.querySelector("#show")');
-  await click(button("Drafts", "#menu"));
-  await click('document.querySelector("#select")');
-  await click(button("Select all", "#selection"));
-  expect("all pages of a filter", await count(), "18 selected");
+  await find("part 13 chapter");
+  await click(row("Chapter 13.2"), 8);
+  await click(button("Select these", "#selection"));
+  expect("all pages of a search", await count(), "6 selected");
+  await run('document.querySelector("#tree input").focus()');
   await press("Escape", "Escape", 27);
   expect("Escape ends the selection", await run('return document.querySelector("#selection").hidden && !document.querySelector("#tree label")'), true);
-  await click('document.querySelector("#show")');
-  await click(button("All pages", "#menu"));
 
   // ---- Finding -------------------------------------------------------------
   await click('document.querySelector("#filter")');
+  await run('document.querySelector("#filter").select()');
   await send("Input.insertText", { text: "chaptr 3.2" });
   await until("a title close to a typing mistake", 'return /Chapter 3.2/.test(document.querySelector("#tree .page:not([hidden])")?.textContent)').catch((error) => failures.push(error.message));
   await run('document.querySelector("#filter").select()');
   await send("Input.insertText", { text: "text of post 150" });
   await until("the words that were found stand out", 'return document.querySelector(".in-text b")?.textContent.toLowerCase() === "text"');
-  expect("the filter says how much was found", /^\d+\+? in text$/.test(await run('return document.querySelector("#show small").textContent')), true);
+  expect("the bar says how much was found", /^\d+\+? in text$/.test(await run('return document.querySelector("#found").textContent')), true);
   await press("Escape", "Escape", 27);
 
   // ---- Keys in the list ------------------------------------------------------
@@ -518,11 +510,12 @@ try {
   await run('location.hash = ""');
   await until("the start page", 'return !document.querySelector("#welcome").hidden');
   const first = await run('return document.querySelector("#welcome a").textContent');
-  await click('document.querySelector("#show")');
-  await click(button("Drafts", "#menu"));
-  await click(`[...document.querySelectorAll("#tree a")].find((a) => a.querySelector("span").firstChild.data === ${JSON.stringify(first)})`, 8);
-  await click(button("Publish", "#selection"));
+  await click(`document.querySelector('#tree .door[href="#?show=Drafts"]')`);
+  await click(`[...document.querySelectorAll("#welcome tbody a")].find((a) => a.querySelector("span").textContent === ${JSON.stringify(first)})`, 8);
+  await click(button("Publish", "#welcome .choice"));
   await until("a draft is published from the list", 'return /Published 1 page/.test(document.querySelector("#toasts").textContent)');
+  await run('location.hash = ""');
+  await until("the start page again", 'return !document.querySelector("#welcome .listing")');
   expect("the start page no longer lists it as a draft", await run('return document.querySelector("#welcome a").textContent') === first, false);
 
   // ---- A page made of components: the home page of use-redpen.dev ------------

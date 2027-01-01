@@ -21,7 +21,7 @@ const EDITOR_HTML: str = r#"<!doctype html>
     <a id="site-title" href="/" target="_blank" title="Open the site"></a>
     <button id="new" class="primary">New</button>
   </header>
-  <div class="search"><input id="filter" type="search" placeholder="Find a page" aria-label="Find a page" autocomplete="off"><div class="row"><button id="show" class="quiet wide" aria-haspopup="menu" aria-label="Show" hidden><span></span><small></small></button><button id="select" class="quiet" aria-pressed="false" title="Select pages to change them together" hidden>Select</button><button id="replace" class="quiet" aria-haspopup="dialog" title="Put other words in their place, in all pages" hidden>Replace…</button></div></div>
+  <div class="search"><input id="filter" type="search" placeholder="Find a page" aria-label="Find a page" autocomplete="off"><div class="row" hidden><small id="found"></small><button id="as-list" class="quiet" title="Show the results in the middle, with filters">Open as a list</button><button id="replace" class="quiet" aria-haspopup="dialog" title="Put other words in their place, in all pages">Replace…</button></div></div>
   <button id="language" class="quiet" aria-haspopup="menu" aria-label="Language" hidden><span></span></button>
   <button id="docs-version" class="quiet" aria-haspopup="menu" hidden><span></span><small></small></button>
   <div id="tree" role="group" aria-label="Pages" aria-describedby="tree-keys"></div>
@@ -140,8 +140,8 @@ button.primary[aria-disabled="true"], button.primary[aria-disabled="true"]:hover
 button.primary { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); }
 button.primary:hover { background: var(--accent-press); }
 button.small { min-height: 1.625rem; padding: 0 .625rem; }
-button.quiet, button.icon { border-color: transparent; background: none; }
-button.quiet { color: var(--muted); }
+button.quiet, .button.quiet, button.icon { border-color: transparent; background: none; }
+button.quiet, .button.quiet { color: var(--muted); }
 button.quiet:hover, button.icon:hover { background: var(--hover); color: var(--text); }
 button.icon { width: var(--control); padding: 0; color: var(--muted); }
 button.wide { width: 100%; justify-content: flex-start; }
@@ -164,12 +164,9 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 #tree :focus-visible, #menu :focus-visible, .rows :focus-visible { outline-offset: -2px; }
 .search { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: 0 .75rem .25rem; }
 .search .row { gap: 0; }
-.search .row #show { flex: 1; min-width: 0; width: auto; }
-#select, #replace { padding: 0 .5rem; }
-#replace { margin-left: auto; }
-#select[aria-pressed="true"] { color: var(--accent); }
-#show { padding: 0 .5rem 0 calc(.25rem - 1px); }
-#show::after, #docs-version::after, #language::after { content: ''; flex: none; width: .375rem; height: .375rem; margin: -.125rem .25rem 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+#found { flex: 1; align-self: center; min-width: 0; padding-left: .25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#as-list, #replace { flex: none; padding: 0 .25rem; }
+#docs-version::after, #language::after { content: ''; flex: none; width: .375rem; height: .375rem; margin: -.125rem .25rem 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 #docs-version, #language { flex: none; margin: .25rem .75rem; padding: 0 .5rem; }
 #docs-version span, #language span { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; }
 #docs-version.old { border-color: var(--unsaved); box-shadow: inset 3px 0 var(--unsaved); }
@@ -193,6 +190,8 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 .arranging, .arranging * { cursor: grabbing !important; user-select: none; }
 .dragged { opacity: .4; }
 .into { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
+#tree .doors + section, #tree section + .doors { margin-top: .75rem; }
+.door small { margin-left: auto; }
 button.group { width: 100%; justify-content: space-between; min-height: var(--control); padding: 0 .5rem; border: 0; background: none; color: var(--muted); font-weight: 600; }
 button.group:hover { background: none; color: var(--text); }
 button.group::before { content: ''; flex: none; width: .375rem; height: .375rem; margin-right: .125rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
@@ -222,7 +221,7 @@ label.page { cursor: pointer; user-select: none; }
 label.page input { flex: none; }
 #tree section > h2 { padding: .5rem; color: var(--muted); font-weight: 600; }
 
-#stage { display: flex; flex-direction: column; min-width: 0; background: var(--surface); border-inline: 1px solid var(--line); }
+#stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); border-inline: 1px solid var(--line); }
 #bar { display: flex; align-items: center; gap: .375rem; height: 3rem; padding: 0 .5rem; border-bottom: 1px solid var(--line); }
 #where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 #status { flex: none; padding: 0 .5rem; border: 0; border-radius: var(--pill); background: none; color: var(--muted); font-weight: 400; }
@@ -251,16 +250,57 @@ label.page input { flex: none; }
 iframe { color-scheme: light dark; }
 #page { flex: 1; width: 100%; min-width: 0; height: 100%; border: 0; display: block; background: var(--paper); }
 #source { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 2rem max(2rem, calc(50% - 24rem)); border: 0; border-radius: 0; outline: 0; resize: none; font: var(--t-m)/1.65 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 2; }
-#welcome { flex: 1; min-width: 0; height: 100%; overflow-y: auto; padding: 5rem 2rem; display: flex; flex-direction: column; gap: 2rem; }
-#welcome > div { width: 100%; max-width: 30rem; margin: 0 auto; }
+#welcome { flex: 1; min-width: 0; height: 100%; overflow-y: auto; }
+#welcome:not(.wide) { padding: 5rem 2rem; display: flex; flex-direction: column; gap: 2rem; }
+#welcome:not(.wide) > div { width: 100%; max-width: 30rem; margin: 0 auto; }
 #offer { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
 #offer span { flex: 1 1 14rem; }
 #welcome h1 { margin-bottom: 1rem; font-size: var(--t-xl); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
 #welcome h2 { margin-bottom: .25rem; color: var(--muted); }
-#welcome a { display: block; padding: .5rem 0; border-bottom: 1px solid var(--line); font-size: var(--t-m); text-decoration: none; }
-#welcome a:hover { color: var(--accent); }
-#welcome .muted { margin-bottom: 1rem; }
-#welcome .quiet { margin: .25rem 0 0 -.75rem; }
+#welcome:not(.wide) a:not(.button) { display: block; padding: .5rem 0; border-bottom: 1px solid var(--line); font-size: var(--t-m); text-decoration: none; }
+#welcome:not(.wide) a small { margin-left: .5rem; }
+#welcome a:not(.button):hover { color: var(--accent); }
+#welcome:not(.wide) .muted { margin-bottom: 1rem; }
+#welcome:not(.wide) .quiet { margin: .25rem 0 0 -.75rem; }
+
+/* The wide list. What it leaves out follows its own width, because the bar on the left can be open or not. */
+#welcome.wide { scroll-padding-block: 4rem; }
+.listing { container-type: inline-size; display: flex; flex-direction: column; padding: 1.5rem 2rem; }
+.listing .narrow, .listing .filters, .listing .choice { display: flex; align-items: center; gap: .5rem; }
+.listing .narrow { flex-wrap: wrap; }
+.listing .narrow > input { flex: 1 1 14rem; max-width: 20rem; }
+.listing .filters { flex-wrap: wrap; }
+.listing select { width: auto; max-width: 12rem; }
+.listing select.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 550; }
+/* It stays in sight, and is as high without a selection as with one, so that no row moves under the mouse. */
+.listing .choice { position: sticky; z-index: 2; top: 0; height: 3.25rem; flex: none; background: var(--surface); }
+.listing .choice [role="status"] { display: grid; min-width: max-content; margin-right: .5rem; }
+.listing .choice button { flex: none; }
+.listing table { width: 100%; border-collapse: collapse; }
+.listing :is(th, td) { padding: 0 .5rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.listing :is(th, td):first-child { width: 2rem; }
+.listing th { height: var(--control); color: var(--muted); font-size: var(--t-xs); font-weight: 600; white-space: nowrap; }
+.listing th button { min-height: 0; padding: .25rem; margin: 0 -.25rem; border: 0; font-size: inherit; font-weight: inherit; }
+.listing input[type="checkbox"] { display: block; }
+.listing td :is(a, .missing) { display: block; width: 100%; min-height: 2.25rem; padding: .5rem 0; border: 0; background: none; color: var(--text); font-weight: 500; line-height: 1.4; text-align: left; text-decoration: none; white-space: normal; overflow-wrap: anywhere; }
+.listing td.more { max-width: 14rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.listing tbody tr:hover { background: var(--hover); }
+.listing tbody tr.chosen { background: var(--accent-soft); }
+.listing .note { margin-left: .5rem; padding: 0 .375rem; border: 1px solid var(--line); border-radius: var(--radius-s); font-weight: 400; white-space: nowrap; }
+.listing .found { display: block; font-weight: 400; }
+.listing .found b { color: var(--text); }
+.listing .when { display: none; font-weight: 400; }
+.listing .rest { padding: .75rem .5rem; }
+@container (max-width: 50rem) {
+  /* Below the rows, where it can grow without moving them. */
+  .listing .choice { order: 1; top: auto; bottom: 0; height: auto; min-height: 3.25rem; flex-wrap: wrap; padding-block: .5rem; border-top: 1px solid var(--line); }
+  .listing:has(.choice button) tbody :is(a, button, input) { scroll-margin-block-end: 11rem; }
+}
+@container (max-width: 44rem) {
+  .listing .more { display: none; }
+  .listing .when { display: block; }
+  .listing th .when { display: inline; margin-left: .75rem; }
+}
 
 #details { overflow-y: auto; scrollbar-width: thin; }
 #details > section { display: grid; gap: .875rem; padding: 1rem; border-bottom: 1px solid var(--line); }
@@ -406,7 +446,8 @@ dialog h2 { font-size: var(--t-l); }
   body, body.no-sidebar, body.no-details, body.no-sidebar.no-details { grid-template-columns: minmax(0, 1fr); }
   #details { width: min(var(--panel), 100vw); }
   #source { padding: 1rem; }
-  #welcome { padding: 2rem 1.25rem; }
+  #welcome:not(.wide) { padding: 2rem 1.25rem; }
+  .listing { padding: 1rem; }
   #sidebar { position: fixed; z-index: 15; inset: 3rem auto 0 0; width: 17rem; background: var(--chrome); border-right: 1px solid var(--line); box-shadow: var(--shadow); }
   #where, #redo, #publish.over, #bar:has(#publish:not([hidden], .over)) #view { display: none; }
   #toasts { width: calc(100vw - 1rem); bottom: .5rem; }
@@ -5688,7 +5729,7 @@ function searchIndex() {
     indexed = { site: app.site, entries: app.site.docs.map((doc) => ({
       doc,
       title: wordsOf(doc.title),
-      labels: wordsOf([...doc.tags, ...doc.categories, doc.series ?? '', doc.kind === 'doc' ? sectionName(doc.section) : ''].join(' ')),
+      labels: wordsOf([...doc.tags, ...doc.categories, ...(doc.authors ?? []), doc.series ?? '', doc.kind === 'doc' ? sectionName(doc.section) : ''].join(' ')),
       path: wordsOf(doc.path.replace(/\.md$/, '') + ' ' + doc.url),
       more: ' ' + doc.kind + (waits(doc) ? ' scheduled' : doc.draft ? ' drafts' : '') + (doc.date ? ' ' + doc.date + ' ' + MONTHS[Number(doc.date.slice(5, 7)) - 1]?.toLowerCase() : ''),
     })) };
@@ -5742,73 +5783,19 @@ function nearPages(query, keep = () => true) {
     .sort((a, b) => b.title.includes(exact) - a.title.includes(exact)).slice(0, 20).map((entry) => entry.doc);
 }
 
-// ---- Filters -------------------------------------------------------------
-
-/** Below this many pages the list is short enough to read. */
-const FILTER_FROM = 30;
-let filter = null;
-
-function filters() {
-  // What a language lacks is no page of it yet.
-  const docs = app.site.docs.filter((doc) => doc.state !== 'missing');
-  const years = [...new Set(docs.filter((doc) => doc.kind === 'post' && doc.date).map((doc) => doc.date.slice(0, 4)))].sort().reverse();
-  return [
-    { label: 'Drafts', keep: (doc) => doc.draft && !waits(doc) && doc.state !== 'missing' },
-    { label: 'Scheduled', keep: (doc) => waits(doc) && doc.state !== 'missing' },
-    { label: 'Not translated', keep: (doc) => doc.state === 'missing' },
-    { label: 'Outdated', keep: (doc) => doc.state === 'outdated' },
-    { label: 'Posts', keep: (doc) => doc.kind === 'post' },
-    { label: 'Pages', keep: (doc) => doc.kind === 'page' },
-    { label: 'Docs', keep: (doc) => doc.kind === 'doc' },
-    { label: 'Untagged posts', keep: (doc) => doc.kind === 'post' && !doc.tags.length },
-    ...years.map((year) => ({ label: year, group: 'Year', keep: (doc) => doc.kind === 'post' && doc.date.startsWith(year) })),
-  ].map((one) => ({ ...one, count: app.site.docs.filter(one.keep).length })).filter((one) => one.count && one.count < app.site.docs.length);
-}
-
-function setFilter(label) {
-  filter = label;
-  $('filter').value = '';
-  // The open page stays in sight when it is one of these.
-  const own = app.doc && app.site.docs.find((doc) => doc.path === app.doc.path);
-  const shows = own && (filters().find((one) => one.label === label)?.keep(own) ?? true);
-  if (shows) scrolledTo = null;
-  if (!shows) $('tree').scrollTop = 0;
-  drawTree();
-  say(label ? label + ', ' + plural(filters().find((one) => one.label === label)?.count ?? 0, 'page') : 'All pages');
-}
-
-function drawFilter() {
-  const offered = app.site.docs.length >= FILTER_FROM ? filters() : [];
-  const chosen = offered.find((one) => one.label === filter);
-  if (!chosen) filter = null;
-  $('show').hidden = !offered.length;
-  $('select').hidden = !offered.length && !chosenPages;
-  $('show').firstElementChild.textContent = chosen ? chosen.label : 'All pages';
-  $('show').lastElementChild.textContent = String(chosen ? chosen.count : app.site.docs.length);
-  return chosen;
-}
-
-const filterMenuItems = () => {
-  const entry = (one) => ({ label: one.label, group: one.group, hint: String(one.count), run: () => setFilter(one.label) });
-  const all = filters();
-  return [
-    { label: 'All pages', hint: String(app.site.docs.length), run: () => setFilter(null) },
-    ...all.filter((one) => !one.group).map(entry),
-    ...all.filter((one) => one.group).map(entry),
-  ];
-};
+/** Below this many pages the bar lists all of them. */
+const LISTS_FROM = 30;
+const isLarge = () => app.site.docs.length >= LISTS_FROM;
 
 // ---- Drawing -------------------------------------------------------------
 
 const LIST_STEP = 100;
-/** Posts shown before the rest is a click away. */
-const RECENT_POSTS = 8;
+/** Posts and pages that the bar of a larger site lists: the open one, and what was edited last. */
+const RECENT_PAGES = 7;
 /** With more docs than this, only the section that is in use starts open. */
 const OPEN_DOCS = 60;
-/** With more posts than this, they stand under their years or months. */
-const FLAT_POSTS = 40;
 
-const listed = {};
+const unfolded = {};
 /** Groups that someone opened or closed: {key: open}. */
 const chosenGroups = JSON.parse(localStorage.getItem('redpen.groups') ?? 'null') ?? Object.fromEntries(JSON.parse(localStorage.getItem('redpen.closed') ?? '[]').map((key) => [key, false]));
 /** Groups that are open because a page in them was opened. */
@@ -5818,18 +5805,18 @@ let scrolledTo = null;
 
 const groupOf = (doc) => doc.kind === 'doc' ? 'doc/' + doc.section : doc.kind;
 
-/** What a row says about its page, unless the list is about just that. */
-const stateNotes = (doc) => [doc.state === 'missing' ? 'Not translated' : waits(doc) ? 'Scheduled' : doc.draft ? 'Draft' : '', doc.state === 'outdated' ? 'Outdated' : ''].filter((note) => note && note !== filter && note + 's' !== filter);
+/** What a row says about its page, unless its list is `about` just that. */
+const stateNotes = (doc, about) => [doc.state === 'missing' ? 'Not translated' : waits(doc) ? 'Scheduled' : doc.draft ? 'Draft' : '', doc.state === 'outdated' ? 'Outdated' : ''].filter((note) => note && note !== about && note + 's' !== about);
 
 /** A page that the listed language lacks. A click asks, and makes nothing. */
-const missingRow = (doc, className, ...content) => h('button', { className: 'page missing' + className, title: doc.path, disabled: !!chosenPages, 'aria-haspopup': 'dialog', onclick: () => askTranslate(doc) }, ...content);
+const missingRow = (doc, className, ...content) => h('button', { className: 'page missing' + className, title: doc.path, disabled: choosing(), 'aria-haspopup': 'dialog', onclick: () => askTranslate(doc) }, ...content);
 
-function pageRow(doc, similar) {
+function pageRow(doc, similar, plain) {
   // A section has the name of its first page, which would else seem to be in there twice.
-  const notes = [doc.kind === 'doc' && doc.section && doc.state !== 'missing' && isIndex(doc.path) ? 'First page' : '', ...stateNotes(doc)].filter(Boolean);
+  const notes = plain ? [] : [doc.kind === 'doc' && doc.section && doc.state !== 'missing' && isIndex(doc.path) ? 'First page' : '', ...stateNotes(doc)].filter(Boolean);
   const content = [h('span', {}, doc.title || 'Untitled', similar && doc.date ? h('small', {}, dayOf(doc.date)) : null), notes.length ? h('small', {}, notes.join(' · ')) : null];
   if (doc.state === 'missing') return missingRow(doc, similar ? ' full' : '', ...content);
-  if (chosenPages) return choiceRow(doc, 'page' + (similar ? ' full' : ''), ...content);
+  if (choosing()) return choiceRow(doc, 'page' + (similar ? ' full' : ''), ...content);
   return h('a', {
     href: linkOf(doc.path), className: 'page' + (doc.draft ? ' draft' : '') + (similar ? ' full' : ''),
     'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path,
@@ -5845,13 +5832,13 @@ function marked(text, query) {
   return text.split(new RegExp('((?<![\\p{L}\\p{N}])(?:' + terms.join('|') + '))', 'iu')).map((part, i) => i % 2 ? h('b', {}, part) : part);
 }
 
-/** What the filter says about a search: how much it found. */
-const showFound = (count, how = 'found') => { $('show').lastElementChild.textContent = count + ' ' + how; };
+/** How much a search in the bar found. */
+const showFound = (count, how = 'found') => { $('found').textContent = count + ' ' + how; };
 
 function resultRow(doc, text) {
   const content = h('span', {}, doc.title || 'Untitled', h('small', {}, text ?? [placeOf(doc), ...stateNotes(doc)].join(' · ')));
   if (doc.state === 'missing') return missingRow(doc, ' full', content);
-  if (chosenPages) return choiceRow(doc, 'page full', content);
+  if (choosing()) return choiceRow(doc, 'page full', content);
   return h('a', { href: linkOf(doc.path), className: 'page full', 'aria-current': app.doc?.path === doc.path ? 'page' : undefined, title: doc.path }, content);
 }
 
@@ -5872,23 +5859,31 @@ function endSearch() {
   drawTree();
 }
 
+/** What a search in the text could not do, in words, or nothing. Pages it leaves out would look like pages without the words. */
+function searchTrouble({ error, unread = [] }, again) {
+  if (!error && !unread.length) return null;
+  const names = unread.slice(0, 5).join(', ') + (unread.length > 5 ? ' and ' + (unread.length - 5) + ' more' : '');
+  return h('div', { role: 'alert' }, h('p', {}, error ? 'The text of the pages was not searched, so pages may be missing here. ' + error : 'The text of ' + plural(unread.length, 'page') + ' can’t be read, so nobody knows if the words are in it: ' + names), h('button', { name: 'again', onclick: again }, 'Try again'));
+}
+
 /** Pages with the query in their text, under those that have it in the title. */
-function searchText(query, found, keep, box, empty) {
+function searchText(query, found, box, empty) {
   clearTimeout(textTimer);
   const show = () => {
     const titles = new Set(found.map((doc) => doc.path));
     const docs = new Map(app.site.docs.map((doc) => [doc.path, doc]));
-    const items = inText.items.filter((item) => docs.has(item.path) && !titles.has(item.path) && (!keep || keep(docs.get(item.path))));
-    empty.hidden = found.length > 0 || items.length > 0;
+    const items = inText.items.filter((item) => docs.has(item.path) && !titles.has(item.path));
+    const trouble = searchTrouble(inText, () => { inText = { site: null, query: '', items: [] }; drawTree(); });
+    empty.hidden = found.length > 0 || items.length > 0 || !!trouble;
     const more = inText.items.length >= TEXT_MOST;
-    if (!items.length) return;
+    if (!items.length) { if (trouble) { if (!found.length) $('found').textContent = ''; box.replaceChildren(trouble); oneStop(); } return; }
     // Those with the words in their title count first.
     if (!found.length) showFound(items.length + (more ? '+' : ''), 'in text');
-    inList = [...found, ...items.map((item) => docs.get(item.path))];
+    if (!app.listing) inList = [...found, ...items.map((item) => docs.get(item.path))];
     box.replaceChildren(h('h2', {}, 'In the text'), ...items.map((item) => resultRow(docs.get(item.path), marked(item.text, query))),
-      more ? h('p', { className: 'muted' }, 'These are the first ' + TEXT_MOST + '. Another word narrows them down.') : '');
+      more ? h('p', { className: 'muted' }, 'These are the first ' + TEXT_MOST + '. Another word narrows them down.') : '', trouble ?? '');
     oneStop();
-    if (chosenPages) drawChoice();
+    if (choosing()) drawChoice();
     say(plural(found.length, 'page') + ' found, and ' + items.length + ' in the text');
   };
   if (query.length < TEXT_FROM) { empty.hidden = found.length > 0; return; }
@@ -5896,9 +5891,9 @@ function searchText(query, found, keep, box, empty) {
   empty.hidden = true;
   const { site } = app;
   textTimer = setTimeout(async () => {
-    const answer = await request('text?q=' + encodeURIComponent(query)).catch(() => ({ items: [] }));
+    const answer = await request('text?q=' + encodeURIComponent(query)).catch((error) => ({ items: [], error: error.message }));
     if (site !== app.site || $('filter').value.trim() !== query || !box.isConnected) return;
-    inText = { site, query, items: answer.items };
+    inText = { site, query, ...answer };
     show();
   }, 150);
 }
@@ -5910,11 +5905,11 @@ function similarTitles(docs) {
   return (doc) => seen.get(fold(doc.title).slice(0, 24)) > 1;
 }
 
-const moreButton = (key, rest) => h('button', { className: 'quiet more', onclick: () => { listed[key] = (listed[key] ?? LIST_STEP) + LIST_STEP * 2; drawTree(); } }, 'Show ' + Math.min(rest, LIST_STEP * 2) + ' more');
+const moreButton = (key, rest) => h('button', { className: 'quiet more', onclick: () => { unfolded[key] = (unfolded[key] ?? LIST_STEP) + LIST_STEP * 2; drawTree(); } }, 'Show ' + Math.min(rest, LIST_STEP * 2) + ' more');
 
 /** The first entries of a group, and always the open page. */
 function firstOf(key, entries, draw) {
-  const count = listed[key] ?? LIST_STEP;
+  const count = unfolded[key] ?? LIST_STEP;
   const at = entries.findIndex((doc) => doc.path === app.doc?.path);
   if (entries.length <= count) return entries.map(draw);
   const near = at >= count ? [h('p', { className: 'gap', 'aria-hidden': 'true' }, '⋯'), ...entries.slice(Math.max(count, at - 1), at + 2).map(draw)] : [];
@@ -5936,77 +5931,91 @@ function pageGroup(key, label, entries, open, draw) {
   }, 'data-key': key, 'aria-keyshortcuts': slug && !app.language ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined }, h('span', {}, label), draft ? h('small', {}, 'Draft') : null, h('small', {}, String(entries.length))), more), ...(shown ? draw(entries) : []));
 }
 
-/** Posts under their years, or under months when they are all from one year. */
-function postGroups(posts) {
-  const years = new Set(posts.map((doc) => doc.date.slice(0, 4)));
-  const size = years.size > 1 ? 4 : 7;
-  const parts = new Map();
-  for (const doc of posts) { const part = doc.date.slice(0, size); if (!parts.has(part)) parts.set(part, []); parts.get(part).push(doc); }
-  return [...parts].map(([part, docs], i) => {
-    const key = 'post/' + part;
-    if (docs.some((doc) => doc.path === app.doc?.path) && scrolledTo !== app.doc.path) visited.add(key);
-    return pageGroup(key, !part ? 'No date' : size === 4 ? part : MONTHS[Number(part.slice(5)) - 1] + ' ' + part.slice(0, 4), docs, i === 0, (all) => firstOf(key, all, (doc) => pageRow(doc, true)));
-  });
+/** What the bar listed under Recent last. A page keeps its place there, so that nothing moves under the mouse. */
+let recentPaths = [];
+/** What the server called edited last at that time. */
+let lastEdited = [];
+
+function recentPages() {
+  const docs = new Map(app.site.docs.filter((doc) => doc.kind !== 'doc' && isThere(doc)).map((doc) => [doc.path, doc]));
+  const open = docs.has(app.doc?.path) ? [app.doc.path] : [];
+  // What another program wrote since then comes first. What only moved up because a page is gone does not.
+  const { recent } = app.site;
+  // From the end, the pages nobody touched are in the order they had.
+  let written = recent.length;
+  let before = Infinity;
+  while (written && recent.some((path) => lastEdited.includes(path))) {
+    const at = lastEdited.indexOf(recent[written - 1]);
+    if (at < 0 ? before < Infinity : at > before) break;
+    if (at >= 0) before = at;
+    written--;
+  }
+  lastEdited = recent;
+  const all = [...new Set([...recentPaths.includes(open[0]) ? [] : open, ...recent.slice(0, written).filter((path) => !recentPaths.includes(path)), ...recentPaths, ...recent])].filter((path) => docs.has(path));
+  recentPaths = all.slice(0, RECENT_PAGES);
+  if (open.length && !recentPaths.includes(open[0])) recentPaths[RECENT_PAGES - 1] = open[0];
+  return recentPaths.map((path) => docs.get(path));
 }
 
-/** The newest posts, the open one with its neighbors, and the way to all of them. */
-function recentPosts(posts) {
-  const at = posts.findIndex((doc) => doc.path === app.doc?.path);
-  const near = at >= RECENT_POSTS ? [h('p', { className: 'gap', 'aria-hidden': 'true' }, '⋯'), ...posts.slice(Math.max(RECENT_POSTS, at - 1), at + 2).map((doc) => pageRow(doc, true))] : [];
-  return [...posts.slice(0, RECENT_POSTS).map((doc) => pageRow(doc, true)), ...near,
-    h('button', { className: 'quiet more', onclick: () => { $('show').focus(); setFilter('Posts'); } }, 'All ' + posts.length + ' posts')];
+/** The way to a wide list, with how many pages it has. */
+function doorRow({ label, keep }) {
+  const count = app.site.docs.filter(keep).length;
+  const link = listLink({ show: label });
+  // Back leads to where the list was left. The link leads to its top.
+  return count ? h('a', { href: link, className: 'page door', 'aria-current': app.listing?.show === label ? 'page' : undefined, onclick: () => { spots.delete(link); if (listed?.link === link) { $('welcome').scrollTop = 0; drawListing(); } } }, h('span', {}, label), h('small', {}, String(count))) : null;
 }
 
 const isThere = (doc) => doc.state !== 'missing';
 
 function drawTreeNow() {
-  // A page from elsewhere, opened by a link or the Back button: show where it is.
-  if (app.doc && scrolledTo !== app.doc.path) {
-    const opened = app.site.docs.find((doc) => doc.path === app.doc.path);
-    if (filter && opened && !filters().find((one) => one.label === filter)?.keep(opened)) filter = null;
-  }
-  const chosen = drawFilter();
   drawVersion();
   const query = $('filter').value.trim();
-  $('replace').hidden = !query || !!chosenPages;
+  const large = isLarge();
+  $('found').parentElement.hidden = !query;
+  $('replace').hidden = large || choosing();
+  $('as-list').hidden = !large || choosing();
   const tree = $('tree');
   const scroll = tree.scrollTop;
   const moved = app.doc && scrolledTo !== app.doc.path;
   let parts;
   let textSearch = null;
+  // What the wide list has is counted there.
+  const listing = app.listing && inList;
   if (query) {
-    const found = findPages(query, chosen?.keep);
+    const found = findPages(query);
     inList = found.filter(isThere);
-    const elsewhere = chosen && !found.length ? findPages(query).length : 0;
     showFound(found.length);
-    const near = found.length ? [] : nearPages(query, chosen?.keep);
+    const near = found.length ? [] : nearPages(query);
     if (near.length) showFound(near.length, 'similar');
-    const empty = h('div', { hidden: true }, h('p', { className: 'muted' }, 'No page matches “' + query + '”' + (chosen ? ' in ' + chosen.label + '.' : '.')),
-      near.length ? h('section', {}, h('h2', {}, 'Similar titles'), ...near.map((doc) => resultRow(doc))) : null,
-      elsewhere ? h('button', { className: 'quiet', onclick: () => { filter = null; drawTree(); $('filter').focus(); } }, 'Show ' + plural(elsewhere, 'other match', 'other matches')) : null);
+    const empty = h('div', { hidden: true }, h('p', { className: 'muted' }, 'No page matches “' + query + '”.'),
+      near.length ? h('section', {}, h('h2', {}, 'Similar titles'), ...near.map((doc) => resultRow(doc))) : null);
     const box = h('section', { className: 'in-text' });
     parts = [h('section', {}, ...firstOf('found', found, (doc) => resultRow(doc))), empty, box];
     say(plural(found.length, 'page') + ' found');
-    textSearch = () => searchText(query, found, chosen?.keep, box, empty);
+    textSearch = () => searchText(query, found, box, empty);
   } else {
-    const docs = chosen ? app.site.docs.filter(chosen.keep) : app.site.docs;
-    inList = docs.filter(isThere);
+    const { docs } = app.site;
     if (moved) visited.add(groupOf(app.site.docs.find((doc) => doc.path === app.doc.path) ?? { kind: '' }));
     const posts = docs.filter((doc) => doc.kind === 'post');
     const pages = docs.filter((doc) => doc.kind === 'page');
     const manuals = docs.filter((doc) => doc.kind === 'doc');
     const sections = [...new Set(manuals.map((doc) => doc.section))];
-    const onlyPosts = posts.length === docs.length;
+    const recent = large ? recentPages() : [];
+    inList = large ? [...recent, ...manuals.filter(isThere)] : docs.filter(isThere);
+    const doors = large ? LISTS.filter((one) => one.label !== 'All pages' && one.label !== 'Docs').map(doorRow).filter(Boolean) : [];
     const plain = (key) => (entries) => { const similar = similarTitles(entries); return firstOf(key, entries, (doc) => pageRow(doc, similar(doc))); };
     parts = [
-      ...(!posts.length ? [] : chosen && onlyPosts && posts.length > FLAT_POSTS ? postGroups(posts)
-        : [pageGroup('post', 'Posts', posts, true, !chosen && posts.length > FILTER_FROM ? recentPosts : plain('post'))]),
-      pages.length ? pageGroup('page', 'Pages', pages, true, plain('page')) : null,
-      sections.length > 1 && (posts.length || pages.length) ? h('h2', { className: 'kind' }, 'Docs') : null,
+      doors.length ? h('section', { className: 'doors' }, ...doors) : null,
+      recent.length ? h('section', {}, h('h2', {}, 'Recent'), ...recent.map((doc) => pageRow(doc, false, true))) : null,
+      !large && posts.length ? pageGroup('post', 'Posts', posts, true, plain('post')) : null,
+      !large && pages.length ? pageGroup('page', 'Pages', pages, true, plain('page')) : null,
+      large && manuals.length ? h('section', { className: 'doors' }, doorRow(LISTS.find((one) => one.label === 'Docs'))) : null,
+      !large && sections.length > 1 && (posts.length || pages.length) ? h('h2', { className: 'kind' }, 'Docs') : null,
       ...sections.map((slug) => pageGroup('doc/' + slug, sectionName(slug), manuals.filter((doc) => doc.section === slug), manuals.length <= OPEN_DOCS, plain('doc/' + slug))),
     ];
     if (!docs.length) parts = [h('p', { className: 'muted' }, 'No pages yet.')];
   }
+  if (listing) inList = listing;
   const focused = tree.contains(document.activeElement) ? rowName(document.activeElement) : null;
   tree.replaceChildren(...parts.filter(Boolean));
   textSearch?.();
@@ -6029,7 +6038,7 @@ const press = (on) => {
   // The page in its frame would keep a release over it to itself.
   document.body.classList.toggle('pressing', on);
 };
-const release = () => { press(false); if (drawWaits) drawTree(); };
+const release = () => { press(false); if (!drawWaits) return; drawTree(); if (app.listing) drawListing(); };
 $('tree').addEventListener('pointerdown', (event) => { if (event.button === 0) press(true); });
 // The click follows the release. What it does finds the list free again.
 for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { if (pressing) setTimeout(release, 50); });
@@ -6084,6 +6093,7 @@ function showInList() {
 
 // ---- Start page ----------------------------------------------------------
 
+/** What is in the middle while no page is open: a list, or the start page. */
 function welcome() {
   const box = $('welcome');
   frame.hidden = $('source').hidden = true;
@@ -6091,6 +6101,7 @@ function welcome() {
   drawBar();
   app.status();
   drawUndo();
+  if (app.listing) return drawListing();
   const { recent } = app.site;
   const docs = app.site.docs.filter(isThere);
   const drafts = docs.filter((doc) => doc.draft && !waits(doc));
@@ -6101,7 +6112,7 @@ function welcome() {
     updateLine(),
     online.message ? h('div', {}, h('p', { className: 'muted' }, 'The editor can’t put the site online: ' + plainWords(online.message))) : null,
     h('div', {}, h('h1', {}, app.site.title), docs.length ? null : h('p', { className: 'muted' }, app.language ? 'Nothing is in ' + languageName(app.language) + ' yet. Choose a page in the list to translate it.' : 'This site has no pages yet.'), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, docs.length || app.language ? 'Write something new' : 'Write the first page'))),
-    list('Drafts', drafts.slice(0, 6), drafts.length > 6 && docs.length >= FILTER_FROM ? h('button', { className: 'quiet', onclick: () => { document.body.classList.remove('no-sidebar'); setFilter('Drafts'); $('show').focus(); } }, 'All ' + drafts.length + ' drafts') : null),
+    list('Drafts', drafts.slice(0, 6), drafts.length > 6 ? h('a', { className: 'button quiet', href: listLink({ show: 'Drafts' }) }, 'All ' + drafts.length + ' drafts') : null),
     list('Goes online next', next.slice(0, 6)),
     list('Last edited', edited),
     h('div', {}, h('button', { className: 'quiet', onclick: () => colorsDialog() }, 'Editor colors…'))].filter(Boolean));
@@ -6506,10 +6517,14 @@ function deleteSection(slug) {
 
 // Changing several pages at once: selecting them in the page list, and what can be done with them.
 
-/** Paths of the selected pages, or null when the list opens pages as usual. */
+/** Paths of the selected pages. Null when the bar opens pages as usual and there is no wide list. */
 let chosenPages = null;
 /** The box that was clicked last. Shift selects everything up to the next one. */
 let lastChosen = null;
+/** Whether the rows of the bar have boxes. The wide list always has them. */
+const choosing = () => !!chosenPages && !app.listing;
+/** Changes to more pages than this ask first. */
+const MANY = 5;
 /** The pages the list is about now, also those behind a "Show more" button. */
 let inList = [];
 
@@ -6517,23 +6532,36 @@ function startChoosing(path) {
   chosenPages = new Set(path ? [path] : []);
   lastChosen = path ?? null;
   drawTree();
-  const boxes = [...$('tree').querySelectorAll('input')];
+  const boxes = boxesNow();
   const near = path ?? app.doc?.path;
   (boxes.find((box) => box.value === near) ?? boxes[0])?.focus();
   say('Select pages. Escape ends the selection.');
 }
 
+/** Where the keyboard goes when what it was on is gone from the wide list. */
+const aboveRows = () => listed.every.disabled ? listed.input : listed.every;
+
 function stopChoosing() {
+  if (app.listing) {
+    chosenPages.clear();
+    markChosen();
+    // The button that was pressed is gone.
+    if (document.activeElement === document.body) aboveRows().focus({ preventScroll: true });
+    return;
+  }
   chosenPages = null;
   drawTree();
   ($('tree').querySelector('[aria-current]') ?? $('filter')).focus();
 }
 
-/** A row of the list with a box to check. */
-function choiceRow(doc, className, ...content) {
-  return h('label', { className, title: doc.path }, h('input', { type: 'checkbox', value: doc.path, checked: chosenPages.has(doc.path), onclick: (event) => {
+/** The boxes of the list that is used for selecting. */
+const boxesNow = () => [...(app.listing ? listed.table : $('tree')).querySelectorAll('input[value]:not([name])')];
+
+/** A box that selects a page, and with Shift all up to the one that was clicked before. */
+function choiceBox(doc, label) {
+  return h('input', { type: 'checkbox', value: doc.path, 'aria-label': label, checked: chosenPages.has(doc.path), onclick: (event) => {
     const { value: path, checked } = event.target;
-    const boxes = [...$('tree').querySelectorAll('input')];
+    const boxes = boxesNow();
     const from = event.shiftKey ? boxes.findIndex((box) => box.value === lastChosen) : -1;
     const to = boxes.indexOf(event.target);
     for (const box of from < 0 ? [event.target] : boxes.slice(Math.min(from, to), Math.max(from, to) + 1)) {
@@ -6541,20 +6569,28 @@ function choiceRow(doc, className, ...content) {
       if (checked) chosenPages.add(box.value); else chosenPages.delete(box.value);
     }
     lastChosen = path;
-    drawChoice();
-  } }), ...content);
+    if (app.listing) markChosen(); else drawChoice();
+  } });
 }
 
-/** Selected pages without a row in the list now: because of a filter or a search, in a closed group, or behind "Show more". */
-const awayFrom = (docs) => { const shown = new Set([...$('tree').querySelectorAll('input')].map((box) => box.value)); return docs.filter((doc) => !shown.has(doc.path)); };
+/** A row of the bar with a box to check. */
+const choiceRow = (doc, className, ...content) => h('label', { className, title: doc.path }, choiceBox(doc), ...content);
+
+/** Selected pages without a row now: because of a search, in a closed group, or in the wide list because of a filter or below its last row. */
+function awayFrom(docs) {
+  const shown = new Set(boxesNow().map((box) => box.value));
+  // With the box at the top fully checked, everyone sees that the rows further down are selected too. What changes only some
+  // of them, such as the drafts, still names those.
+  if (app.listing && docs.length === chosenPages.size && inList.every((doc) => chosenPages.has(doc.path))) for (const doc of inList) shown.add(doc.path);
+  return docs.filter((doc) => !shown.has(doc.path));
+}
 
 /** What can be done with the selection, in the place of the buttons under the list. */
 function drawChoice() {
-  const bar = $('selection');
-  bar.hidden = !chosenPages;
-  bar.nextElementSibling.classList.toggle('away', !!chosenPages);
-  $('select').setAttribute('aria-pressed', String(!!chosenPages));
-  if (!chosenPages) return;
+  $('selection').hidden = !choosing();
+  $('selection').nextElementSibling.classList.toggle('away', choosing());
+  if (!chosenPages || app.listing && !listed) return;
+  const bar = app.listing ? listed.bar : $('selection');
   const there = new Map(app.site.docs.map((doc) => [doc.path, doc]));
   for (const path of chosenPages) if (!there.has(path)) chosenPages.delete(path);
   const docs = [...chosenPages].map((path) => there.get(path));
@@ -6565,18 +6601,21 @@ function drawChoice() {
   const action = (name, label, count, run, className = '') => h('button', { type: 'button', name, className, disabled: !count, onclick: run }, label);
   // A search in the text ends with the best results, so there can be more pages than these.
   const some = !!$('filter').value.trim();
-  bar.replaceChildren(
+  const actions = [action('add', 'Add tags…', docs.length, () => addTags(docs)), action('remove', 'Remove tags…', docs.some((doc) => doc.tags.length), () => removeTags(docs)),
+    action('publish', 'Publish', drafts, () => confirmMany('publish', docs.filter((doc) => doc.draft))), action('unpublish', 'Unpublish', docs.length - drafts, () => confirmMany('unpublish', docs.filter((doc) => !doc.draft))),
+    action('trash', 'Move to trash', docs.length, () => confirmMany('trash', docs), 'danger')];
+  if (app.listing) bar.replaceChildren(
+    h('div', { role: 'status' }, docs.length ? h('strong', {}, docs.length + ' selected') : h('span', { className: 'muted' }, listed.count < listed.total ? listed.count + ' of ' + listed.total : plural(listed.count, nounOf())), docs.length && away ? h('small', {}, away + ' not shown in the list') : null),
+    ...(docs.length ? [h('button', { type: 'button', name: 'done', className: 'quiet', onclick: stopChoosing }, 'Select none'), ...actions] : []));
+  else bar.replaceChildren(
     h('div', { className: 'row' }, h('div', { role: 'status' }, h('strong', {}, docs.length ? docs.length + ' selected' : 'Select pages'), away ? h('small', {}, away + ' not shown in the list') : docs.length === 1 && inList.length > 2 && matchMedia('(hover: hover)').matches ? h('small', {}, 'Shift+click selects a range') : null), h('button', { type: 'button', name: 'done', className: 'quiet', onclick: stopChoosing }, 'Done')),
     h('button', { type: 'button', name: 'all', className: 'quiet wide', disabled: !inList.length, onclick: () => {
       if (rest) for (const doc of inList) chosenPages.add(doc.path); else chosenPages.clear();
-      for (const box of $('tree').querySelectorAll('input')) box.checked = chosenPages.has(box.value);
+      for (const box of boxesNow()) box.checked = chosenPages.has(box.value);
       drawChoice();
     } }, rest ? (some ? 'Select these ' : 'Select all ') + inList.length : 'Select none'),
-    h('div', { className: 'moves' },
-      action('add', 'Add tags…', docs.length, () => addTags(docs)), action('remove', 'Remove tags…', docs.some((doc) => doc.tags.length), () => removeTags(docs)),
-      action('publish', 'Publish', drafts, () => confirmMany('publish', docs.filter((doc) => doc.draft))), action('unpublish', 'Unpublish', docs.length - drafts, () => confirmMany('unpublish', docs.filter((doc) => !doc.draft))),
-      action('trash', 'Move to trash', docs.length, () => confirmMany('trash', docs), 'danger')));
-  if (focused) (bar.querySelector('[name="' + focused + '"]:not(:disabled)') ?? bar.querySelector('[name="done"]')).focus();
+    h('div', { className: 'moves' }, ...actions));
+  if (focused) (bar.querySelector('[name="' + focused + '"]:not(:disabled)') ?? bar.querySelector('[name="done"]') ?? aboveRows()).focus({ preventScroll: true });
 }
 
 const CHANGED = {
@@ -6600,7 +6639,7 @@ async function confirmMany(action, docs) {
   let lost = { text: '', along: false };
   if (action === 'trash') try { lost = await linksLost(docs.map((doc) => doc.path)); } catch (error) { return toast(error.message); }
   const more = lost.along ? { along: true } : {};
-  if (!note && !lost.text) return changeMany(action, docs);
+  if (!note && !lost.text && docs.length <= MANY) return changeMany(action, docs);
   const count = plural(docs.length, 'page');
   const label = { trash: 'Move ' + count + ' to the trash', publish: 'Publish ' + count, unpublish: 'Unpublish ' + count }[action];
   return ask(label + '?', [lost.text && h('p', {}, lost.text), note].filter(Boolean), label, () => () => { changeMany(action, docs, more); }, { danger: action === 'trash' });
@@ -6633,6 +6672,272 @@ function removeTags(docs) {
     return remove.length ? () => { changeMany('tags', docs, { remove }); } : 'Select a tag first.';
   });
 }
+
+// The wide list: all posts, pages, or drafts in the middle of the window, with filters. Its address has what it shows.
+
+/** What a list can be about. The bar on the left links to those that have pages. */
+const LISTS = [
+  { label: 'Posts', keep: (doc) => doc.kind === 'post' },
+  { label: 'Pages', keep: (doc) => doc.kind === 'page' },
+  { label: 'Docs', keep: (doc) => doc.kind === 'doc' },
+  { label: 'Drafts', keep: (doc) => doc.draft && !waits(doc) && doc.state !== 'missing' },
+  { label: 'Scheduled', keep: (doc) => waits(doc) && doc.state !== 'missing' },
+  { label: 'Not translated', keep: (doc) => doc.state === 'missing' },
+  { label: 'Outdated', keep: (doc) => doc.state === 'outdated' },
+  { label: 'All pages', keep: () => true },
+];
+/** Filters by name: what a page has for each, and the words for "all" and for "none of them". */
+const FILTERS = {
+  // Two sections can have the same title, so the folder counts.
+  section: { any: 'Any section', of: (doc) => [doc.kind === 'doc' ? 'doc/' + doc.section : doc.kind] },
+  tag: { any: 'Any tag', none: 'No tags', of: (doc) => doc.tags },
+  author: { any: 'Any author', none: 'No author', of: (doc) => doc.authors ?? [] },
+  year: { any: 'Any year', none: 'No date', of: (doc) => doc.date ? [doc.date.slice(0, 4)] : [] },
+};
+const SORTS = ['title', '-title', 'date', '-date'];
+/** Where a page is, for a list with more than one kind. */
+const placeName = (doc) => doc.kind === 'post' ? 'Posts' : doc.kind === 'page' ? 'Pages' : sectionName(doc.section);
+
+/** The list that an address names, or null when it names a page or nothing. */
+function listingAt(hash) {
+  if (!hash.startsWith('#?')) return null;
+  const given = new URLSearchParams(hash.slice(2));
+  const show = LISTS.find((one) => one.label === given.get('show'))?.label ?? 'All pages';
+  const sort = SORTS.includes(given.get('sort')) ? given.get('sort') : null;
+  const unknown = [given.has('show') && given.get('show') !== show && 'show', given.has('sort') && !sort && 'sort'].filter(Boolean).map((name) => name + '=' + given.get(name));
+  if (unknown.length) toast('The address of this list has something that the editor does not know: ' + unknown.join(', '));
+  return { show, q: given.get('q') ?? '', sort, docs: given.get('docs') ?? '', lang: given.get('lang') ?? '', ...Object.fromEntries(Object.keys(FILTERS).map((name) => [name, given.get(name)])) };
+}
+
+/** The address of a list. A filter that is empty and not null looks for pages without any. */
+const listingLink = (listing) => '#?' + new URLSearchParams(Object.entries(listing).filter(([name, value]) => value !== null && value !== undefined && (value || name in FILTERS)));
+/** The address of a list in the language and the version of the docs that are listed now. */
+const listLink = (listing) => listingLink({ ...listing, docs: app.docs, lang: app.language });
+
+/** How far each list was scrolled and unfolded, by its address, for the way back to it. */
+const spots = new Map();
+/** What was selected in the list that a page was opened from. */
+let keptChoice = null;
+/** The parts of the list on the screen: they stay while its rows change, so that nobody loses the caret. */
+let listed = null;
+let listText = { site: null, query: '', items: [] };
+let listTimer = 0;
+
+/** Show a list in the place of the page, or take it away. A selection lasts as long as the list is about the same pages. */
+function setListing(listing) {
+  const spot = spots.get(listed?.link);
+  if (spot) spot.top = $('welcome').scrollTop;
+  if (listing) {
+    const before = app.listing ? { show: app.listing.show, paths: chosenPages } : keptChoice;
+    chosenPages = before?.show === listing.show ? before.paths : new Set();
+    keptChoice = null;
+  } else if (app.listing) {
+    keptChoice = chosenPages?.size ? { show: app.listing.show, paths: chosenPages } : null;
+    chosenPages = null;
+  }
+  lastChosen = null;
+  app.listing = listing;
+  if (!listing) { listed = null; $('welcome').className = ''; }
+}
+
+/** Change what the list shows. Typing changes the address in place; everything else is a step for the Back button. */
+function relist(change, step = true) {
+  const link = listingLink({ ...app.listing, ...change });
+  spots.delete(link);
+  if (step) { location.hash = link; return; }
+  Object.assign(app.listing, change);
+  history.replaceState(null, '', link);
+  drawListing();
+  say(plural(listed.count, nounOf()) + ' found');
+}
+
+/** The rows of a list in their order: pages, and for those that only have the query in their text, that text. */
+function listingPages(listing) {
+  const { keep } = LISTS.find((one) => one.label === listing.show);
+  const fits = (doc, but) => Object.entries(FILTERS).every(([name, { of }]) => name === but || listing[name] === null || (listing[name] ? of(doc).includes(listing[name]) : !of(doc).length));
+  const query = listing.q.trim();
+  const base = (query ? findPages(query, keep) : app.site.docs.filter(keep)).map((doc) => ({ doc }));
+  // After a change to the site, what was found before stays until the new answer is there.
+  if (query && listText.query === query) {
+    const there = new Map(app.site.docs.map((doc) => [doc.path, doc]));
+    const titles = new Set(base.map(({ doc }) => doc.path));
+    for (const { path, text } of listText.items) if (there.has(path) && !titles.has(path) && keep(there.get(path))) base.push({ doc: there.get(path), text });
+  }
+  const rows = base.filter(({ doc }) => fits(doc));
+  if (listing.show === 'Scheduled' && !query) rows.sort((a, b) => Date.parse(a.doc.publish_at) - Date.parse(b.doc.publish_at));
+  const by = listing.sort?.replace('-', '');
+  const collator = new Intl.Collator(undefined, { numeric: true });
+  if (by) rows.sort(({ doc: a }, { doc: b }) => (by === 'title' ? collator.compare(a.title, b.title) : a.date < b.date ? -1 : a.date > b.date ? 1 : 0) * (listing.sort[0] === '-' ? -1 : 1));
+  return { rows, known: query.length < TEXT_FROM || listText.site === app.site && listText.query === query, offers: (name) => base.map(({ doc }) => doc).filter((doc) => fits(doc, name)) };
+}
+
+/** Look for the query in the text of the pages too, once nobody types. */
+function askListText(query) {
+  clearTimeout(listTimer);
+  const { site } = app;
+  listTimer = setTimeout(async () => {
+    const answer = await request('text?all=1&q=' + encodeURIComponent(query)).catch((error) => ({ items: [], error: error.message }));
+    if (site !== app.site || app.listing?.q.trim() !== query) return;
+    listText = { site, query, ...answer };
+    drawListing();
+  }, 150);
+}
+
+/** The choices of one filter with how many pages each leaves, or null when it could not leave anything out. */
+function filterField(name, { any, none, of }, docs, chosen) {
+  const counts = new Map();
+  let without = 0;
+  for (const doc of docs) {
+    const values = new Set(of(doc));
+    if (!values.size) without++;
+    for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  if (chosen && !counts.has(chosen)) counts.set(chosen, 0);
+  if (chosen === null && counts.size + (without ? 1 : 0) < 2) return null;
+  const names = [...counts.keys()];
+  if (name === 'year') names.sort().reverse(); else if (name !== 'section') names.sort((a, b) => a.localeCompare(b));
+  // A value and its number of pages, with "any" and "none" apart from what someone could have called a tag.
+  const title = (value) => {
+    if (name !== 'section') return value;
+    const slug = value.replace('doc/', '');
+    const label = value === 'post' ? 'Posts' : value === 'page' ? 'Pages' : sectionName(slug);
+    return names.some((one) => one !== value && one.startsWith('doc/') && sectionName(one.slice(4)) === label) ? label + ' · ' + slug : label;
+  };
+  const options = [h('option', { value: 'any' }, any), without || chosen === '' ? h('option', { value: 'none', selected: chosen === '' }, none + ' (' + without + ')') : null,
+    ...names.map((value) => h('option', { value: '=' + value, selected: chosen === value }, title(value) + ' (' + counts.get(value) + ')'))];
+  return h('select', { 'aria-label': any.replace('Any ', '').replace(/^./, (c) => c.toUpperCase()), name, className: chosen === null ? '' : 'on', onchange: ({ target }) => relist({ [name]: target.value === 'any' ? null : target.value === 'none' ? '' : target.value.slice(1) }) }, options.filter(Boolean));
+}
+
+function listingRow(doc, columns, text) {
+  // The time counts where people look for what goes online next.
+  const when = waits(doc) ? app.listing.show === 'Scheduled' ? inShort(new Date(doc.publish_at)) : dayOf(localTime(new Date(doc.publish_at))) : doc.date ? dayOf(doc.date) : '';
+  const notes = stateNotes(doc, app.listing.show).map((note) => h('small', { className: 'note' }, note));
+  const title = [h('span', {}, doc.title || 'Untitled'), ...notes, text ? h('small', { className: 'found' }, text) : null, when ? h('small', { className: 'when' }, when) : null];
+  return h('tr', { className: chosenPages.has(doc.path) ? 'chosen' : '' },
+    h('td', {}, isThere(doc) ? choiceBox(doc, 'Select ' + (doc.title || 'Untitled')) : null),
+    h('td', {}, isThere(doc) ? h('a', { href: linkOf(doc.path), title: doc.path }, ...title) : h('button', { className: 'missing', title: doc.path, 'aria-haspopup': 'dialog', onclick: () => askTranslate(doc) }, ...title)),
+    ...columns.map((column) => h('td', { className: 'more' }, column === 'date' ? when : column === 'section' ? placeName(doc) : FILTERS[column].of(doc).join(', '))));
+}
+
+const nounOf = () => app.listing.show === 'Posts' ? 'post' : 'page';
+
+function startListing(box) {
+  const input = h('input', { type: 'search', autocomplete: 'off', oninput: () => relist({ q: input.value, sort: null }, false) });
+  listed = { input, title: h('h1', {}), filters: h('div', { className: 'filters' }), bar: h('div', { className: 'choice', role: 'group', 'aria-label': 'Selected pages' }), table: h('table', {}), rest: h('div', { className: 'rest' }) };
+  box.replaceChildren(h('div', { className: 'listing' }, listed.title, h('div', { className: 'narrow' }, input, listed.filters), listed.bar, listed.table, listed.rest));
+  box.className = 'wide';
+}
+
+function drawListing() {
+  const box = $('welcome');
+  // A row that is replaced under a press never gets its click.
+  if (pressing) { drawWaits = true; return; }
+  const { listing } = app;
+  const link = listingLink(listing);
+  if (!listed) startListing(box);
+  const fresh = listed.link !== link;
+  listed.link = link;
+  const spot = spots.get(link) ?? { count: LIST_STEP, top: 0 };
+  spots.set(link, spot);
+  const { rows, known, offers } = listingPages(listing);
+  const query = listing.q.trim();
+  // Another list asks again for what failed.
+  if (!known || fresh && listText.error) askListText(query);
+  inList = rows.map(({ doc }) => doc).filter(isThere);
+
+  const { input, title, filters, bar, table, rest } = listed;
+  title.textContent = listing.show;
+  input.placeholder = 'Find in ' + listing.show.toLowerCase();
+  input.setAttribute('aria-label', input.placeholder);
+  if (input.value !== listing.q) input.value = listing.q;
+
+  const focused = box.contains(document.activeElement) ? document.activeElement : null;
+  const [name, path, sorts] = [focused?.name, focused?.closest('tr')?.querySelector('[title]')?.title, focused?.dataset.sort];
+  const inBox = focused?.matches('input[type=checkbox]');
+  const fields = [...Object.entries(FILTERS).map(([key, filter]) => filterField(key, filter, offers(key), listing[key])),
+    query ? h('button', { name: 'replace', className: 'quiet', 'aria-haspopup': 'dialog', title: 'Put other words in their place, in all pages', onclick: () => replaceDialog(app.listing.q.trim()) }, 'Replace…') : null].filter(Boolean);
+  // A menu that stays the same stays open.
+  if (fields.length !== filters.children.length || fields.some((one, i) => one.textContent !== filters.children[i].textContent || one.value !== filters.children[i].value)) filters.replaceChildren(...fields);
+
+  const all = LISTS.find((one) => one.label === listing.show).keep;
+  const about = app.site.docs.filter(all);
+  const columns = [new Set(about.map(placeName)).size > 1 ? 'section' : null, about.some((doc) => doc.tags.length) ? 'tag' : null, new Set(about.flatMap((doc) => doc.authors ?? [])).size > 1 ? 'author' : null, about.some((doc) => doc.date || waits(doc)) ? 'date' : null].filter(Boolean);
+  // Posts come newest first by themselves.
+  const order = listing.sort ?? (listing.show === 'Posts' && !query ? '-date' : '');
+  const sorter = (by, label) => h('button', { className: 'quiet', 'data-sort': by, onclick: () => relist({ sort: order === by ? '-' + by : order === '-' + by ? by : by === 'date' ? '-date' : by }) }, label, order.endsWith(by) ? h('span', { 'aria-hidden': 'true' }, order[0] === '-' ? '↓' : '↑') : null);
+  const sorted = (by) => order === by ? 'ascending' : order === '-' + by ? 'descending' : undefined;
+  const head = { section: 'Where', tag: 'Tags', author: 'Author', date: 'Date' };
+  const every = h('input', { type: 'checkbox', name: 'every', onclick: () => {
+    if (inList.every((doc) => chosenPages.has(doc.path))) for (const doc of inList) chosenPages.delete(doc.path); else for (const doc of inList) chosenPages.add(doc.path);
+    markChosen();
+  } });
+  listed.every = every;
+  table.hidden = !rows.length;
+  table.replaceChildren(h('thead', {}, h('tr', {}, h('th', {}, every), h('th', { 'aria-sort': sorted('title') }, sorter('title', 'Title'), columns.includes('date') ? h('span', { className: 'when' }, sorter('date', 'Date')) : null),
+    ...columns.map((column) => h('th', { className: 'more', 'aria-sort': column === 'date' ? sorted('date') : undefined }, column === 'date' ? sorter('date', 'Date') : head[column])))),
+  h('tbody', {}, ...rows.slice(0, spot.count).map(({ doc, text }) => listingRow(doc, columns, text && marked(text, query)))));
+  const filtered = query || Object.keys(FILTERS).some((key) => listing[key] !== null);
+  const failed = query && listText.query === query ? searchTrouble(listText, () => { listText = { site: null, query: '', items: [] }; drawListing(); }) : null;
+  rest.replaceChildren(...[
+    rows.length > spot.count ? h('button', { name: 'more', className: 'quiet', onclick: () => { spot.count += LIST_STEP * 2; drawListing(); } }, 'Show ' + Math.min(rows.length - spot.count, LIST_STEP * 2) + ' more') : null,
+    failed,
+    !rows.length && known && !failed ? h('p', { className: 'muted' }, filtered ? 'No page matches.' : 'Nothing here.') : null,
+    !rows.length && known && filtered ? h('button', { name: 'clear', onclick: () => relist({ q: '', ...Object.fromEntries(Object.keys(FILTERS).map((key) => [key, null])) }) }, 'Show all of ' + listing.show.toLowerCase()) : null].filter(Boolean));
+  // A page that is not translated yet has a row, but nothing to select.
+  Object.assign(listed, { count: rows.length, total: about.length, all: inList.length === about.filter(isThere).length });
+  drawChoice();
+  markChosen(false);
+  if (focused && !focused.isConnected) {
+    const row = path && [...table.querySelectorAll('tbody [title]')].find((one) => one.title === path)?.closest('tr');
+    (row ? row.querySelector(inBox ? 'input' : 'a, button') : name ? box.querySelector('[name="' + CSS.escape(name) + '"]') : sorts ? [...box.querySelectorAll('[data-sort="' + sorts + '"]')].find((one) => one.checkVisibility()) : null)?.focus({ preventScroll: true });
+  }
+  if (!fresh) return;
+  box.scrollTop = spot.top;
+  // Back from a page, the keyboard is where it left the list.
+  const row = spot.opened && !document.activeElement?.matches('input, button, a, select') && [...table.querySelectorAll('tbody a')].find((one) => one.title === spot.opened);
+  if (row) row.focus({ preventScroll: true });
+}
+
+/** Bring the boxes and the line above the list in step with what is selected. */
+function markChosen(bar = true) {
+  const { every, table } = listed;
+  const count = inList.filter((doc) => chosenPages.has(doc.path)).length;
+  every.checked = count > 0 && count === inList.length;
+  every.indeterminate = count > 0 && count < inList.length;
+  every.disabled = !inList.length;
+  const label = every.checked ? 'Select none' : 'Select ' + (listed.all ? 'all ' : 'these ') + inList.length;
+  every.setAttribute('aria-label', label);
+  every.title = label;
+  for (const box of table.querySelectorAll('tbody input')) {
+    box.checked = chosenPages.has(box.value);
+    box.closest('tr').classList.toggle('chosen', box.checked);
+  }
+  if (bar) drawChoice();
+}
+
+/** The arrow keys go up and down in the list, on the titles or on the boxes. */
+function listingKey(event) {
+  if (event.key === 'Escape' && chosenPages?.size && !menu) { event.preventDefault(); stopChoosing(); return; }
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !/^Arrow(Up|Down)$/.test(event.key)) return;
+  const field = event.target === listed.input;
+  const row = event.target.closest('tbody tr');
+  if (!row && !(field && event.key === 'ArrowDown')) return;
+  event.preventDefault();
+  const to = field ? listed.table.querySelector('tbody tr') : event.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling;
+  if (to) to.querySelector(event.target.matches('[type=checkbox]') ? 'input' : 'a, button')?.focus(); else if (event.key === 'ArrowUp') listed.input.focus();
+}
+
+$('welcome').addEventListener('keydown', (event) => { if (app.listing) listingKey(event); });
+$('welcome').addEventListener('pointerdown', (event) => { if (app.listing && event.button === 0 && event.target.closest('a, button, input[type=checkbox]')) press(true); });
+// Shift selects instead of opening, as in the bar.
+$('welcome').addEventListener('click', (event) => {
+  const link = app.listing && event.target.closest('tbody a');
+  if (!link) return;
+  if (!event.shiftKey) { spots.get(listed.link).opened = link.title; return; }
+  const row = link.closest('tr');
+  event.preventDefault();
+  row.querySelector('input').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
+});
 
 // Replacing words in all pages. Every place is shown before anything changes, and each can be left out.
 
@@ -7490,6 +7795,8 @@ const app = {
   version: 0,
   /** The older version of the docs that is listed, or empty. */
   docs: '',
+  /** What the wide list shows, or null: see `listingAt`. */
+  listing: null,
   /** The language that is listed, or empty for the main one. */
   language: '',
   dirty: false,
@@ -7669,6 +7976,7 @@ const app = {
     this.site = site;
     this.docs = site.docs_version;
     this.language = site.language;
+    if (this.listing) Object.assign(this.listing, { docs: this.docs, lang: this.language });
     this.findBroken();
     $('site-title').textContent = this.site.title;
     $('trash').hidden = !this.site.trash;
@@ -7778,8 +8086,8 @@ const app = {
     if (this.pending()) this.dirty = true;
   },
 
-  /** Go to the start page. */
-  async close() {
+  /** Go to the start page, or to a list of pages. */
+  async close(listing = null) {
     const turn = ++this.turn;
     this.opening = false;
     await this.leave();
@@ -7787,6 +8095,20 @@ const app = {
     await this.followHeading();
     if (turn !== this.turn) return;
     this.forget();
+    setListing(listing);
+    if (listing && (listing.docs !== this.docs || listing.lang !== this.language)) {
+      frame.hidden = $('source').hidden = true;
+      const before = { docs: this.docs, language: this.language };
+      const { docs, lang } = listing;
+      Object.assign(this, { docs, language: lang });
+      try {
+        await this.loadSite();
+        if (turn === this.turn && docs !== this.docs) toast('The site has no version ' + docs + ' of the docs right now.');
+        if (turn === this.turn && lang !== this.language) toast('The site does not have the language ' + lang + ' right now.');
+      } catch (error) { Object.assign(this, before); Object.assign(listing, { docs: before.docs, lang: before.language }); toast(error.message); }
+      if (turn !== this.turn) return;
+      this.address();
+    }
     drawTree();
     drawDetails();
     welcome();
@@ -7809,8 +8131,8 @@ const app = {
 
   /** Name the open page in the address bar. A page that was not there yet becomes a step for the Back button. */
   address(step = false) {
-    const wanted = this.doc ? linkOf(this.doc.path) : '';
-    if (addressed() === (this.doc?.path ?? '')) return;
+    const wanted = this.doc ? linkOf(this.doc.path) : this.listing ? listingLink(this.listing) : '';
+    if (this.doc ? addressed() === this.doc.path : location.hash === wanted) return;
     history[step ? 'pushState' : 'replaceState'](null, '', wanted || location.pathname);
   },
 
@@ -7837,6 +8159,7 @@ const app = {
     this.dirty = false;
     this.conflict = false;
     $('notice').hidden = true;
+    setListing(null);
     $('welcome').hidden = true;
     this.address(true);
     if (doc.problem) this.mode = 'markdown';
@@ -8659,7 +8982,7 @@ const today = () => { const now = new Date(); return [now.getFullYear(), now.get
 function drawBar() {
   const { doc } = app;
   const entry = doc && app.site.docs.find((one) => one.path === doc.path);
-  document.title = (entry?.title ?? 'Editor') + ' · ' + app.site.title;
+  document.title = (entry?.title ?? app.listing?.show ?? 'Editor') + ' · ' + app.site.title;
   $('view').hidden = !doc?.url;
   if (doc?.url) $('view').href = app.site.at + addressOf(doc);
   const button = $('publish');
@@ -9326,14 +9649,13 @@ $('publish').onclick = () => {
   // On a phone there is only room for one of the two, so View comes back after a moment.
   setTimeout(() => { if (app.published) $('publish').classList.add('over'); }, 1500);
 };
-$('skip').onclick = () => { ($('welcome').hidden ? app.mode === 'visual' ? frame : $('source') : $('welcome').querySelector('button')).focus(); };
+$('skip').onclick = () => { ($('welcome').hidden ? app.mode === 'visual' ? frame : $('source') : $('welcome').querySelector('input, button')).focus(); };
 $('replace').onclick = () => replaceDialog($('filter').value.trim());
-$('select').onclick = () => { if (chosenPages) stopChoosing(); else startChoosing(); };
-$('new').onclick = () => newDialog(app.doc?.kind);
+$('as-list').onclick = () => { location.hash = listLink({ show: 'All pages', q: $('filter').value.trim() }); };
+$('new').onclick = () => newDialog(app.doc?.kind ?? { Pages: 'page', Docs: 'doc' }[app.listing?.show]);
 $('labels').onclick = () => labelsDialog();
 $('trash').onclick = () => trashDialog();
 $('broken').onclick = () => brokenDialog();
-$('show').onclick = () => openMenu(filterMenuItems(), $('show').getBoundingClientRect());
 $('filter').oninput = drawTree;
 // What a field of the details had when it was entered, or when it was last stored.
 let entered = {};
@@ -9348,12 +9670,15 @@ $('tree').onpointerdown = dragRow;
 $('tree').ondragstart = (event) => event.preventDefault();
 // Shift selects instead of opening, with the mouse and with Enter.
 $('tree').addEventListener('click', (event) => {
-  const row = event.shiftKey && !chosenPages && event.target.closest('a.page');
+  const row = event.shiftKey && !choosing() && event.target.closest('a.page:not(.door)');
   if (!row) return;
   event.preventDefault();
-  startChoosing(decodeURIComponent(row.getAttribute('href').slice(1)));
+  const path = decodeURIComponent(row.getAttribute('href').slice(1));
+  if (!app.listing) return startChoosing(path);
+  chosenPages.add(path);
+  markChosen();
 });
-$('sidebar').addEventListener('keydown', (event) => { if (event.key === 'Escape' && chosenPages && !menu && event.target !== $('filter')) { event.stopPropagation(); stopChoosing(); } });
+$('sidebar').addEventListener('keydown', (event) => { if (event.key === 'Escape' && choosing() && !menu && event.target !== $('filter')) { event.stopPropagation(); stopChoosing(); } });
 $('tree').onkeydown = (event) => { if (event.altKey) arrangeKey(event); else listKey(event); };
 // Tab comes back to where it left the list.
 $('tree').addEventListener('focusin', (event) => { if (event.target.matches('a, button, input')) oneStop(event.target); });
@@ -9395,8 +9720,10 @@ $('status').onclick = () => openMenu([
   { label: 'Editor colors…', run: () => colorsDialog() },
 ], $('status').getBoundingClientRect());
 addEventListener('hashchange', () => {
+  const listing = listingAt(location.hash);
+  if (listing) { if (innerWidth <= 760) document.body.classList.add('no-sidebar'); return void app.close(listing); }
   const path = addressed();
-  if (!path) { if (app.doc || app.opening) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
+  if (!path) { if (app.doc || app.opening || app.listing) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
 });
 addEventListener('resize', () => { hideTools(); placeHandle(); });
 document.addEventListener('visibilitychange', () => {
@@ -9445,7 +9772,9 @@ try {
   if (innerWidth <= 760) document.body.classList.add('no-sidebar');
   const start = addressed();
   if (app.site.error) app.notice(app.site.error);
-  if (start && (app.site.docs.some((doc) => doc.path === start) || whereIs(start)?.language || versionOf(start))) await app.open(start);
+  const list = listingAt(location.hash);
+  if (list) await app.close(list);
+  else if (start && (app.site.docs.some((doc) => doc.path === start) || whereIs(start)?.language || versionOf(start))) await app.open(start);
   else { app.address(); welcome(); }
 } catch (error) {
   app.notice(error.message);

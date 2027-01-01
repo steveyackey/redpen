@@ -169,3 +169,12 @@ test "authors: lists have them for every way a template asks" {
         assert ts.lists_authors == wanted
     }
 }
+
+test "authors: the names alone are those of the byline" {
+    let own = ["", "author: Ann", "author: ' Ann '", "author: [Ann, Bob, Ann]", "author: []", "author: ''", "author: {name: Eve, role: x}", "author: [{name: Bob}, Bob, 7]", "author: Nobody", "author: [[x]]"]
+    for site in ["Site", "", "  "] {
+        let cfg = au_config(AU_CONFIG)?
+        cfg.author = site.clone()
+        for front in own { assert std.text.join(author_names(cfg, parse_yaml_value(front)?), "|") == au_names(cfg, front)? }
+    }
+}

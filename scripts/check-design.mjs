@@ -212,6 +212,7 @@ try {
     const STATES = {
       start: async () => { await open(`${editor}?n=${++nth}`, "!document.getElementById('welcome').hidden"); },
       page,
+      list: async () => { await open(`${editor}?n=${++nth}#?show=Posts`, "!!document.querySelector('#welcome tbody')"); await run("document.querySelector('#welcome tbody input').click()"); },
       // The buttons beside the block under the mouse.
       handle: async () => {
         await page();

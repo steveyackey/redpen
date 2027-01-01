@@ -76,7 +76,7 @@ try {
   await click('document.querySelectorAll("#dialog .places .whole input")[0]');
   await ready("Replace 4 places");
   await press("Enter", "Enter", 13);
-  await soon("the words are replaced", () => read("docs/acme.md").includes("Install Zoom"));
+  await soon("the words are replaced", () => read("docs/acme.md").includes("Install Zoom") && !read("docs/more.md").includes("#install-acme"));
   expect("the files", now(), {
     "docs/acme.md": PAGES["docs/acme.md"].replace("title: Acme", "title: Zoom*").replace("\nAcme is", "\nZoom* is").replace("**Acme**", "**Zoom\\***").replace("Install Acme", "Install Zoom*"),
     "docs/more.md": PAGES["docs/more.md"].replace("#install-acme", "#install-zoom"),
@@ -112,7 +112,7 @@ try {
   expect("nothing to look for", [await rows(), await run(`return ${action}.disabled`)], [[], true]);
   await press("Escape", "Escape", 27);
   await run('const f = document.querySelector("#filter"); f.value = ""; f.dispatchEvent(new Event("input"));');
-  expect("the button goes with the search", await run('return document.querySelector("#replace").hidden'), true);
+  expect("the button goes with the search", await run('return document.querySelector("#replace").checkVisibility()'), false);
 } catch (error) {
   expect("the check", error.message, "no error");
 }

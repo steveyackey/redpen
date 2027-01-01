@@ -81,6 +81,7 @@ priv fn doc_entry(p: Preview, d: Doc, originals: Map<str, Doc>) -> Value {
     m.insert("date", Value.Str(d.date_iso.clone()))
     m.insert("tags", Value.List(strings_to_values(d.tags)))
     m.insert("categories", Value.List(strings_to_values(d.categories)))
+    if d.kind is .Post { m.insert("authors", Value.List(strings_to_values(author_names(p.cfg, d.extra)))) }
     m.insert("series", value_get(d.extra, "series"))
     m.insert("order", value_get(d.extra, "order"))
     m.insert("section", Value.Str(if d.kind is .Doc { parent_rel(d.source).clone() } else { "" }))
@@ -642,7 +643,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
             return json_reply(200u16, m)
         }
         if action == "last" { return answer_to(p, query_value(r.query, "id")) }
-        if action == "text" { return find_text(p, query_value(r.query, "q")) }
+        if action == "text" { return find_text(p, query_value(r.query, "q"), if query_value(r.query, "all") == "1" { MAX_FOUND } else { EDIT_FOUND }) }
         if action == "code" { return code_name_reply(query_value(r.query, "name")) }
         if action == "image" { return image_info(p, query_value(r.query, "url")) }
         if action == "hash" {
