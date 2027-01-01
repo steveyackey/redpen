@@ -74,7 +74,7 @@ try {
     await page.open(`http://127.0.0.1:${EDIT}/_redpen/edit#content/posts/${DEMO.post}.md`, 1200, 800, 3, 2500);
     // A new line after the first paragraph, then "/" to open the insert menu. Also where the title is, for the pen's line.
     const title = await page.run(`(() => {
-      const frame = document.querySelector("iframe"), view = frame.contentWindow, doc = view.document;
+      const frame = document.querySelector("#page"), view = frame.contentWindow, doc = view.document;
       const heading = doc.createRange(), outer = frame.getBoundingClientRect();
       heading.selectNodeContents(doc.querySelector("h1"));
       const box = heading.getBoundingClientRect();

@@ -1,7 +1,7 @@
 ---
 title: "redpen"
 description: "redpen is a static site generator for docs, sites, and blogs, written in Blood."
-updated: "2026-12-30"
+updated: "2027-01-01"
 ---
 
 {{< hero >}}
@@ -57,7 +57,7 @@ For macOS 15 or later on Apple silicon, Linux on x86_64 or arm64, and 64-bit Win
 
 `redpen edit` opens your site in a visual editor. Write on the page, add your own components from a menu, and fill in a form beside them. redpen saves plain Markdown files, ready for git. [Visual editor guide](../docs/guides/editor.md)
 
-{{< editor-clip alt="A short clip of the redpen visual editor, without sound. Someone types a sentence in a post, types a slash to insert a component, and fills in its form while the card on the page changes. Then the Markdown button shows the same post as a plain text file." >}}
+{{< editor-clip alt="A short clip of the redpen visual editor, without sound. Someone types a sentence in a post, types a slash to insert a component, and fills in its form while the card on the page changes. Then the Markdown button shows the same post as a plain text file." caption="Type a sentence, insert a component with /, fill in its form, and look at the Markdown behind it." >}}
 
 {{< star >}}
 redpen is free and open source. A star helps other people find it.
