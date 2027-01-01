@@ -8,7 +8,7 @@
 | `docs_dir` | `content/docs` | Docs collection root; docs mode activates when it has Markdown |
 | `templates_dir` / `static_dir` / `output_dir` | `templates` / `static` / `public` | Paths relative to site root |
 | `languages`, `ui` | none | Languages of the site, the main one first: `[en, de]`, or `{code: de, name: Deutsch}`. Let `redpen new translation` write it; see [Translations](content.md#translations). `ui` changes words of the theme on such a site; for one language, `languages: [de]` turns them on |
-| `redpen` | none | The release the site was last updated to. Only `redpen update` changes it: don't raise or delete it to get a build through, update redpen instead. A deploy workflow needs this version or a newer one |
+| `redpen` | none | The release the site was last updated to. Only `redpen update` changes it: don't raise or delete it to get a build through, update redpen instead. A deploy workflow needs this version or a newer one; on GitHub, `uses: steveyackey/redpen@v0.39.0` installs this one |
 | `hooks` | none | Programs to run before and after a build; see [Hooks](#hooks) |
 | `blog_path` | `blog` | URL prefix for posts and the blog index; empty disables the blog index |
 | `blog_title` | `Blog` | Synthetic blog index title |
@@ -17,6 +17,7 @@
 | `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 60 visible docs, then `section` if the templates use `section.collapsed` |
 | `docs_versions` | none | Versions of the docs, the current one first: `["2.0", "1.0"]`. Older ones are in `content/docs-versions/<name>/`. Let `redpen new version` write it; see [Versions](content.md#versions-of-the-docs) |
 | `docs_description` | `Documentation` | Fallback docs index description |
+| `edit_url` | none | "Edit this page" on docs pages: where the repository is edited, with the folder of the site at the end, such as `https://github.com/you/app/edit/main/website/`. In frontmatter, another address or `false`, for example on pages that a hook writes |
 | `feed_path` | `feed.xml` | Empty disables the feed |
 | `excerpt_length` | `240` | Auto-excerpt length in bytes |
 | `drafts` | `false` | Include drafts in builds |
@@ -31,6 +32,7 @@
 | `page_script` | `false` | One deferred script: search panel on every page and copy buttons |
 | `allowed_scripts` | `[]` | Script files that `redpen audit` accepts besides redpen's own: `/js/tabs.js` or full `https://` addresses. Never inline code |
 | `fingerprint` | not set | Pages load CSS, JS, icons, and images with a version that follows the content (`/style.css?v=HASH`), so a changed file with the same name reaches readers; never write such versions by hand. Not covered: files that a stylesheet names, modules, fonts, and videos: rename those when they change. `false` turns it off. `true`: from `/_assets/` under content-hashed names, cached for a year via `_headers` |
+| `phone_images` | `true` | Builds make copies of wide images for phones (828 and 1320 pixels) in `/_assets/` of the output, never in `static/`. Images with a class, id, style, or `data-` attribute of their own get none; a script that changes `src` of another image must remove its `srcset`. `false` turns it off |
 | `sitemap`, `robots`, `llms`, `markdown_mirrors`, `headers_file` | `true` | Toggle generated outputs |
 | `allow_ai_crawlers` | `true` | `false` disallows AI crawlers in `robots.txt`; `allow_ai_training` and `allow_ai_search` override it for one kind |
 | `image`, `image_alt` | `""` | Social card for pages without their own |

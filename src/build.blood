@@ -48,6 +48,10 @@ struct SiteBuild {
     pictures: Map<str, str>
     /// Output paths of the pages with an image that `size_images` gave a size.
     sized: Set<str>
+    /// Static files that pages show as images. Only the main language has them, and only in a build.
+    shown: Set<str>
+    /// The copies for phones, by static file, for `with_pictures`.
+    phones: Map<str, PhoneImage>
     /// Static files that an alias names. They stay reachable.
     kept_files: Set<str>
     /// For `with_fingerprints`, by URL. Empty in a preview, where nothing is cached.
@@ -143,6 +147,8 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
         b.fingerprints = static_fingerprints("$root/${b.cfg.static_dir}", b.path, b.cfg.fingerprint)?
         for mark in b.fingerprints.values() { if is_copy(mark) { b.path.known.insert(encode_file_path(mark)) } }
     }
+    let phone_plans: Vec<PhonePlan> = if b.cfg.phone_images && trial is .None { phone_plans("$root/${b.cfg.static_dir}", b.shown, b.pictures) } else { Vec.new() }
+    for p in phone_plans { for rel in p.all_names() { b.path.known.insert("/$rel") } }
     share_with_languages(mut b)
     if placed {
         place_copies(mut b)
@@ -162,11 +168,15 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
     if trial is .None {
         planned.append_move(move copied)
         for hashed in b.fingerprints.values() { if is_copy(hashed) { planned.push(hashed[1u64..hashed.len()].clone()) } }
+        for p in phone_plans { planned.append_move(p.all_names()) }
+        if !phone_plans.is_empty() { planned.push(PHONE_RECORD.clone()) }
         added = missing_paths(out_root, old_manifest, planned)?
     }
     errdefer record_added(out_root, old_manifest, added)
     let out = empty_output(out_root)
 
+    b.phones = write_phone_images("$root/${b.cfg.static_dir}", phone_plans, old_manifest, mut out)?
+    for i in 0..b.languages.len() { b.languages[i].phones = b.phones.clone() }
     run_jobs(b, jobs, mut out)?
     write_fingerprinted(b, "$root/${b.cfg.static_dir}", mut out)?
 
@@ -317,6 +327,7 @@ priv fn site_problems(b: SiteBuild) -> Vec<str> {
     }
     for why in setting_problems(b.cfg) { problems.push(why.clone()) }
     problems.append_move(site_api_problems(b))
+    problems.append_move(edit_problems(b))
     if b.ts.components.len() > 0u64 {
         for docs in [b.posts.view_of(), b.pages.view_of()] { component_problems(docs, mut problems) }
         for s in b.sets {
@@ -411,6 +422,7 @@ priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>, si
     }
     let sized: Set<str> = Set.new()
     let sized_there: Vec<Set<str>> = Vec.new()
+    let shown: Set<str> = Set.new()
     if sizes {
         let known: Map<str, Option<(u64, u64)>> = Map.new()
         let static_dir = "$root/${cfg.static_dir}"
@@ -423,9 +435,14 @@ priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>, si
             sized_there.push(own)
         }
     }
+    if sizes && cfg.phone_images {
+        for docs in [posts.view_of(), pages.view_of(), docs.view_of()] { shown_images(docs, at, mut shown) }
+        for docs in translations { shown_images(docs, at, mut shown) }
+    }
     let b = derive_site(cfg, ts, posts, pages, docs)
     b.apis = apis
     b.sized = sized
+    b.shown = shown
     b.unlisted = unlisted_versions(root, b.cfg)
     b.unlisted_languages = unlisted_languages(root, b.cfg)
     add_languages(mut b, translations)
@@ -513,6 +530,8 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
         writers: std.sync.Semaphore.new(MAX_WRITERS),
         pictures: Map.new(),
         sized: Set.new(),
+        shown: Set.new(),
+        phones: Map.new(),
         kept_files: Set.new(),
         fingerprints: Map.new(),
         path: path,
@@ -1075,7 +1094,9 @@ priv fn run_jobs(b: SiteBuild, jobs: Vec<Job>, mut out: SiteOutput) needs { std.
 }
 
 priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) needs { std.sys.Fs } fails { std.sys.IoError, TemplateError } {
-    html = with_pictures(html, b.pictures)
+    // Static files are at the top, above the folder of a language.
+    let top = if b.path.language is .Some(l) { l.top.clone() } else { b.path.at.clone() }
+    html = with_pictures(html, b.pictures, b.phones, PhonePage { rel: rel.clone(), at: top.clone() })
     if !out.as_written { html = with_reachable_content(html) }
     if b.cfg.page_script && !out.as_written { html = with_code_boxes(html) }
     if b.sized.contains(rel) { html = with_image_shape(html) }
@@ -1083,8 +1104,6 @@ priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) n
     if b.has_api { html = with_api_style(html) }
     if b.has_playground { html = with_play_parts(html) }
     if b.has_api { html = with_api_script(html, b.cfg.page_script) }
-    // Static files are at the top, above the folder of a language.
-    let top = if b.path.language is .Some(l) { l.top.clone() } else { b.path.at.clone() }
     if !b.fingerprints.is_empty() { html = with_fingerprints(html, b.fingerprints, mut out.used, rel, top, b.prefix) }
     let from = "/$rel"
     if !out.at_top { html = b.path.html(html, from) } else if b.own > 0u64 {
@@ -1134,7 +1153,7 @@ priv fn emit_markdown(b: SiteBuild, mut out: SiteOutput, path: str, body: str) n
 }
 
 priv fn doc_page(b: SiteBuild, d: Doc) -> Value {
-    in_language(b, d, doc_page_value_with_toc(d, b.cfg.base_url, b.cfg.markdown_mirrors, b.cfg.toc, b.cfg.tags_path, b.cfg.categories_path))
+    in_language(b, d, with_edit_link(b.cfg, d, doc_page_value_with_toc(d, b.cfg.base_url, b.cfg.markdown_mirrors, b.cfg.toc, b.cfg.tags_path, b.cfg.categories_path)))
 }
 
 priv fn home_template(b: SiteBuild) -> str { if b.home is .Some(d) && !d.template.is_empty() && d.template != "page.html" { d.template.clone() } else { "index.html" } }

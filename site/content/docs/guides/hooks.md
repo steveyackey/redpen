@@ -44,6 +44,8 @@ Where nobody can answer, such as in a deploy workflow or with `--json`, pass `--
 redpen build --hooks
 ```
 
+With [redpen's GitHub action](deploying.md#the-github-action), set `hooks: true`.
+
 Without a yes or `--hooks`, `redpen build` stops with exit code `1`, because the site would be incomplete. `redpen serve` and `redpen edit` show the site without the hooks, and say so.
 
 ## While you write

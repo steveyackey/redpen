@@ -678,6 +678,28 @@ test "without a blog and posts, a site has no page of tags and no list of posts"
     }
 }
 
+/// The headings of the sections in `llms.txt` or `llms-small.txt`, but for the one of the feeds.
+priv fn llms_headings(small: bool, posts: Vec<Doc>, pages: Vec<Doc>, docs: Vec<Doc>) -> str {
+    let sections: Vec<DocsSection> = [docs_section("s", docs.clone(), "docs", .None, "")]
+    let text = if small { llms_small_txt(default_config(), posts, pages, sections, .None) } else { llms_txt_with_docs(default_config(), posts, pages, sections, .None) }
+    assert !text.contains(" yet.") && !text.contains("\n\n\n")
+    std.text.join([line.clone() for line in text.lines() if line.starts_with("## ") && !line.contains("Feeds")], " ")
+}
+
+test "llms.txt and llms-small.txt leave out a section with nothing in it" {
+    let shown: Vec<Doc> = [doc_from_source_with(.Doc, "s/a.md", "---\ntitle: A\n---\nText.\n", "docs", 160u64, false, TemplateSet.new())?]
+    let unlisted: Vec<Doc> = [doc_from_source_with(.Doc, "s/b.md", "---\ntitle: B\nllms: false\n---\nText.\n", "docs", 160u64, false, TemplateSet.new())?]
+    let none: Vec<Doc> = Vec.new()
+    for small in [false, true] {
+        assert llms_headings(small, none, none, none) == ""
+        assert llms_headings(small, unlisted, unlisted, unlisted) == ""
+        assert llms_headings(small, shown, none, none) == "## Posts"
+        assert llms_headings(small, none, none, shown) == "## Docs"
+        assert llms_headings(small, none, shown, none) == "## Pages"
+        assert llms_headings(small, shown, shown, shown) == "## Posts ## Docs ## Pages"
+    }
+}
+
 test "without a blog and posts, the page of tags stays when anything links to it" {
     for (path, text) in [
         ("templates/404.html", "<h1>No</h1><a href=\"/tags/\">Tags</a>"),
