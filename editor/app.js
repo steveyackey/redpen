@@ -257,6 +257,7 @@ const app = {
     this.site = site;
     this.docs = site.docs_version;
     this.language = site.language;
+    if (root?.isConnected && !app.viewing) redrawDiagrams();
     if (this.listing) Object.assign(this.listing, { docs: this.docs, lang: this.language });
     this.findBroken();
     $('site-title').textContent = this.site.title;
@@ -1589,7 +1590,7 @@ function insertItems() {
   return [
     block('Heading', key('## '), turn('h2'), 'h2 title'), block('Smaller heading', '### ', turn('h3'), 'h3'),
     block('Bulleted list', '- ', turn('ul'), 'ul bullets'), block('Numbered list', '1. ', turn('ol'), 'ol'), block('Checklist', '[] ', turn('todo'), 'todo tasks'),
-    block('Quote', '> ', turn('quote'), 'blockquote'), block('Footnote', 'A numbered note', () => { const piece = insertNote(); if (piece) editNote(piece, true); }, 'note reference annotation'), ...(hasFormulas() ? [block('Formula', '$x^2$', () => { const piece = insertFormula(); if (piece) editFormula(piece, true); }, 'math equation tex latex')] : []), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
+    block('Quote', '> ', turn('quote'), 'blockquote'), block('Footnote', 'A numbered note', () => { const piece = insertNote(); if (piece) editNote(piece, true); }, 'note reference annotation'), ...(hasFormulas() ? [block('Formula', '$x^2$', () => { const piece = insertFormula(); if (piece) editFormula(piece, true); }, 'math equation tex latex')] : []), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'), ...(hasDiagrams() ? [block('Diagram', 'In Mermaid', insertDiagram, 'mermaid flowchart chart graph sequence pie')] : []),
     { label: 'Image', hint: 'Upload a picture', group: 'Blocks', words: 'photo picture', run: chooseImage },
     { label: 'Table', hint: 'Rows and columns', group: 'Blocks', words: 'grid', run: () => insertBlocks([newTable()]) },
     { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); writeAfter(rule); } },

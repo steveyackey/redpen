@@ -1,0 +1,311 @@
+/// Diagrams: how each kind is drawn, what is said about a mistake, and where the source of one goes.
+namespace redpen
+
+priv fn di_set() -> TemplateSet {
+    let ts = TemplateSet.new()
+    ts.diagrams = true
+    ts
+}
+
+priv fn di_html(body: str) -> str { render_markdown_with(body, false, di_set()) }
+
+priv fn di_block(src: str) -> str { "```mermaid\n$src\n```\n" }
+
+priv fn di_drawn(src: str) -> str { match diagram_html(src) { .Ok(html) => html, .Err(why) => "! $why" } }
+
+/// The texts of a drawing in order, or what is wrong with it.
+priv fn di_words(src: str) -> str {
+    match diagram_html(src) {
+        .Err(why) => "! $why",
+        .Ok(html) => {
+            let out: Vec<str> = Vec.new()
+            let at: u64 = 0u64
+            while find_from(html, at, "<text") is .Some(from) {
+                let start = (find_from(html, from, ">") ?? break) + 1u64
+                at = find_from(html, start, "</text>") ?? break
+                out.push(html[start..at].clone())
+            }
+            std.text.join(out, " | ")
+        },
+    }
+}
+
+/// Each tag of a drawing has its end, in order, and nothing in it can run or load.
+priv fn di_whole(html: str) -> bool {
+    let open: Vec<str> = Vec.new()
+    let at: u64 = 0u64
+    while find_from(html, at, "<") is .Some(from) {
+        at = find_from(html, from, ">") ?? return false
+        let tag = html[from + 1u64..at].clone()
+        let name = tag[0u64..tag.find(" ") ?? tag.len()].clone()
+        if name.starts_with("/") {
+            let last = try { open.pop()? } catch { std.NotFound { .. } => return false }
+            if "/$last" != name { return false }
+        } else {
+            if !" div svg g rect path line polyline polygon circle ellipse text tspan ".contains(" ${name.replace("/", "")} ") { return false }
+            for never in [" href", " on", "url(", "javascript:"] { if tag.replace(" aria-label=", "").contains(never) && !tag.contains("aria-label") { return false } }
+            if !tag.ends_with("/") { open.push(name) }
+        }
+    }
+    open.is_empty()
+}
+
+test "diagrams: each kind is drawn with its words (D1)" {
+    for (src, wanted) in [
+        ("flowchart TD\n  A[Write] -->|yes| B{Ready?}", "yes | Write | Ready?"),
+        ("graph LR\n  a --> b", "a | b"),
+        ("sequenceDiagram\n  A->>B: Hi", "Hi"),
+        ("stateDiagram-v2\n  [*] --> Draft", "Draft"),
+        ("classDiagram\n  Animal <|-- Duck", "Animal"),
+        ("pie\n  \"Ham\" : 1\n  \"Egg\" : 3", "Ham"),
+        ("%% why\nflowchart TD\n  A[Größe 日本] --> B", "Größe 日本"),
+    ] {
+        let words = di_words(src)
+        for one in wanted.split(" | ") { std.test.assert_eq("$src\n$words", "${words.contains(one)}", "true") }
+        let html = di_drawn(src)
+        assert di_whole(html) && !html.contains("<script") && !html.contains("#010a") && !html.contains("#f1fa") && html.contains("var(--text,")
+    }
+}
+
+test "diagrams: a mistake is named with its line, and nothing is left out without a word (D2)" {
+    for (src, wanted) in [
+        ("", "it is empty"),
+        ("gantt\n  title A", "redpen doesn't draw `gantt`. It draws `flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, and `pie`"),
+        ("flowchart TD\n  A[Open --> B", "line 2 of the diagram: "),
+        ("flowchart TD\n  A\n  style A fill:#f00,stroke-width:2px; click A x", "line 3 of the diagram: redpen doesn't draw what `click`"),
+        ("flowchart TD\n  A\n  classDef a fill:#f00,stroke-width:4px; class A nope", "line 3 of the diagram: there is no `classDef nope`"),
+        ("flowchart TD\n  A[5\" pipe] --> B\n  click A x", "line 3 of the diagram: redpen doesn't draw what `click`"),
+        ("flowchart TD\n  accDescr: a set {1, 2\n  A --> B\n  click A x", "line 4 of the diagram: redpen doesn't draw what `click`"),
+        ("flowchart TD\n  A\n  style A stroke-width:thick", "line 3 of the diagram: redpen doesn't know the width `thick`"),
+        ("sequenceDiagram\n  A->>B: see #abcxyz; link A: B @ c", "line 2 of the diagram: redpen doesn't draw what `link`"),
+        ("sequenceDiagram\n  rect steelblue\n  A->>B: Hi\n  end", "line 2 of the diagram: redpen doesn't know the color `steelblue`"),
+        ("sequenceDiagram\n  Link Service->>DB: query\n  DB->>A: ok", "line 2 of the diagram: a name can't start with `Link`"),
+        ("sequenceDiagram\n  Create Order->>B: hi", "line 2 of the diagram: a name can't start with `Create`"),
+        ("sequenceDiagram\n  Title Service->>B: hi\n  A->>B: Hi", "line 2 of the diagram: a name can't start with `Title`"),
+        ("sequenceDiagram\n  participant Properties API\n  A->>B: Hi\n  Properties API-->>A: back", "line 4 of the diagram: a name can't start with `Properties`"),
+        ("flowchart TD\n  A --> B\n  style A, B fill:#fff", "line 3 of the diagram: `style` takes one box"),
+        ("flowchart TD\n  A\n  style A fill:#fff,bold", "line 3 of the diagram: redpen doesn't draw `bold`"),
+        ("stateDiagram-v2\n  state A { scale 3 }", "line 2 of the diagram: redpen doesn't draw what `scale`"),
+        ("classDiagram\n  class A { +x } link A \"u\"", "line 2 of the diagram: redpen doesn't draw what `link`"),
+        ("stateDiagram-v2\n  A --> B\n  SCALE 350 width", "line 3 of the diagram: redpen doesn't draw what `SCALE`"),
+        ("stateDiagram-v2\n  A --> B\n  CLASS A hot", "line 3 of the diagram: there is no `classDef hot`"),
+        ("pie\n  \"A\" : 1\n  \"A \" : 5", "line 3 of the diagram: there are two slices"),
+        ("flowchart TD\n  A --> B\n  click\tA \"https://x.y\"", "line 3 of the diagram: redpen doesn't draw what `click` asks for. Take the line out"),
+        ("flowchart TD\n  A --> B; linkStyle 0 stroke:red", "line 2 of the diagram: redpen doesn't draw what `linkStyle` asks for"),
+        ("flowchart TD\n  A\n  style A fill:steelblue", "line 3 of the diagram: redpen doesn't know the color `steelblue`"),
+        ("flowchart TD\n  A\n  style A fill:#fff,opacity:0.5", "line 3 of the diagram: redpen doesn't draw `opacity`"),
+        ("flowchart TD\n  A:::big --> B", "line 2 of the diagram: there is no `classDef big`"),
+        ("stateDiagram-v2\n  A --> B\n  class A hot", "line 3 of the diagram: there is no `classDef hot`"),
+        ("stateDiagram-v2\n  A --> B\n  scale 350 width", "line 3 of the diagram: redpen doesn't draw what `scale` asks for"),
+        ("classDiagram\n  class A:::big", "line 2 of the diagram: redpen doesn't draw what `:::` asks for"),
+        ("classDiagram\n  class A\n  style A fill:#fff", "line 3 of the diagram: redpen doesn't draw what `style` asks for"),
+        ("sequenceDiagram\n  A->>B: Hi\n  Link A: Board @ https://x.y", "line 3 of the diagram: redpen doesn't draw what `Link` asks for"),
+        ("sequenceDiagram\n  create participant B\n  A->>B: Hi", "line 2 of the diagram: redpen doesn't draw what `create` asks for"),
+        ("sequenceDiagram\n  autonumber 10 5\n  A->>B: Hi", "line 2 of the diagram: redpen numbers messages from 1"),
+        ("sequenceDiagram\n  participant A@{ \"type\": \"database\" }\n  A->>B: Hi", "line 2 of the diagram: redpen draws every participant the same way"),
+        ("pie\n  \"A\" : 1\n  \"A\" : 5", "line 3 of the diagram: there are two slices with the name"),
+    ] {
+        let why = match diagram_html(src) { .Ok(_) => "drawn", .Err(why) => why }
+        std.test.assert_eq("$why\n$wanted", why.starts_with(wanted), true)
+        assert diagram_problem(di_html("```MERMAID\n$src\n```")).is_some()
+        let html = di_html(di_block(src))
+        std.test.assert_eq(html, diagram_problem(html) ?? "", "a diagram can't be drawn: $why")
+        assert html.contains(DIAGRAM_CODE) && !html.contains(DIAGRAM_START)
+    }
+    // Words that only look like one of those.
+    for src in [
+        "flowchart TD\n  A --> B\n  style A fill:#f00; style B fill:#0f0",
+        "graph TD;A-->B;classDef a fill:#fff;classDef b fill:#000;class A a;class B b",
+        "flowchart LR\n  A:::x-.->B\n  classDef x fill:#f00",
+        "flowchart LR\n  A\n  classDef a, b fill:#f00,stroke-dasharray: 5, 5\n  class A b",
+        "flowchart LR\n  A[x:::y] --> B",
+        "stateDiagram-v2\n  A : uses x:::y here\n  NOTE right of A\n    click it\n  End Note",
+        "stateDiagram-v2\n  A --> B\n  ClassDef hot fill:#f00\n  class A hot",
+        "stateDiagram-v2\n  scale --> click",
+        "classDiagram\n  A --> B : uses :::x",
+        "classDiagram\n  class\tA {\n    style String\n  }",
+        "flowchart TD\n  A[click here] --> B",
+        "sequenceDiagram\n  A->>B: link it",
+        "flowchart LR\n  A[\"first; click here\"] --> B",
+        "flowchart LR\n  A --> B %% todo; click A later",
+        "flowchart LR\n  accDescr {\n  One\n  click around\n  }\n  A --> B",
+        "stateDiagram-v2\n  [*] --> A\n  note right of A\n    click it twice\n  end note",
+        "classDiagram\n  class Shape {\n    style String\n    link URL\n  }",
+        "classDiagram\n  class A\n  %% use ::: later\n  A : ok",
+        "flowchart LR\n  A:::big-->B\n  classDef big,small fill:red,stroke:rgb(1,2,3),stroke-width:2px,color:#fff",
+        "flowchart LR\n  A & B --> C\n  classDef default fill:none\n  class A,B default",
+        "stateDiagram-v2\n  A --> B\n  classDef hot fill:#f00\n  class A hot",
+        "sequenceDiagram\n  title A well-known way: in->out\n  A->>B: Hi\n  activate B\n  Note over A: a->b\n  B-->>A: 1\n  deactivate B", "sequenceDiagram\n  autonumber\n  A->>B: Hi",
+        "---\ntitle: Way\n---\nflowchart LR\n  A --> B",
+    ] { std.test.assert_eq("$src\n${di_words(src)}", di_words(src).starts_with("!"), false) }
+}
+
+test "diagrams: people who don't see one hear what it says (D3)" {
+    for (src, wanted) in [
+        ("flowchart LR\n  A[One & two] --> B[\"Say hi\"]", "One &amp; two, Say hi"),
+        ("flowchart LR\n  accTitle: The way\n  A --> B", "The way"),
+        ("pie title Lunch\n  \"Ham\" : 1", "Lunch"),
+        ("flowchart LR\n  accTitle : The way\n  accDescr: From A to B\n  A --> B", "The way. From A to B"),
+        ("flowchart LR\n  accDescr {\n    Two\n    lines\n  }\n  A --> B", "A, B. Two lines"),
+    ] { std.test.assert_eq(src, di_drawn(src).split("aria-label=\"")[1u64].split("\"")[0u64].clone(), wanted) }
+}
+
+test "diagrams: words on a color of their own can be read (D4)" {
+    for (src, word, ink) in [
+        ("flowchart TD\n  A[Box] --> B[Other]\n  style A fill:#fde68a", "Box", "#000000"),
+        ("flowchart TD\n  A[Box] --> B[Other]\n  style A fill:#111827", "Box", "#ffffff"),
+        ("flowchart TD\n  A{Box} --> B[Other]\n  style A fill:#111827", "Box", "#ffffff"),
+        ("flowchart TD\n  A[Box] --> B[Other]\n  style A fill:#111827", "Other", "var(--text,CanvasText)"),
+        ("flowchart TD\n  A[Box]\n  style A fill:#111827,color:#ff0000", "Box", "#ff0000"),
+        // Nothing, or nearly nothing, behind them: the page decides.
+        ("flowchart TD\n  A[Box]\n  style A fill:none", "Box", "var(--text,currentColor)"),
+        ("flowchart TD\n  A[Box]\n  style A fill:#ff000020", "Box", "var(--text,currentColor)"),
+        ("flowchart TD\n  subgraph S[Group]\n  A[Box]\n  end\n  style S fill:#111827", "Group", "#ffffff"),
+        ("flowchart TD\n  subgraph S[Group]\n  A[Box]\n  end\n  style S fill:#111827", "Box", "var(--text,CanvasText)"),
+        // Without the colors of the theme, words on the page have its color, and words in a box that of the box.
+        ("sequenceDiagram\n  A->>B: Hi", "Hi", "var(--text,currentColor)"),
+        ("sequenceDiagram\n  rect rgb(10,10,60)\n  A->>B: Hi\n  end", "Hi", "#ffffff"),
+    ] {
+        let html = di_drawn(src)
+        let at = find_from(html, 0u64, ">$word</text>") ?? 0u64
+        let tag = html[html[0u64..at].rfind("<text") ?? 0u64..at].clone()
+        std.test.assert_eq("$src\n$tag", tag.contains("fill=\"$ink\""), true)
+    }
+}
+
+test "diagrams: only code in that language is one, wherever it stands (D1, D5)" {
+    let flow = "flowchart LR\n  A --> B"
+    for body in [di_block(flow), "~~~mermaid\n$flow\n~~~", "- Item\n\n  ```mermaid\n  flowchart LR\n    A --> B\n  ```", "> ```mermaid\n> graph LR\n>   A --> B\n> ```", "```Mermaid\n$flow\n```", "```MerMAID\n$flow\n```", "```mermaid title=\"Way\"\n$flow\n```", "{{< note >}}\n${di_block(flow)}{{< /note >}}"] {
+        let html = di_html(body)
+        std.test.assert_eq("$body\n$html", "${html.contains("<svg")} ${without_diagram_sources(html, false).contains("--&gt;")}", "true false")
+    }
+    let titled = di_html("```mermaid title=\"Way\"\n$flow\n```")
+    std.test.assert_eq(titled, titled.contains(">Way</"), true)
+    for body in ["```\n$flow\n```", "```text\n$flow\n```", "```mermaid-js\n$flow\n```", "`mermaid`", "````md\n${di_block(flow)}````"] { std.test.assert_eq(body, di_html(body), render_markdown_with(body, false, TemplateSet.new())) }
+}
+
+test "diagrams: they keep the direction that they ask for (D1)" {
+    let html = di_drawn("flowchart LR\n  A[Write the text] --> B[Review the text] --> C[Build the site] --> D[Check the links] --> E[Publish it]")
+    let size = html.split("viewBox=\"0 0 ")[1u64].split("\"")[0u64].split(" ")
+    assert std.text.len(size[0u64]) > std.text.len(size[1u64])
+}
+
+test "diagrams: without the setting nothing changes (D5)" {
+    assert !has_diagrams(Value.Null)
+    for (text, wanted) in [("diagrams: true", true), ("diagrams: false", false), ("diagrams: yes please", false), ("diagrams: {a: 1}", false)] { assert has_diagrams(parse_yaml_value(text)?) == wanted }
+    assert !render_markdown_with(di_block("flowchart LR\n  A --> B"), false, TemplateSet.new()).contains("redpen:")
+}
+
+test "diagrams: a site has them on its pages, with the style only there, and nothing else changes (D1, D2, D5, D6)" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        assert cli_test_new_site("/site") == 0u8
+        let head = "---\ntitle: Flow\ndate: 2026-01-02\n---\n\nSo:\n\n"
+        let post = "$head${di_block("flowchart LR\n  A[Left] --> B[Right]")}"
+        std.sys.write_text("/site/content/posts/flow.md", post)?
+        assert cli_test_run(["build", "/site"]).0 == 0u8
+        // Off, it is code, and the check says how to draw it.
+        let page = "/site/public/blog/flow/index.html"
+        assert std.sys.Fs.read_text(page)?.contains("A[Left] --&gt; B[Right]")
+        assert cli_test_run(["check", "/site"]).1.contains("write `diagrams: true` in `site.yaml`")
+        let about = std.sys.Fs.read_text("/site/public/about/index.html")?
+        let setting = std.sys.Fs.read_text("/site/site.yaml")?
+        std.sys.write_text("/site/site.yaml", "$setting\ndiagrams: true\n")?
+        assert cli_test_run(["build", "/site"]).0 == 0u8
+        let html = std.sys.Fs.read_text(page)?
+        std.test.assert_eq(html, "${html.contains("<div class=\"diagram\" tabindex=\"0\"><svg")} ${html.split(DIAGRAM_STYLE).len()} ${html.contains("<script>")} ${html.contains("redpen:")} ${html.contains("--&gt;")}", "true 2 false false false")
+        std.test.assert_eq("another page", std.sys.Fs.read_text("/site/public/about/index.html")?, about)
+        assert std.sys.Fs.read_text("/site/public/blog/flow/index.md")?.contains("A[Left] --> B[Right]")
+        let feed = std.sys.Fs.read_text("/site/public/feed.xml")?
+        std.test.assert_eq(feed, "${feed.contains("A[Left] --&gt; B[Right]\n</code></pre>")} ${feed.contains("<svg")} ${feed.contains("redpen:")}", "true false false")
+        assert !cli_test_run(["check", "/site"]).1.contains("mermaid") && cli_test_run(["inspect", "/site"]).1.contains("diagrams=true")
+        // A mistake stops the build and the check, and names the page. A draft is not built, so it stops nothing.
+        std.sys.write_text("/site/content/posts/flow.md", "${head.replace("date:", "draft: true\ndate:")}${di_block("gantt")}")?
+        assert cli_test_run(["check", "/site"]).0 == 0u8
+        std.sys.write_text("/site/content/posts/flow.md", "$head${di_block("gantt")}")?
+        for command in ["check", "build"] {
+            let (code, said, error) = cli_test_run([command.clone(), "/site"])
+            let out = "$said$error"
+            std.test.assert_eq(out, "${code != 0u8} ${out.contains("post `flow.md`")} ${out.contains("redpen doesn't draw `gantt`")}", "true true true")
+        }
+    }
+}
+
+test "diagrams: the preview has them as a build does, and goes on after a mistake (D2, D7)" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-diagrams")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let setting = std.sys.Fs.read_text("$root/site.yaml")?
+        write_text_file(root, "site.yaml", "$setting\ndiagrams: true\n")?
+        pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", di_block("flowchart LR\n  A --> B"))?
+        let p = Preview.open(root, false)
+        assert p.error.is_none() && (Preview.render(mut p, "blog/p2/index.html")? ?? "").contains("<svg width=")
+        assert pv_drift(mut p)? == Vec.new<str>()
+        pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", di_block("gantt"))?
+        assert Preview.refresh(mut p) == .Pages && (p.error ?? "").contains("redpen doesn't draw `gantt`")
+        pv_write(root, "posts/p2.md", "title: Post 2\ndate: 2026-01-02", di_block("pie\n  \"A\" : 1"))?
+        assert Preview.refresh(mut p) == .Pages && p.error.is_none()
+        assert pv_drift(mut p)? == Vec.new<str>()
+        write_text_file(root, "site.yaml", "$setting\nlanguages: [en, de]\n")?
+        write_text_file(root, "content/translations/de/site.yaml", "diagrams: true\n")?
+        assert Preview.refresh(mut p) == .Pages && (p.error ?? "").contains("content/translations/de/site.yaml` has `diagrams`")
+    }
+}
+
+test "diagrams: in the editor one is its code, with the drawing or the mistake beside it (D8)" {
+    let ts = di_set()
+    ts.marking = true
+    for (src, wanted) in [("flowchart LR\n  A --> B", "<pre data-rp-diagram=\"&lt;div class=&quot;diagram&quot;&gt;&lt;svg"), ("gantt", "<pre data-rp-diagram=\"&lt;!--redpen:diagram-error")] {
+        let out = edit_blocks(di_block(src), false, ts)
+        let assert .List(blocks) = value_get(out, "blocks")
+        let html = value_str_or(blocks[0], "html", "")
+        std.test.assert_eq(html, "${value_str_or(blocks[0], "kind", "")} ${html.starts_with(wanted)} ${html.contains("\"><code class=\"language-mermaid\">")} ${ed_join(out) == di_block(src)}", "code true true true")
+    }
+}
+
+test "diagrams: any text is drawn whole or named as a mistake, and its source stays, across seeds (D1, D2, D6)" (seed: u64) {
+    let d = Dice { state: seed }
+    let bits: Vec<str> = ["A", "B[x <b>]", "C{\"a \\\" b\"}", "D(é & y)", "-->", "---", "-.->", "==>", "-->|q|", "&", ";", "\n", "\n  ", "subgraph S", "end", "style A fill:#fff", "A->>B: hi", "Note over A: n", "[*]", ":", "class K {", "}", "<|--", "+f() int", "\"Ham\" : 3", "%% c", "--", "<!--", "-->", "]", "</svg>", "{{<", "click A x", "日本", "#quot;", "\"", "%%", "#", "classDef x fill:red", ":::x", "note right of A", "end note", "accDescr {", "1e99", "direction LR"]
+    let src = d.pick(["flowchart TD", "graph LR", "sequenceDiagram", "stateDiagram-v2", "classDiagram", "pie", "pie showData", "gantt", ""])
+    src.push("\n")
+    for _ in 0..d.roll(14u64) { src.push("${d.pick(bits)}${d.pick([" ", "\n", "\n  "])}") }
+    match diagram_html(src) {
+        .Ok(html) => { std.test.assert_eq("$src\n$html", di_whole(html), true) },
+        .Err(why) => { assert !why.is_empty() },
+    }
+    let plain = render_markdown_depth(di_block(src), 0u64, false, TemplateSet.new())
+    let html = with_diagrams("<p>a</p>$plain<p>b</p>", false)
+    let page = without_diagram_sources(html, false)
+    std.test.assert_eq("$src\n$page", "${page.starts_with("<p>a</p>")} ${page.ends_with("<p>b</p>")} ${page.contains("redpen:diagram-source")}", "true true false")
+    if diagram_problem(html).is_none() { std.test.assert_eq(src, without_diagram_sources(html, true), "<p>a</p>$plain<p>b</p>") }
+}
+
+/// One of the lines in `all`, with any words for its `@`, `|` for `^`, and a new line for `~`.
+priv fn di_choose(mut d: Dice, all: str) -> str {
+    let words: Vec<str> = ["5\\\" pipe", "#f00", "a; b", "click it", "x:::y", "%%", "(", "{", "é", "style A", "#quot;", "link A: b", "scale 3"]
+    let line = d.pick(all.split("|").map(|l| l.clone()))
+    line.replace("^", "|").replace("~", "\n").replace("@", d.pick(words))
+}
+
+test "diagrams: a line that isn't drawn is always named, and never in text, across seeds (D2)" (seed: u64) {
+    let d = Dice { state: seed }
+    let (head, lines, never, text) = [
+        ("flowchart TD", "A[@] --> B|A[\"@\"]|A -->^@^ B|%% @|accTitle: @|style A fill:#f00,stroke-width:2px;|classDef a fill:#fff;class A a|accDescr {~    @~  }|subgraph S~    A~  end|B --> C", "click A x|linkStyle 0 stroke:red|style A opacity:1|class A nope|D:::nope", "N[\"@\"]|accDescr {~    @~  }"),
+        ("sequenceDiagram", "A->>B: @|Note over A: @|%% @|accDescr: @|loop @~    A->>B: @~  end|participant C", "link A: b @ c|Links A: {}|Link Service->>B: hi|properties X-->>A: 1|create participant Q|autonumber 5 5|rect nocolor", "%% @"),
+        ("stateDiagram-v2", "A --> B|A --> B: @|A: @|note right of A~    @~  end note|%% @|classDef a fill:#f00|class A a", "scale 350 width|Style A opacity:1|class A nope", "%% @|note right of A~    @~  end note"),
+        ("classDiagram", "A <^-- B|A --> B : @|class C {~    @~  }|A : @|%% @|accTitle: @", "callback A \"f\"|style A fill:#f00|cssClass \"A\" b|class D:::x", "%% @|class E {~    @~  }"),
+    ][d.roll(4u64)]
+    let src = "$head\n"
+    for _ in 0..d.roll(9u64) { src.push("  ${di_choose(mut d, lines)}\n") }
+    if head == "stateDiagram-v2" { src.push("  A --> B\n") } else if head == "classDiagram" { src.push("  class A\n") } else if head == "flowchart TD" { src.push("  A\n") } else { src.push("  A->>B: Hi\n") }
+    let parsed: Option<mermaid.Diagram> = try mermaid.parse(src)
+    if parsed is .None { return }
+    // Any more line of that kind is an error, whatever stands before it, and the same words in text are none.
+    let more = di_choose(mut d, never)
+    let whole = di_drawn("$src  $more\n")
+    std.test.assert_eq("$src  $more\n${whole[0u64..std.num.min(whole.len(), 90u64)]}", whole.starts_with("! "), true)
+    let before = di_drawn(src)
+    let after = di_drawn("$src  ${di_choose(mut d, text)}\n")
+    std.test.assert_eq("$src$text\n${before[0u64..std.num.min(before.len(), 90u64)]}\n${after[0u64..std.num.min(after.len(), 200u64)]}", after.starts_with("! "), before.starts_with("! "))
+}

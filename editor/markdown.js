@@ -344,7 +344,7 @@ function tableMarkdown(table, context) {
 }
 
 const isCode = (element) => element.tagName === 'PRE' || element.matches('figure.code-frame');
-const codeOf = (element) => element.querySelector('pre code, pre') ?? element.querySelector('code') ?? element;
+const codeOf = (element) => element.querySelector('pre code') ?? element.querySelector('pre, code') ?? element;
 
 /** The lines of code that could end its block. */
 const endLines = (text, mark) => text.split('\n').filter((line) => (mark === '~' ? /^\s*~{3,}\s*$/ : /^\s*`{3,}\s*$/).test(line));

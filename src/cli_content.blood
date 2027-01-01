@@ -419,6 +419,7 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.
         let read: Option<TemplateSet> = try load_templates(join_path(root, cfg.templates_dir))
         let ts = read ?? TemplateSet.new()
         ts.formulas = has_formulas(cfg.raw)
+        ts.diagrams = has_diagrams(cfg.raw)
         let content = load_site_content(root, cfg, ts)?
         let top = ""
         if !language.is_empty() && language != cfg.language {
