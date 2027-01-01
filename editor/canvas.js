@@ -392,7 +392,7 @@ async function redrawComponents() {
   const here = root;
   const turn = ++redraws;
   const inline = (element) => element.tagName === 'RP-INLINE';
-  // Those inside the drawing of another one come with it.
+  // Those inside the drawing of another one come with it, and a block of HTML stays as it is.
   const all = () => [...here.querySelectorAll('[data-rp-name][data-rp-md], rp-inline[data-rp-md]:not([data-rp-note])')].filter((element) => (inline(element) || componentOf(element.dataset.rpName)?.custom) && !element.parentElement.closest('[data-rp-md]'));
   const sources = (wanted) => [...new Set(all().filter((element) => inline(element) === wanted).map((element) => element.dataset.rpMd))];
   // What is in a line stands in an item of a list, where HTML of every kind can be.
