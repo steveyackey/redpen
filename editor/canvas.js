@@ -39,6 +39,13 @@ const PAGE_STYLE = `
   [data-rp-root] rp-inline:hover { outline: 1px dashed currentColor; outline-offset: 2px; }
   [data-rp-root] a { cursor: text; }
   [data-rp-root] pre code { display: block; min-height: 1.5em; cursor: text; }
+  /* A diagram shows its code only while someone writes in it. The caret can still go there. */
+  [data-rp-root] pre[data-rp-diagram] { white-space: normal; }
+  [data-rp-root] pre[data-rp-diagram] code { white-space: pre; }
+  [data-rp-root] pre[data-rp-diagram] > [data-rp-chrome] { cursor: pointer; }
+  [data-rp-root] pre[data-rp-diagram] > .rp-mistake { margin-top: .75rem; color: #d3202f; font: 500 .875rem/1.5 system-ui, sans-serif; }
+  [data-rp-root] pre[data-rp-diagram="drawn"]:not(:focus-within) { padding: 0; border: 0; background: none; box-shadow: none; }
+  [data-rp-root] pre[data-rp-diagram="drawn"]:not(:focus-within) code { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
   [data-rp-root] figure.code-frame, [data-rp-root] [data-rp-md] { cursor: default; }
   [data-rp-root] details > summary { cursor: pointer; }
   /* Every panel is open, to write in. */
@@ -95,7 +102,7 @@ async function openPage(path, body, titles) {
   root.setAttribute('aria-label', 'Page content');
   root.setAttribute('aria-description', 'Press Escape, then Tab, to leave the text.');
   const style = page.createElement('style');
-  style.textContent = PAGE_STYLE + NOTE_STYLE + (app.site.formulas ?? '');
+  style.textContent = PAGE_STYLE + NOTE_STYLE + (app.site.formulas ?? '') + (app.site.diagrams ?? '');
   page.head.append(style);
   fillPage(body);
   bindTitles(titles);
@@ -172,6 +179,7 @@ function buildBlock(block) {
   let element = single ? nodes[0] : page.createElement('div');
   if (!single) element.append(...nodes);
   element = page.adoptNode(element);
+  showDiagrams(element);
   for (const piece of element.querySelectorAll('rp-inline')) piece.dataset.rpDrawing = drawingOf(piece.innerHTML);
   if (block.kind === 'shortcode' || block.kind === 'note') {
     element.contentEditable = 'false';
@@ -726,6 +734,7 @@ function restore(step) {
   canvas.onChange();
   // This step may be older than a template.
   redrawComponents().catch(() => {});
+  redrawDiagrams();
 }
 
 function undo() {
@@ -1700,6 +1709,11 @@ function onClick(event) {
     event.preventDefault();
     return pick(fixed);
   }
+  const diagram = target.closest('pre[data-rp-diagram] > [data-rp-chrome]');
+  if (diagram) {
+    pick(null);
+    return placeCaret(codeOf(diagram.parentElement), true);
+  }
   if (target.closest('[data-rp-chrome]')) {
     if (target.closest('summary')) event.preventDefault();
     return pick(target.closest('[data-rp-open]'));
@@ -1753,6 +1767,10 @@ function listen() {
   for (const type of ['compositionstart', 'compositionend']) page.addEventListener(type, () => { composing = type === 'compositionstart'; }, true);
   page.addEventListener('compositionstart', (event) => { if (!isOwnText(event) && (caretRange()?.collapsed ? repairCaret() : clearSelection(true))) remember(); }, true);
   page.addEventListener('input', onInput);
+  page.addEventListener('input', () => {
+    const pre = elementAt(caretRange()?.startContainer ?? root).closest('pre');
+    if (pre && (isDiagram(pre) || pre.dataset.rpDiagram)) drawDiagram(pre);
+  });
   page.addEventListener('keydown', (event) => {
     if (!canvas.onShortcut(event)) onKey(event);
   });

@@ -702,6 +702,8 @@ function codeSettings(element) {
     element.dataset.rpInfo = next;
     changed();
     hintName();
+    const pre = codeOf(element).closest('pre');
+    if (pre && (isDiagram(pre) || pre.dataset.rpDiagram)) drawDiagram(pre, 0);
     const made = await redrawCode(element);
     if (!made || made === element) return;
     if (settingsFor === element) settingsFor = made;
@@ -727,14 +729,14 @@ function codeSettings(element) {
   const hintName = () => {
     const name = nameNow();
     note.hidden = true;
-    if (!name || all.includes(name)) return;
+    if (!name || all.includes(name) || hasDiagrams() && /^mermaid$/i.test(name)) return;
     request('code?name=' + encodeURIComponent(name)).then(({ colors, meant, plain }) => {
       if (colors || plain || name !== nameNow()) return;
       note.hidden = false;
       note.replaceChildren('redpen has no colors for “' + name + '”. ', meant ? h('button', { type: 'button', className: 'quiet', onclick: () => setLanguage(meant) }, 'Use ' + meant) : 'The code shows without them.');
     }).catch(() => { /* Only a hint. */ });
   };
-  const [language, list] = suggestInput({ value: nameNow(), placeholder: 'Plain text', onchange: (event) => setLanguage(event.target.value) }, [...here, ...all.filter((one) => !here.has(one))]);
+  const [language, list] = suggestInput({ value: nameNow(), placeholder: 'Plain text', onchange: (event) => setLanguage(event.target.value) }, [...here, ...all.filter((one) => !here.has(one)), ...(hasDiagrams() ? ['mermaid'] : [])]);
   const title = h('input', { type: 'text', value: titleText(titleIn(infoNow())), placeholder: 'config.toml', onchange: (event) => setTitle(event.target.value) });
   hintName();
   return [labelled('Language', language, list), note, bare ? null : labelled('Title', title)];

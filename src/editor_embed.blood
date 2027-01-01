@@ -842,7 +842,7 @@ function tableMarkdown(table, context) {
 }
 
 const isCode = (element) => element.tagName === 'PRE' || element.matches('figure.code-frame');
-const codeOf = (element) => element.querySelector('pre code, pre') ?? element.querySelector('code') ?? element;
+const codeOf = (element) => element.querySelector('pre code') ?? element.querySelector('pre, code') ?? element;
 
 /** The lines of code that could end its block. */
 const endLines = (text, mark) => text.split('\n').filter((line) => (mark === '~' ? /^\s*~{3,}\s*$/ : /^\s*`{3,}\s*$/).test(line));
@@ -1086,6 +1086,13 @@ const PAGE_STYLE = `
   [data-rp-root] rp-inline:hover { outline: 1px dashed currentColor; outline-offset: 2px; }
   [data-rp-root] a { cursor: text; }
   [data-rp-root] pre code { display: block; min-height: 1.5em; cursor: text; }
+  /* A diagram shows its code only while someone writes in it. The caret can still go there. */
+  [data-rp-root] pre[data-rp-diagram] { white-space: normal; }
+  [data-rp-root] pre[data-rp-diagram] code { white-space: pre; }
+  [data-rp-root] pre[data-rp-diagram] > [data-rp-chrome] { cursor: pointer; }
+  [data-rp-root] pre[data-rp-diagram] > .rp-mistake { margin-top: .75rem; color: #d3202f; font: 500 .875rem/1.5 system-ui, sans-serif; }
+  [data-rp-root] pre[data-rp-diagram="drawn"]:not(:focus-within) { padding: 0; border: 0; background: none; box-shadow: none; }
+  [data-rp-root] pre[data-rp-diagram="drawn"]:not(:focus-within) code { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
   [data-rp-root] figure.code-frame, [data-rp-root] [data-rp-md] { cursor: default; }
   [data-rp-root] details > summary { cursor: pointer; }
   /* Every panel is open, to write in. */
@@ -1142,7 +1149,7 @@ async function openPage(path, body, titles) {
   root.setAttribute('aria-label', 'Page content');
   root.setAttribute('aria-description', 'Press Escape, then Tab, to leave the text.');
   const style = page.createElement('style');
-  style.textContent = PAGE_STYLE + NOTE_STYLE + (app.site.formulas ?? '');
+  style.textContent = PAGE_STYLE + NOTE_STYLE + (app.site.formulas ?? '') + (app.site.diagrams ?? '');
   page.head.append(style);
   fillPage(body);
   bindTitles(titles);
@@ -1219,6 +1226,7 @@ function buildBlock(block) {
   let element = single ? nodes[0] : page.createElement('div');
   if (!single) element.append(...nodes);
   element = page.adoptNode(element);
+  showDiagrams(element);
   for (const piece of element.querySelectorAll('rp-inline')) piece.dataset.rpDrawing = drawingOf(piece.innerHTML);
   if (block.kind === 'shortcode' || block.kind === 'note') {
     element.contentEditable = 'false';
@@ -1773,6 +1781,7 @@ function restore(step) {
   canvas.onChange();
   // This step may be older than a template.
   redrawComponents().catch(() => {});
+  redrawDiagrams();
 }
 
 function undo() {
@@ -2747,6 +2756,11 @@ function onClick(event) {
     event.preventDefault();
     return pick(fixed);
   }
+  const diagram = target.closest('pre[data-rp-diagram] > [data-rp-chrome]');
+  if (diagram) {
+    pick(null);
+    return placeCaret(codeOf(diagram.parentElement), true);
+  }
   if (target.closest('[data-rp-chrome]')) {
     if (target.closest('summary')) event.preventDefault();
     return pick(target.closest('[data-rp-open]'));
@@ -2800,6 +2814,10 @@ function listen() {
   for (const type of ['compositionstart', 'compositionend']) page.addEventListener(type, () => { composing = type === 'compositionstart'; }, true);
   page.addEventListener('compositionstart', (event) => { if (!isOwnText(event) && (caretRange()?.collapsed ? repairCaret() : clearSelection(true))) remember(); }, true);
   page.addEventListener('input', onInput);
+  page.addEventListener('input', () => {
+    const pre = elementAt(caretRange()?.startContainer ?? root).closest('pre');
+    if (pre && (isDiagram(pre) || pre.dataset.rpDiagram)) drawDiagram(pre);
+  });
   page.addEventListener('keydown', (event) => {
     if (!canvas.onShortcut(event)) onKey(event);
   });
@@ -3140,6 +3158,79 @@ function removeFormula(piece) {
   const { previousSibling: before, nextSibling: after } = piece;
   if (before?.nodeType === 3 && after?.nodeType === 3 && /[ \xa0]$/.test(before.data) && /^\u200b?[ \xa0]/.test(after.data)) after.data = after.data.replace(/[ \xa0]/, '');
   piece.remove();
+}
+
+// Diagrams: code in the language `mermaid`, which the server draws. In the text it is a code block that shows its drawing,
+// and its code while the caret is in it.
+
+/** Whether the site has diagrams. */
+const hasDiagrams = () => !!app.site?.diagrams;
+
+const isDiagram = (code) => hasDiagrams() && /^\s*mermaid(?![\w-])/i.test(code.closest('[data-rp-info]')?.dataset.rpInfo ?? '');
+
+/** Put what the server made of the code of `pre` below the code: a drawing, or what is wrong with it. */
+function putDiagram(pre, html) {
+  const box = page.createElement('div');
+  box.dataset.rpChrome = '';
+  box.contentEditable = 'false';
+  const mistake = /^<!--redpen:diagram-error (.*)-->$/s.exec(html)?.[1];
+  if (mistake === undefined) box.innerHTML = html;
+  else {
+    box.className = 'rp-mistake';
+    box.setAttribute('role', 'status');
+    box.textContent = 'This diagram can\u2019t be drawn: ' + new DOMParser().parseFromString(mistake, 'text/html').body.textContent.replace(' of the diagram:', ':');
+  }
+  pre.querySelector(':scope > [data-rp-chrome]')?.remove();
+  pre.append(box);
+  pre.dataset.rpDiagram = mistake === undefined ? 'drawn' : 'wrong';
+  pre.dataset.rpDiagramOf = codeOf(pre).textContent;
+}
+
+/** Show the diagrams in a block from the server. */
+function showDiagrams(element) {
+  for (const pre of [element, ...element.querySelectorAll('pre')]) if (pre.tagName === 'PRE' && pre.dataset.rpDiagram) putDiagram(pre, pre.dataset.rpDiagram);
+}
+
+const diagramTimers = new WeakMap();
+/** Draw a diagram again after a pause, or take its drawing away when it is no diagram any more. */
+function drawDiagram(pre, wait = 400) {
+  clearTimeout(diagramTimers.get(pre));
+  if (!isDiagram(pre)) {
+    pre.querySelector(':scope > [data-rp-chrome]')?.remove();
+    delete pre.dataset.rpDiagram;
+    delete pre.dataset.rpDiagramOf;
+    return;
+  }
+  diagramTimers.set(pre, setTimeout(async () => {
+    const text = codeOf(pre).textContent;
+    if (!pre.isConnected || !isDiagram(pre)) return;
+    try {
+      const { blocks } = await rendered(codeMarkdown(pre.closest('figure.code-frame') ?? pre));
+      // An answer that comes after the next change is too late.
+      if (!pre.isConnected || !isDiagram(pre) || codeOf(pre).textContent !== text) return;
+      const template = page.createElement('template');
+      template.innerHTML = blocks[0]?.html ?? '';
+      const html = template.content.querySelector('pre')?.dataset.rpDiagram;
+      if (!html) return;
+      putDiagram(pre, html);
+      if (past.length) past[past.length - 1] = snapshot();
+    } catch (error) { toast('The diagram could not be shown yet. Its text is kept. ' + error.message); }
+  }, wait));
+}
+
+/**
+ * After Undo, the page can have a drawing from before the last words, or none yet. And someone may have turned the
+ * setting on or off.
+ */
+function redrawDiagrams() {
+  for (const pre of root.querySelectorAll('pre')) if (!pre.closest('[data-rp-md]') && (isDiagram(pre) ? pre.dataset.rpDiagramOf !== codeOf(pre).textContent : pre.dataset.rpDiagram)) drawDiagram(pre, 0);
+}
+
+/** A diagram to start from. */
+function insertDiagram() {
+  const pre = newCode('mermaid', 'flowchart LR\n  A[Start] --> B[End]');
+  insertBlocks([pre]);
+  drawDiagram(pre, 0);
 }
 
 // What typing and deleting do where browsers do not agree: over a selection, at the edge of a text, and next to
@@ -5454,6 +5545,8 @@ function codeSettings(element) {
     element.dataset.rpInfo = next;
     changed();
     hintName();
+    const pre = codeOf(element).closest('pre');
+    if (pre && (isDiagram(pre) || pre.dataset.rpDiagram)) drawDiagram(pre, 0);
     const made = await redrawCode(element);
     if (!made || made === element) return;
     if (settingsFor === element) settingsFor = made;
@@ -5479,14 +5572,14 @@ function codeSettings(element) {
   const hintName = () => {
     const name = nameNow();
     note.hidden = true;
-    if (!name || all.includes(name)) return;
+    if (!name || all.includes(name) || hasDiagrams() && /^mermaid$/i.test(name)) return;
     request('code?name=' + encodeURIComponent(name)).then(({ colors, meant, plain }) => {
       if (colors || plain || name !== nameNow()) return;
       note.hidden = false;
       note.replaceChildren('redpen has no colors for “' + name + '”. ', meant ? h('button', { type: 'button', className: 'quiet', onclick: () => setLanguage(meant) }, 'Use ' + meant) : 'The code shows without them.');
     }).catch(() => { /* Only a hint. */ });
   };
-  const [language, list] = suggestInput({ value: nameNow(), placeholder: 'Plain text', onchange: (event) => setLanguage(event.target.value) }, [...here, ...all.filter((one) => !here.has(one))]);
+  const [language, list] = suggestInput({ value: nameNow(), placeholder: 'Plain text', onchange: (event) => setLanguage(event.target.value) }, [...here, ...all.filter((one) => !here.has(one)), ...(hasDiagrams() ? ['mermaid'] : [])]);
   const title = h('input', { type: 'text', value: titleText(titleIn(infoNow())), placeholder: 'config.toml', onchange: (event) => setTitle(event.target.value) });
   hintName();
   return [labelled('Language', language, list), note, bare ? null : labelled('Title', title)];
@@ -8357,6 +8450,7 @@ const app = {
     this.site = site;
     this.docs = site.docs_version;
     this.language = site.language;
+    if (root?.isConnected && !app.viewing) redrawDiagrams();
     if (this.listing) Object.assign(this.listing, { docs: this.docs, lang: this.language });
     this.findBroken();
     $('site-title').textContent = this.site.title;
@@ -9689,7 +9783,7 @@ function insertItems() {
   return [
     block('Heading', key('## '), turn('h2'), 'h2 title'), block('Smaller heading', '### ', turn('h3'), 'h3'),
     block('Bulleted list', '- ', turn('ul'), 'ul bullets'), block('Numbered list', '1. ', turn('ol'), 'ol'), block('Checklist', '[] ', turn('todo'), 'todo tasks'),
-    block('Quote', '> ', turn('quote'), 'blockquote'), block('Footnote', 'A numbered note', () => { const piece = insertNote(); if (piece) editNote(piece, true); }, 'note reference annotation'), ...(hasFormulas() ? [block('Formula', '$x^2$', () => { const piece = insertFormula(); if (piece) editFormula(piece, true); }, 'math equation tex latex')] : []), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
+    block('Quote', '> ', turn('quote'), 'blockquote'), block('Footnote', 'A numbered note', () => { const piece = insertNote(); if (piece) editNote(piece, true); }, 'note reference annotation'), ...(hasFormulas() ? [block('Formula', '$x^2$', () => { const piece = insertFormula(); if (piece) editFormula(piece, true); }, 'math equation tex latex')] : []), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'), ...(hasDiagrams() ? [block('Diagram', 'In Mermaid', insertDiagram, 'mermaid flowchart chart graph sequence pie')] : []),
     { label: 'Image', hint: 'Upload a picture', group: 'Blocks', words: 'photo picture', run: chooseImage },
     { label: 'Table', hint: 'Rows and columns', group: 'Blocks', words: 'grid', run: () => insertBlocks([newTable()]) },
     { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); writeAfter(rule); } },

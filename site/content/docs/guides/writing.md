@@ -54,7 +54,7 @@ Accepted date inputs include ISO dates, RFC 3339 timestamps, RFC 822 dates, and 
 
 ## Markdown and headings
 
-redpen renders GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, blockquotes, [footnotes](#footnotes), and fenced code blocks. [Formulas](#formulas) are one setting away.
+redpen renders GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, blockquotes, [footnotes](#footnotes), and fenced code blocks. [Formulas](#formulas) and [diagrams](#diagrams) are one setting away.
 
 Write the language after the opening fence, and the code gets its colors when the site is built, without JavaScript:
 
@@ -149,6 +149,42 @@ Formulas need a font with mathematical signs. Macs, iPhones, and Windows have on
   font-display: swap;
 }
 ```
+
+## Diagrams
+
+*New in 0.40*
+
+Turn them on for the site:
+
+```yaml title="site.yaml"
+diagrams: true
+```
+
+Then write them in [Mermaid](https://mermaid.js.org/intro/syntax-reference.html), as code in the language `mermaid`, as on GitHub:
+
+````markdown
+```mermaid
+flowchart LR
+  A[Write in Markdown] --> B{Any mistakes?}
+  B -->|yes| A
+  B -->|no| C([Online])
+```
+````
+
+```mermaid
+flowchart LR
+  A[Write in Markdown] --> B{Any mistakes?}
+  B -->|yes| A
+  B -->|no| C([Online])
+```
+
+redpen draws them when it builds the site, without a script, in the colors and the font of your theme, light and dark. Pages without a diagram get nothing extra. One that is wider than the text gets a little smaller, and then scrolls.
+
+It draws five kinds: `flowchart` (or `graph`), `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, and `pie`. Another kind, a mistake, or a line that asks for something redpen doesn't draw, such as `click`, `linkStyle`, or a color it doesn't know, stops the build, and the message names the page and the line. Themes and settings in `%%{init}%%` or `config:` are the exception: the looks come from your site. Give a box a color of its own with `style A fill:#fde68a`. The words on it turn black or white, so that they can be read. Labels are plain text: `**bold**` and icons such as `fa:fa-car` show as they are written.
+
+Screen readers read the title of a diagram, or else its words. Say it better with a line `accTitle: How a post goes online` inside the diagram, and add more with `accDescr:`. Search, the feed, and the Markdown copies have the source.
+
+To show the source of a diagram instead, call its language `text`. In [`redpen edit`](editor.md#write), type `/diagram`.
 
 ## Excerpts and reading time
 

@@ -302,7 +302,7 @@ priv fn script_files(b: SiteBuild) -> Vec<(str, str)> {
     files
 }
 
-/// Components and formulas that failed, by the document that uses them.
+/// Components, formulas, and diagrams that failed, by the document that uses them.
 priv fn component_problems(docs: [Doc], mut problems: Vec<str>) {
     for d in docs {
         if doc_problem(d) is .Some(why) { problems.push("${doc_label(d)}: $why") }
@@ -329,7 +329,8 @@ priv fn site_problems(b: SiteBuild) -> Vec<str> {
     problems.append_move(site_api_problems(b))
     problems.append_move(edit_problems(b))
     problems.append_move(formula_setting_problems(b.cfg))
-    if b.ts.components.len() > 0u64 || b.ts.formulas {
+    problems.append_move(diagram_setting_problems(b.cfg))
+    if b.ts.components.len() > 0u64 || b.ts.formulas || b.ts.diagrams {
         for docs in [b.posts.view_of(), b.pages.view_of()] { component_problems(docs, mut problems) }
         for s in b.sets {
             component_problems(s.docs, mut problems)
@@ -403,6 +404,7 @@ priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>, si
     let ts = load_templates(templates ?? "$root/${cfg.templates_dir}")?
     ts.copies = has_copies(cfg)
     ts.formulas = has_formulas(cfg.raw)
+    ts.diagrams = has_diagrams(cfg.raw)
     ts.copy_top = written_path(cfg.base_url)
     if !cfg.languages.is_empty() { ts.ui = cfg.ui.clone() }
     let Loaded { posts, pages, docs, translations } = load_folders(root, cfg, ts, drafts, ahead)?
@@ -1104,6 +1106,7 @@ priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) n
     if b.sized.contains(rel) { html = with_image_shape(html) }
     html = with_tabs_style(html)
     if b.ts.formulas { html = with_formula_style(html) }
+    if b.ts.diagrams { html = with_diagram_style(html) }
     if b.has_api { html = with_api_style(html) }
     if b.has_playground { html = with_play_parts(html) }
     if b.has_api { html = with_api_script(html, b.cfg.page_script) }

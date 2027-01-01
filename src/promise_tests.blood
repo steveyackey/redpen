@@ -33,6 +33,7 @@ related_count: 1
 toc: true
 allow_raw_html: true
 formulas: true
+diagrams: true
 topics:
   - slug: big
     name: Big things
@@ -492,6 +493,7 @@ const PROMISED: str = r#"
   site.toc = true
   site.allow_raw_html = true
   site.formulas = true
+  site.diagrams = true
   site.topics[0].slug = "big"
   site.topics[0].name = "Big things"
   site.topics[0].tags[0] = "one"

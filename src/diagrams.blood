@@ -1,0 +1,414 @@
+/// Diagrams in Mermaid, with `diagrams: true`: a code block in the language `mermaid` becomes a drawing in the page.
+namespace redpen
+
+/// Stands before what is wrong with a diagram, in the HTML of its page.
+const DIAGRAM_ERROR: str = "<!--redpen:diagram-error "
+
+const DIAGRAM_CODE: str = "<pre><code class=\"language-mermaid\">"
+
+/// Stands before the source of a diagram, for feeds. No page has it.
+const DIAGRAM_SOURCE: str = "<!--redpen:diagram-source "
+
+const DIAGRAM_START: str = "<div class=\"diagram\""
+
+/// How diagrams look in any theme. In a layer, so every rule of the site wins. A wide one scrolls on its own.
+const DIAGRAM_STYLE: str = "<style>@layer redpen{.diagram{margin:1.5rem 0;overflow-x:auto}.diagram svg{display:block;margin:auto;max-width:none;height:auto}.diagram text{font-family:var(--sans,system-ui,sans-serif)}}</style>"
+
+/// The colors that a diagram is drawn with, and the one of the theme that takes the place of each.
+const DIAGRAM_COLORS: [(u32, str, str); 12] = [
+    (0x010a13ff, "#010a13", "var(--text,currentColor)"),
+    (0x010a14ff, "#010a14", "var(--muted,currentColor)"),
+    // Light, which decides the colors of a pie: they have white words on them and stand out from light and dark pages.
+    (0xf1fafbff, "#f1fafb", "var(--bg,Canvas)"),
+    (0x010a16ff, "#010a16", "var(--border,currentColor)"),
+    (0x010a17ff, "#010a17", "var(--surface,Canvas)"),
+    (0x010a18ff, "#010a18", "var(--accent,currentColor)"),
+    (0x010a19ff, "#010a19", "var(--muted,currentColor)"),
+    (0x010a1aff, "#010a1a", "var(--code-bg,Canvas)"),
+    (0x010a1bff, "#010a1b", "var(--field,currentColor)"),
+    (0xf1fafcff, "#f1fafc", "var(--bg,Canvas)"),
+    // Words in a box. Without the colors of the theme, box and words are both of the browser's own.
+    (0x010a1cff, "#010a1c", "var(--text,CanvasText)"),
+    (0x010a1dff, "#010a1d", "var(--muted,CanvasText)"),
+]
+
+/// Whether the site asks for diagrams. A site may have texts of its own under the name.
+priv fn has_diagrams(raw: Value) -> bool { value_get(raw, "diagrams") is .Bool(true) }
+
+/// Problems with the setting: a language can't have its own.
+priv fn diagram_setting_problems(cfg: SiteConfig) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for l in cfg.languages {
+        if value_get(l.texts, "diagrams") is .Bool(_) { out.push("`${translations_of(l.code)}/site.yaml` has `diagrams`, which holds for the whole site. It belongs in the `site.yaml` at the top") }
+    }
+    out
+}
+
+/// How wide text is in any of the fonts that `system-ui` stands for. A little too wide is fine, too narrow is not.
+@derive(Copy)
+priv struct DiagramText {}
+
+priv fn diagram_text_width(text: str) -> f32 {
+    let cells: f32 = 0.0
+    for i in 0u64..text.len() {
+        let c = text.byte(i)
+        cells += if c >= 0x80u8 { 0.0f32 } else if "ijl.,:;'|!".contains(text[i..i + 1u64]) { 0.32 } else if "frt()[]{}- /\\`\"".contains(text[i..i + 1u64]) { 0.42 } else if "mwMW@%".contains(text[i..i + 1u64]) { 0.95 } else if c >= 'A' && c <= 'Z' { 0.74 } else { 0.61 }
+    }
+    // Other scripts: by how many cells of a terminal they take.
+    let wide = std.text.str_width(text)
+    let plain: u64 = 0u64
+    for i in 0u64..text.len() { if text.byte(i) >= 0x20u8 && text.byte(i) < 0x80u8 { plain += 1u64 } }
+    if wide > plain { cells += (wide - plain).to_f32() * 0.65 }
+    cells
+}
+
+impl mermaid.TextMeasure for DiagramText {
+    fn measure_line(m: Self, text: str, font: mermaid.FontSpec) -> mermaid.TextBox {
+        let bold: f32 = if font.weight > 500u16 { 1.08 } else { 1.0 }
+        mermaid.TextBox { w: diagram_text_width(text) * font.size_pt * bold, h: font.size_pt * 1.35, wrapped: false }
+    }
+
+    fn measure_wrap(m: Self, text: str, font: mermaid.FontSpec, max_w: f32) -> mermaid.TextBox {
+        let space = mermaid.TextMeasure.measure_line(m, " ", font).w
+        let best: f32 = 0.0
+        let lines: u64 = 0u64
+        for para in text.split("\n") {
+            let now: f32 = 0.0
+            lines += 1u64
+            for word in para.split(" ") {
+                let w = mermaid.TextMeasure.measure_line(m, word, font).w
+                if now > 0.0 && max_w > 0.0 && now + space + w > max_w {
+                    lines += 1u64
+                    now = w
+                } else { now = if now > 0.0 { now + space + w } else { w } }
+                best = std.f32.max(best, now)
+            }
+        }
+        mermaid.TextBox { w: best, h: lines.to_f32() * font.size_pt * 1.35, wrapped: lines > 1u64 }
+    }
+}
+
+priv fn diagram_color(i: u64) -> color.Rgba { color.from_rgba_u32(DIAGRAM_COLORS[i].0) }
+
+priv fn diagram_style() -> mermaid.Style {
+    mermaid.Style {
+        text: diagram_color(0u64), muted: diagram_color(1u64), surface: diagram_color(2u64), surface_border: diagram_color(3u64), node_fill: diagram_color(4u64), node_border: diagram_color(5u64),
+        line: diagram_color(6u64), cluster_fill: diagram_color(7u64), cluster_border: diagram_color(8u64), label_bg: diagram_color(9u64),
+        font_pt: 14.0, edge_font_pt: 13.0, title_font_pt: 16.0, max_width: 630.0, padding: 4.0, auto_turn: false, min_node_h: 38.0,
+    }
+}
+
+/// A statement of a diagram that starts with a word worth a look.
+priv struct DiagramWord {
+    line: u64
+    word: str
+    /// What follows, up to the end of the line or a `;`.
+    rest: str
+}
+
+/// The statements that start with one of `words`, which has a space around each. Only the package knows for sure
+/// what is a statement and what is text, a comment, or a note: one that no longer starts with a word it knows is an
+/// error, and text with other words is still text.
+priv fn diagram_words(src: str, words: str, kind: mermaid.DiagramKind) -> Vec<DiagramWord> {
+    let out: Vec<DiagramWord> = Vec.new()
+    let any_case = kind is .Sequence || kind is .State
+    let line: u64 = 1u64
+    let begins = true
+    for i in 0u64..src.len() {
+        let c = src.byte(i)
+        if c == '\n' { line += 1u64 }
+        if c == '\n' || c == '\r' || c == ';' || (c == '{' || c == '}') && !(kind is .Sequence) { begins = true; continue }
+        if c == ' ' || c == '\t' || c == 0x0cu8 { continue }
+        if !begins { continue }
+        begins = false
+        let end = i
+        while end < src.len() && !is_ws(src.byte(end)) && src.byte(end) != ';' { end += 1u64 }
+        let word = src[i..end].clone()
+        if !words.contains(" ${if any_case { ascii_lower(word) } else { word.clone() }} ") { continue }
+        let stop = end
+        while stop < src.len() && src.byte(stop) != '\n' && src.byte(stop) != ';' { stop += 1u64 }
+        let rest = src[end..(if find_from(src, end, "%%") is .Some(at) && at < stop { at } else { stop })].trim().clone()
+        // In a sequence, `?! A->>B: Hi` would be a message of someone with that name. Its text has no second line.
+        let other: Option<mermaid.Diagram> = try mermaid.parse("${src[0u64..i]}?!${src[(if kind is .Sequence { stop } else { end })..src.len()]}")
+        if other is .None { out.push(DiagramWord { line: line, word: word, rest: rest }) }
+    }
+    out
+}
+
+/// What the package reads from `style`, such as `fill:#fff`.
+priv fn read_diagram_style(style: str) -> mermaid.NodeStyle {
+    let made: Option<mermaid.Diagram> = try mermaid.parse("flowchart TD\nA\nstyle A $style")
+    if made is .Some(d) && d is .Flowchart(f) && f.nodes.len() == 1u64 { f.nodes.at(mermaid.NodeId.of(0u64)).style.clone() } else { mermaid.NodeStyle {} }
+}
+
+priv fn is_diagram_color(value: str) -> bool { read_diagram_style("fill:$value").fill is .Some(_) }
+
+/// What isn't drawn of a statement that gives a style to boxes, such as `A fill:#fff,stroke:red`.
+priv fn left_out_of_style(statement: str) -> Option<str> {
+    // Names come first: `a, b fill:#fff`.
+    let colon = statement.find(":") ?? return .Some("a style needs a value, such as `fill:#fde68a`")
+    let list = statement[(statement[0u64..colon].trim_end().rfind(" ") ?? 0u64)..statement.len()].clone().replace("}", "")
+    let depth: u64 = 0u64
+    let from: u64 = 0u64
+    for i in 0u64..list.len() + 1u64 {
+        let c: u8 = if i < list.len() { list.byte(i) } else { ',' }
+        if c == '(' { depth += 1u64 } else if c == ')' && depth > 0u64 { depth -= 1u64 }
+        if i < list.len() && (c != ',' || depth > 0u64) { continue }
+        let item = list[from..i].trim().clone()
+        from = i + 1u64
+        if item.is_empty() { continue }
+        // `stroke-dasharray: 5, 5` has a comma of its own.
+        if item.byte(0u64) >= '0' && item.byte(0u64) <= '9' { continue }
+        let at = item.find(":") ?? return .Some("redpen doesn't draw `$item`. A style is written like `fill:#fde68a`")
+        let name = ascii_lower(item[0u64..at].trim())
+        let value = item[at + 1u64..item.len()].clone().replace("!important", "").trim().clone()
+        if name == "fill" || name == "stroke" || name == "color" {
+            if !is_diagram_color(value) { return .Some("redpen doesn't know the color `$value`. Write it like `#fde68a`") }
+        } else if name == "stroke-width" {
+            if read_diagram_style("stroke-width:$value").stroke_width is .None { return .Some("redpen doesn't know the width `$value`. Write it like `2px`") }
+        } else if name != "stroke-dasharray" { return .Some("redpen doesn't draw `$name`. A style can have `fill`, `stroke`, `color`, `stroke-width`, and `stroke-dasharray`") }
+    }
+    .None
+}
+
+/// A class that a box has and no `classDef` describes, with the line that names it first.
+priv fn unknown_class(src: str, f: mermaid.Flowchart) -> Option<(u64, str)> {
+    let known: Vec<str> = ["default"]
+    for i in 0u64..f.classes.len() { known.push(f.classes.at(mermaid.ClassId.of(i)).name.clone()) }
+    let asked: Vec<str> = Vec.new()
+    for i in 0u64..f.nodes.len() { for name in f.nodes.at(mermaid.NodeId.of(i)).classes { asked.push(name.clone()) } }
+    for i in 0u64..f.subgraphs.len() { for name in f.subgraphs.at(mermaid.SubgraphId.of(i)).classes { asked.push(name.clone()) } }
+    for name in asked {
+        if known.contains(name) { continue }
+        let line: u64 = 0u64
+        for text in src.split("\n") {
+            line += 1u64
+            if text.contains(":::$name") || ascii_lower(text.trim()).starts_with("class") && text.contains(name) { return .Some((line, "there is no `classDef $name`")) }
+        }
+        return .Some((1u64, "there is no `classDef $name`"))
+    }
+    .None
+}
+
+/// What a diagram asks for that isn't drawn, with its line. The package leaves it out without a word.
+priv fn left_out_of_diagram(src: str, diagram: mermaid.Diagram) -> Option<(u64, str)> {
+    let kind = mermaid.Diagram.kind(diagram)
+    let words = match kind {
+        .Flowchart => " click linkStyle style classDef ",
+        .Sequence => " link links properties create destroy title activate deactivate note autonumber participant actor rect ",
+        .Class => " click link callback cssClass classDef style ",
+        .State => " scale style classDef ",
+        .Pie => "",
+    }
+    for s in diagram_words(src, words, kind) {
+        let word = ascii_lower(s.word)
+        // A state or a class can have such a name: `link : +url`, `scale --> big`.
+        let named = (kind is .State || kind is .Class) && !s.rest.is_empty() && ":-<*.|{~".contains(s.rest[0u64..1u64])
+        if named { continue }
+        // `Link Service->>DB: query` is a message, which the package would take for a link, a title, and so on.
+        let to = if find_from(s.rest, 0u64, ":") is .Some(at) { s.rest[0u64..at].clone() } else { "" }
+        let sends = kind is .Sequence && (to.contains("->") || !" title note ".contains(" $word ") && (to.contains("-x") || to.contains("-)")))
+        if sends && word != "participant" && word != "actor" && word != "autonumber" && word != "rect" { return .Some((s.line, "a name can't start with `${s.word}`. Write `participant X as ${s.word} …`, and `X` in the messages")) }
+        let why: Option<str> = match word {
+            "title" | "activate" | "deactivate" | "note" => .None,
+            "autonumber" => if s.rest.is_empty() || ascii_lower(s.rest) == "off" { .None } else { .Some("redpen numbers messages from 1. Write only `autonumber`") },
+            "participant" | "actor" => if s.rest.contains("@{") { .Some("redpen draws every participant the same way. Take `@{…}` out") } else { .None },
+            "rect" => if s.rest.is_empty() || is_diagram_color(s.rest) { .None } else { .Some("redpen doesn't know the color `${s.rest}`. Write it like `rgb(240,240,255)`") },
+            "style" if !(kind is .Class) && (find_from(s.rest, 0u64, ",") ?? u64.MAX) < (find_from(s.rest, 0u64, ":") ?? 0u64) => .Some("`style` takes one box. For more, write a `classDef` and `class A,B name`"),
+            "style" | "classdef" if !(kind is .Class) => left_out_of_style(s.rest),
+            _ => .Some("redpen doesn't draw what `${s.word}` asks for. Take the line out"),
+        }
+        if why is .Some(text) { return .Some((s.line, text)) }
+    }
+    match diagram {
+        .Flowchart(f) => unknown_class(src, f),
+        .State(s) => unknown_class(src, s.graph),
+        .Pie(_) => double_slice(src),
+        .Class(_) => class_style(src),
+        _ => .None,
+    }
+}
+
+/// A slice with the name of another one, which isn't drawn.
+priv fn double_slice(src: str) -> Option<(u64, str)> {
+    let names: Vec<str> = Vec.new()
+    let line: u64 = 0u64
+    for text in src.split("\n") {
+        line += 1u64
+        for part in text.split(";") {
+            let one = part.trim().clone()
+            if !one.starts_with("\"") { continue }
+            let name = one[1u64..find_from(one, 1u64, "\"") ?? one.len()].trim().clone()
+            if names.contains(name) { return .Some((line, "there are two slices with the name `$name`")) }
+            names.push(name)
+        }
+    }
+    .None
+}
+
+/// A `:::` that gives a class of a class diagram a style: without it, and the name behind it, the rest still reads.
+priv fn class_style(src: str) -> Option<(u64, str)> {
+    let from: u64 = 0u64
+    while find_from(src, from, ":::") is .Some(at) {
+        from = at + 3u64
+        // In text, a name may be missing. Behind a class, it may not.
+        let end = from
+        while end < src.len() && is_word_byte(src.byte(end)) { end += 1u64 }
+        let other: Option<mermaid.Diagram> = try mermaid.parse("${src[0u64..from]} ${src[end..src.len()]}")
+        if other is .None { return .Some((src[0u64..at].clone().split("\n").len(), "redpen doesn't draw what `:::` asks for. Take it out")) }
+    }
+    .None
+}
+
+/// The text of a line such as `accTitle: The way`, or of the lines in `accDescr { }`.
+priv fn diagram_note(src: str, word: str) -> str {
+    let from: u64 = 0u64
+    while find_from(src, from, word) is .Some(at) {
+        from = at + word.len()
+        if !src[(src[0u64..at].rfind("\n") ?? 0u64)..at].trim().is_empty() { continue }
+        let rest = src[from..src.len()].trim_start().clone()
+        let (open, close) = if rest.starts_with("{") { (1u64, "}") } else if rest.starts_with(":") { (1u64, "\n") } else { continue }
+        return std.text.join(rest[open..find_from(rest, 1u64, close) ?? rest.len()].clone().split("\n").map(|l| l.trim().clone()).filter(|l| !l.is_empty()), " ")
+    }
+    ""
+}
+
+/// What people who don't see a diagram hear: its `accTitle` or title, or else its words, and then its `accDescr`.
+priv fn diagram_name(src: str, scene: mermaid.Scene) -> str {
+    let name = diagram_note(src, "accTitle")
+    if name.is_empty() && scene.title is .Some(t) { name = t.trim().clone() }
+    if name.is_empty() {
+        let out: Vec<str> = Vec.new()
+        for l in scene.labels {
+            let words = l.text.trim().clone()
+            if !words.is_empty() && !out.contains(words) { out.push(words) }
+        }
+        name = std.text.join(out, ", ")
+    }
+    let more = diagram_note(src, "accDescr")
+    if more.is_empty() { name } else { "${if name.ends_with(".") { name } else { "$name." }} $more" }
+}
+
+/// Words on a color that the author chose are black or white, whichever can be read.
+priv fn with_readable_words(mut scene: mermaid.Scene) {
+    let theme = DIAGRAM_COLORS.map(|c| color.from_rgba_u32(c.0))
+    for i in 0u64..scene.labels.len() {
+        let l = scene.labels[i].clone()
+        // Words with a color of their own keep it.
+        if l.color != theme[0] && l.color != theme[1] { continue }
+        let (x, y) = (l.x + l.w * 0.5, l.y + l.h * 0.5)
+        let under: Option<color.Rgba> = .None
+        // What is painted last counts: groups, then boxes, which can have any shape, then what lies on them.
+        for layer in 0u64..4u64 {
+            for f in scene.fills {
+                let .Rect { x: left, y: top, w, h, color: c, layer: at, .. } = f else { continue }
+                if at.to_u64() == layer && x >= left && x <= left + w && y >= top && y <= top + h && c.a >= 0.5 { under = .Some(c) }
+            }
+            if layer != 2u64 { continue }
+            for n in scene.nodes {
+                if x < n.rect.x || x > n.rect.x + n.rect.w || y < n.rect.y || y > n.rect.y + n.rect.h { continue }
+                let c = n.style.fill ?? theme[4]
+                if c.a >= 0.5 { under = .Some(c) }
+            }
+        }
+        let c = under ?? continue
+        if theme.contains(c) {
+            scene.labels[i].color = if l.color == theme[0] { theme[10] } else { theme[11] }
+            continue
+        }
+        scene.labels[i].color = color.from_rgba_u32(if c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722 > 0.18 { 0x000000ffu32 } else { 0xffffffffu32 })
+    }
+}
+
+priv fn diagram_error(e: mermaid.Error) -> str {
+    match e {
+        .Empty => "it is empty",
+        .UnsupportedDiagram { header, .. } => "redpen doesn't draw `$header`. It draws `flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, and `pie`",
+        .Syntax { line, message, .. } => "line $line of the diagram: $message",
+        .LimitExceeded { .. } => "it is too large",
+    }
+}
+
+/// The drawing of a diagram, or what is wrong with it.
+priv fn diagram_html(src: str) -> Result<str, str> {
+    let style = diagram_style()
+    let made = try {
+        let parsed = mermaid.parse(src)?
+        if left_out_of_diagram(src, parsed) is .Some((line, why)) { return .Err("line $line of the diagram: $why") }
+        mermaid.layout_with(parsed, style, DiagramText {})?
+    } catch { e => return .Err(diagram_error(e)) }
+    with_readable_words(mut made)
+    let svg = mermaid.to_svg_bare(made, style)
+    let from = (find_from(svg, 0u64, ">") ?? 0u64) + 1u64
+    let inner = svg[from..svg.len()].clone().replace(" font-family=\"sans-serif\"", "")
+    for (_, drawn, shown) in DIAGRAM_COLORS { inner = inner.replace("\"$drawn\"", "\"$shown\"") }
+    let (w, h) = (made.width.to_u64() + 1u64, made.height.to_u64() + 1u64)
+    let fit = made.fit_scale
+    .Ok("$DIAGRAM_START><svg width=\"${(w.to_f32() * fit).to_u64()}\" height=\"${(h.to_f32() * fit).to_u64()}\" viewBox=\"0 0 $w $h\" role=\"img\" aria-label=\"${escape_html(diagram_name(src, made))}\">${inner.trim()}</div>")
+}
+
+/// `html` with a drawing for each code block in `mermaid`. With `marking`, for the editor, the code stays and brings its
+/// drawing along.
+priv fn with_diagrams(move html: str, marking: bool) -> str {
+    // The language in capitals is the same one.
+    let seek: u64 = 0u64
+    while find_from(html, seek, CODE_OPEN) is .Some(at) {
+        seek = at + CODE_OPEN.len()
+        let end = seek + 7u64
+        if end >= html.len() || html.byte(end) != '"' || html.byte(seek) != 'M' && html.byte(seek) != 'm' { continue }
+        if ascii_lower(html[seek..end]) == "mermaid" && !html[at..html.len()].starts_with(DIAGRAM_CODE) { html = "${html[0u64..at]}$DIAGRAM_CODE${html[end + 2u64..html.len()]}" }
+    }
+    if !html.contains(DIAGRAM_CODE) { return html }
+    let out = std.text.with_capacity(html.len() * 2u64)
+    let from: u64 = 0u64
+    while find_from(html, from, DIAGRAM_CODE) is .Some(at) {
+        let start = at + DIAGRAM_CODE.len()
+        let end = find_from(html, start, "</code></pre>") ?? break
+        out.push(html[from..at])
+        let code = html[at..end + 13u64].clone()
+        let drawn = match diagram_html(decode_entities(html[start..end].clone())) {
+            .Ok(svg) => svg,
+            .Err(why) => "$DIAGRAM_ERROR${escape_html(why).replace("--", "- -")}-->",
+        }
+        if marking { out.push(code.replace("<pre>", "<pre data-rp-diagram=\"${escape_html(drawn)}\">")) } else {
+            if drawn.starts_with(DIAGRAM_ERROR) { out.push("$drawn$code") } else { out.push("$DIAGRAM_SOURCE${code.replace("-", "&#45;")}-->$drawn") }
+        }
+        from = end + 13u64
+    }
+    out.push(html[from..html.len()])
+    out
+}
+
+/// The first diagram of a page that can't be drawn.
+priv fn diagram_problem(html: str) -> Option<str> {
+    let start = (find_from(html, 0u64, DIAGRAM_ERROR) ?? return .None) + DIAGRAM_ERROR.len()
+    .Some("a diagram can't be drawn: ${decode_entities(html[start..find_from(html, start, "-->") ?? html.len()].clone())}")
+}
+
+/// `html` with something else for each diagram: nothing but the drawing for a page, and for a feed reader, which often
+/// leaves drawings out, the source as code.
+priv fn without_diagram_sources(html: str, feed: bool) -> str {
+    if !html.contains(DIAGRAM_SOURCE) { return html.clone() }
+    let out = std.text.with_capacity(html.len())
+    let from: u64 = 0u64
+    while find_from(html, from, DIAGRAM_SOURCE) is .Some(at) {
+        let start = at + DIAGRAM_SOURCE.len()
+        let end = find_from(html, start, "-->") ?? break
+        out.push(html[from..at])
+        from = end + 3u64
+        if feed {
+            out.push(html[start..end].clone().replace("&#45;", "-"))
+            from = (find_from(html, from, "</svg></div>") ?? break) + 12u64
+        }
+    }
+    out.push(html[from..html.len()])
+    out
+}
+
+/// `html` with the style of diagrams at the start of its head when it has any.
+priv fn with_diagram_style(move html: str) -> str {
+    if !html.contains(DIAGRAM_START) { return html }
+    let page = without_diagram_sources(html, false)
+    let end = (find_from(page, 0u64, "<head>") ?? return page) + 6u64
+    "${page[0..end]}$DIAGRAM_STYLE${page[end..page.len()].clone().replace("$DIAGRAM_START>", "$DIAGRAM_START tabindex=\"0\">")}"
+}

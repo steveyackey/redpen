@@ -226,6 +226,7 @@ priv fn inspect_site_value(cfg: SiteConfig, topics: u64) -> Value {
     m.insert("toc", Value.Bool(cfg.toc))
     m.insert("allow_raw_html", Value.Bool(cfg.allow_raw_html))
     m.insert("formulas", Value.Bool(has_formulas(cfg.raw)))
+    m.insert("diagrams", Value.Bool(has_diagrams(cfg.raw)))
     m.insert("topics", Value.UInt(topics))
     Value.Map(m)
 }
@@ -291,7 +292,7 @@ priv fn inspect_text(cfg: SiteConfig, summary: str, content: SiteContent, tags: 
     out.push("  base_url: ${cfg.base_url}\n")
     out.push("  author: ${cfg.author}  language: ${cfg.language}\n")
     out.push("  dirs: posts=${cfg.posts_dir} pages=${cfg.pages_dir} docs=${cfg.docs_dir} templates=${cfg.templates_dir} static=${cfg.static_dir} output=${cfg.output_dir}\n")
-    out.push("  docs: path=${cfg.docs_path} title=${cfg.docs_title}  blog_title=${cfg.blog_title}  search_index=${cfg.search_index} search_ui=${cfg.search_ui} toc=${cfg.toc} allow_raw_html=${cfg.allow_raw_html} formulas=${has_formulas(cfg.raw)} posts_per_page=${cfg.posts_per_page} paginate_tags=${cfg.paginate_tags} related_count=${cfg.related_count}\n")
+    out.push("  docs: path=${cfg.docs_path} title=${cfg.docs_title}  blog_title=${cfg.blog_title}  search_index=${cfg.search_index} search_ui=${cfg.search_ui} toc=${cfg.toc} allow_raw_html=${cfg.allow_raw_html} formulas=${has_formulas(cfg.raw)} diagrams=${has_diagrams(cfg.raw)} posts_per_page=${cfg.posts_per_page} paginate_tags=${cfg.paginate_tags} related_count=${cfg.related_count}\n")
     out.push("  content: $summary\n\n")
     push_group(mut out, "Posts", doc_lines(content.posts))
     push_group(mut out, "Pages", doc_lines(content.pages))
@@ -319,6 +320,7 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std
         let ts = load_templates(join_path(root, cfg.templates_dir))?
         let plain = TemplateSet.new()
         plain.formulas = has_formulas(cfg.raw)
+        plain.diagrams = has_diagrams(cfg.raw)
         let content = load_site_content(root, cfg, plain)?
         let published = SiteContent {
             posts: filter_published(content.posts.clone(), cfg.include_drafts),
