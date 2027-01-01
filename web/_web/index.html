@@ -3,21 +3,30 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
 <title>Edit a site</title>
 <style>
+  [hidden] { display: none !important; }
   body { font: 1rem/1.5 system-ui, sans-serif; max-width: 26rem; margin: 12vh auto; padding: 0 1rem; }
   h1 { font-size: 1.5rem; } label { display: block; margin: 1rem 0; font-weight: 500; }
   small { display: block; font-weight: 400; opacity: .7; }
   input { display: block; box-sizing: border-box; width: 100%; font: inherit; padding: .5rem .625rem; margin-top: .25rem; border: 1px solid #8886; border-radius: .5rem; }
   button { font: inherit; font-weight: 600; padding: .5rem 1rem; border: 0; border-radius: .5rem; background: #d3202f; color: #fff; cursor: pointer; } button:disabled { opacity: .5; }
+  select { display: block; box-sizing: border-box; width: 100%; font: inherit; padding: .5rem .625rem; margin-top: .25rem; border: 1px solid #8886; border-radius: .5rem; background: transparent; color: inherit; }
+  summary { cursor: pointer; } #out { padding: 0; background: none; color: inherit; font-weight: 400; text-decoration: underline; }
   section { padding: 1rem; border: 1px solid #8886; border-radius: .5rem; } section p { margin-top: 0; } section button { margin-left: .5rem; background: transparent; color: inherit; border: 1px solid #8886; }
 </style>
 <h1>Edit a site</h1>
 <section id="old" hidden><p></p><a href="/_redpen/edit">Go on writing</a> <button type="button"></button></section>
-<form>
+<div id="in" hidden><p>Your site stays at GitHub. redpen can open and change only the repositories that you choose.</p><button type="button">Sign in with GitHub</button></div>
+<form hidden>
   <label>Repository on GitHub <input name="repo" required pattern="[\w.\-]+/[\w.\-]+" placeholder="you/your-site" autocomplete="off"></label>
+  <p id="more" hidden><a target="_blank" rel="noopener">Choose which repositories redpen can open</a></p>
+  <details><summary>Another branch or folder</summary>
   <label>Branch <small>Empty for the main one.</small><input name="branch" autocomplete="off"></label>
   <label>Folder of the site <small>Empty when site.yaml is at the top.</small><input name="dir" autocomplete="off"></label>
-  <label>Access token <small>A fine-grained token for this repository with “Contents: read and write”. Without one, a public site can be opened but not published. It stays in this browser. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Make one</a></small><input name="token" type="password" autocomplete="off"></label>
+  </details>
+  <label id="token" hidden>Access token <small>A fine-grained token for this repository with “Contents: read and write”. Without one, a public site can be opened but not published. It stays in this browser. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Make one</a></small><input name="token" type="password" autocomplete="off"></label>
   <button>Open</button>
-  <p role="status"></p>
 </form>
+<p role="status"></p>
+<button type="button" id="again" hidden>Try again</button>
+<p id="signed" hidden><button type="button" id="out">Sign out</button></p>
 <script type="module" src="start.js"></script>
