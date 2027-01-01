@@ -708,3 +708,17 @@ test "languages: the `url` that a translated page gives itself stays as it is wr
         assert std.text.join(found, " ") == std.text.join(want, " ")
     }
 }
+
+test "languages: a text fragment doesn't change whether a link finds its heading in the language (issue 59)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        pv_site("/s")?
+        write_text_file("/s", "site.yaml", "${std.sys.Fs.read_text("/s/site.yaml")?}languages: [en, de]\n")?
+        pv_write("/s", "pages/other.md", "title: Other", "## Both {#both}\n\nx\n\n## Only here {#only}\n\nx")?
+        pv_write("/s", "translations/de/pages/other.md", "title: Andere", "## Beide {#both}\n\nx")?
+        pv_write("/s", "translations/de/posts/p1.md", "title: Eins\ndate: 2026-01-01", "[l](/other/#both:~:text=x)\n\n[l](/other/#only:~:text=x)\n\n[l](/other/#:~:text=x)")?
+        let main = dv_outputs("/s")?.lookup("de/blog/p1/index.html") ?? ""
+        let found: Vec<str> = Vec.new()
+        for part in main.split("<a href=\"") { if part.contains("\">l</a>") { found.push(part[0u64..part.find("\"") ?? 0u64].clone()) } }
+        assert std.text.join(found, " ") == "/de/other/#both:~:text=x /other/#only:~:text=x /de/other/#:~:text=x"
+    }
+}
