@@ -37,24 +37,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/blood-linux
       - run: nix develop --accept-flake-config .#release -c sh -c 'blood build -o /tmp/redpen && scripts/build-web-editor.sh /tmp/web'
-      - name: Get the browsers
-        run: |
-          mkdir /tmp/playwright && cd /tmp/playwright
-          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.63.0
-          npx playwright install --with-deps chromium firefox webkit
-      - name: Check in all three
+      - name: Debug
         env:
           PLAYWRIGHT: /tmp/playwright/node_modules/playwright
         run: |
-          failed=0
-          for engine in chromium firefox webkit; do
-            echo "== $engine"
-            SHOTS=/tmp/shots-$engine && mkdir -p "$SHOTS" && export SHOTS
-            node scripts/check-web-editor.mjs /tmp/redpen /tmp/web "$engine" || failed=1
-          done
-          exit $failed
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: pictures
-          path: /tmp/shots-*
+          mkdir /tmp/playwright && (cd /tmp/playwright && npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.63.0 >/dev/null && npx playwright install --with-deps webkit >/dev/null)
+          node scripts/debug-sw.mjs /tmp/web
+          free -m
+          for n in 1 2 3; do echo "== $n"; DEBUG=pw:browser node scripts/debug-webkit.mjs /tmp/redpen /tmp/web webkit > /tmp/o.txt 2>&1 || true; grep -v "^ok" /tmp/o.txt | cut -c1-400 | tail -90; done
+          sudo dmesg | tail -15

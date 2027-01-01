@@ -1,0 +1,13 @@
+import fs from "node:fs";
+const p = process.argv[2] + "/sw.js"; let s = fs.readFileSync(p, "utf8");
+const rep = (a, b) => { if (!s.includes(a)) throw new Error("no " + a); s = s.replace(a, () => b); };
+rep("const listeners = new Set();", `const BORN = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const note = (t) => { fetch('/__log?' + encodeURIComponent(BORN + ' ' + (Date.now() - T0) + ' ' + t)).catch(() => {}); };
+globalThis.note = note; note('born');
+addEventListener('unhandledrejection', (e) => note('unhandled ' + e.reason)); addEventListener('error', (e) => note('error ' + e.message));
+const listeners = new Set();`);
+rep("  event.respondWith(answer(request, url).catch(", "  if (url.pathname === '/__log') return;\n  note('got ' + request.method + url.pathname);\n  event.respondWith(answer(request, url).then((r) => { note('done ' + url.pathname + ' ' + r.status); return r; }).catch(");
+fs.writeFileSync(p, s);
+const g = process.argv[2] + "/_web/github.js"; s = fs.readFileSync(g, "utf8");
+rep("    } catch { throw lost(); }", "    } catch (e) { note('github lost ' + method + path + ' ' + e); throw lost(); }");
+fs.writeFileSync(g, s);
