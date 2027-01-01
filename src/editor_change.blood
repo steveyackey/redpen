@@ -393,9 +393,11 @@ priv fn new_address_taken(p: Preview, path: str, text: str, leaving: Vec<str>) -
 }
 
 /// Whether two pages of the language at `i` would have one address after a move. In another language, an original without
-/// a translation has an address too.
-priv fn address_clash(p: Preview, i: u64, places: Map<str, MovedFile>) -> Option<str> {
+/// a translation has an address too, and the address of one with a translation leads to that.
+priv fn address_clash(p: Preview, i: u64, places: Map<str, MovedFile>) -> Option<str> needs { std.sys.Fs } {
     let taken: Map<str, bool> = Map.new()
+    // The page at each address: its file, and the address that it had.
+    let owner: Map<str, (str, str)> = Map.new()
     if i == 0u64 { for rel in p.assets.items_view() { taken.insert("/$rel", false) } }
     for d in site_docs(site_at(p, i)) {
         let file = places.lookup(doc_file(p.cfg, d))
@@ -407,7 +409,20 @@ priv fn address_clash(p: Preview, i: u64, places: Map<str, MovedFile>) -> Option
             if went && goes { return .Some("Two of the pages would have the address $at. Nothing was changed.") }
             if went || goes { return .Some("Another page already has the address $at. Nothing was changed.") }
         }
+        owner.insert(now.clone(), (doc_file(p.cfg, d), address_key(d.url)))
         taken.insert(now, goes)
+    }
+    if i == 0u64 { return .None }
+    // Links with the address of an original would lead to a translation of another page.
+    for d in site_docs(p.site) {
+        let path = doc_file(p.cfg, d)
+        let now = address_key(if places.lookup(path) is .Some(f) { f.now.clone() } else { d.url.clone() })
+        let went = taken.lookup(now) ?? continue
+        if !went && now == address_key(d.url) { continue }
+        let (file, old) = owner.lookup(now) ?? continue
+        // Two that shared an address before may move together.
+        if old == address_key(d.url) || file == path || original_path(p, file) == .Some(path) { continue }
+        return .Some("Another page already has the address /${site_at(p, i).cfg.lang}$now. Nothing was changed.")
     }
     .None
 }
