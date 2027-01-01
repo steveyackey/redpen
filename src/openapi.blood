@@ -247,6 +247,8 @@ fn Spec.point(s: Spec, ref: str) -> Option<yaml.NodeId> {
 // ---- What the file has -----------------------------------------------------
 
 priv fn collect_types(mut s: Spec) {
+    s.types = Map.new()
+    s.type_slugs = Map.new()
     let used: Set<str> = Set.new()
     let found: Vec<(str, yaml.NodeId)> = if s.at(s.root, "components") is .Some(parts) { s.pairs_at(parts, "schemas") } else { Vec.new() }
     for (name, node) in found {
@@ -377,8 +379,9 @@ priv fn find_secrets(mut s: Spec) -> bool {
     let inside: Vec<(yaml.NodeId, yaml.NodeId)> = Vec.new()
     let maps = s.telling_maps(mut inside)
     let found = false
+    let known: Map<u32, bool> = Map.new()
     for id in maps {
-        if s.internal_node(id) {
+        if s.internal_node(id, mut known) {
             hide[id.idx.to_u64()] = true
             found = true
         }
@@ -387,7 +390,7 @@ priv fn find_secrets(mut s: Spec) -> bool {
             let list = s.at(id, key) ?? continue
             let inside = s.items(list)
             for (_, one) in s.pairs(list) { inside.push(one) }
-            for one in inside { if s.is_map(one) && s.has_internal_type(one) { hide[one.idx.to_u64()] = true } }
+            for one in inside { if s.is_map(one) && s.has_internal_type(one, mut known) { hide[one.idx.to_u64()] = true } }
         }
     }
     for tag in s.items_at(s.root, "tags") { if hide[tag.idx.to_u64()] { s.hidden_tags.insert(s.text(tag, "name")) } }
@@ -450,31 +453,42 @@ fn Spec.mixed_nodes(s: Spec, maps: Vec<yaml.NodeId>, inside: Vec<(yaml.NodeId, y
     out
 }
 
-/// Whether `id` is marked `x-internal`, or what it refers to, or all that it can be.
-fn Spec.internal_node(s: Spec, id: yaml.NodeId, depth: u64 = 0u64, lists: u64 = 0u64) -> bool {
+/// Whether `id` is marked `x-internal`, or what it refers to, or all that it can be. `known` keeps the answers,
+/// because a small file can name one type many times inside itself.
+fn Spec.internal_node(s: Spec, id: yaml.NodeId, mut known: Map<u32, bool>, depth: u64 = 0u64) -> bool {
+    let real = s.real(id)
+    if known.lookup(real.idx) is .Some(answer) { return answer }
+    // Inside itself, a type says nothing new.
+    known.insert(real.idx, false)
+    let out = s.internal_inside(real, mut known, depth)
+    known.insert(real.idx, out)
+    out
+}
+
+fn Spec.internal_inside(s: Spec, id: yaml.NodeId, mut known: Map<u32, bool>, depth: u64) -> bool {
     if s.flag(id, "x-internal") { return true }
     let ignored: Vec<str> = Vec.new()
     let (at, _) = s.follow(id, mut ignored)
     if s.flag(at, "x-internal") { return true }
-    if s.at(at, "items") is .Some(item) && s.is_map(item) { return lists < REF_HOPS && s.internal_node(item, depth, lists + 1u64) }
-    if depth >= 4u64 { return false }
+    if depth >= 100u64 { return false }
+    if s.at(at, "items") is .Some(item) && s.is_map(item) { return s.internal_node(item, mut known, depth + 1u64) }
     if s.at(at, "properties") is .Some(_) { return false }
     // A type is often put in one of these alone, to say more about it.
     for key in ["allOf", "oneOf", "anyOf"] {
         let parts = s.items_at(at, key).filter(|one| s.text(one, "type") != "null")
         if parts.is_empty() { continue }
-        return for one in parts { if !s.internal_node(one, depth + 1u64, lists) { break false } } else { true }
+        return for one in parts { if !s.internal_node(one, mut known, depth + 1u64) { break false } } else { true }
     }
     false
 }
 
 /// Whether the type of a parameter, a header, or a kind of content is internal.
-fn Spec.has_internal_type(s: Spec, id: yaml.NodeId) -> bool {
+fn Spec.has_internal_type(s: Spec, id: yaml.NodeId, mut known: Map<u32, bool>) -> bool {
     let ignored: Vec<str> = Vec.new()
     let (at, _) = s.follow(id, mut ignored)
-    for key in ["schema", "itemSchema"] { if s.at(at, key) is .Some(of) && s.internal_node(of) { return true } }
+    for key in ["schema", "itemSchema"] { if s.at(at, key) is .Some(of) && s.internal_node(of, mut known) { return true } }
     // The type of a parameter can also stand in its content.
-    if s.at(at, "in") is .Some(_) { for (_, media) in s.pairs_at(at, "content") { if s.at(media, "schema") is .Some(of) && s.internal_node(of) { return true } } }
+    if s.at(at, "in") is .Some(_) { for (_, media) in s.pairs_at(at, "content") { if s.at(media, "schema") is .Some(of) && s.internal_node(of, mut known) { return true } } }
     false
 }
 

@@ -336,3 +336,17 @@ test "openapi: maps that take in each other a million times end soon" {
     text.push("paths: {/a: {get: {<<: *h}}}\n")
     assert spec_of(text).ops[0].title == "Deep"
 }
+
+test "openapi: internal types inside each other a million times end soon" {
+    let text = "openapi: 3.0.0\npaths: {/a: {get: {}}}\ncomponents:\n  schemas:\n    a: &a {x-internal: true, type: string}\n"
+    let before = "a"
+    for name in ["b", "c", "d", "e", "f", "g", "h"] {
+        text.push("    $name: &$name {allOf: [")
+        for i in 0u64..40u64 { text.push("${if i > 0u64 { ", " } else { "" }}{type: array, items: *$before}") }
+        text.push("]}\n")
+        before = name.clone()
+    }
+    assert spec_of(text).types.is_empty()
+    // One open part at the bottom opens them all.
+    assert spec_of(text.replace("x-internal: true, ", "").replace("paths:", "x-internal: false\npaths:")).types.len() == 8u64
+}
