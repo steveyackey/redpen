@@ -220,6 +220,29 @@ fs.writeFileSync("templates/components/rate.html", "<em class=\\"rate\\">" + amo
   await stored("the file after Undo", pair);
   await shows("Undo leaves no old drawing", "41 41 41");
 
+  // A box can't be in a paragraph. Undo reads the page from HTML, and the box would fall out as text of the page.
+  const falls = `---\ntitle: Falls\n---\n\nAt {{< rate >}} a year.\n\nThe end.\n`;
+  const fallsFile = file("content/docs/falls.md");
+  fs.writeFileSync(fallsFile, falls);
+  const rate = fs.readFileSync(file("hook.mjs"), "utf8");
+  await until("the page with paragraphs is listed", `return !!${row("Falls")}`);
+  await click(row("Falls"));
+  await settled("content/docs/falls.md");
+  await shows("the page with paragraphs", "41%");
+  fs.writeFileSync(file("hook.mjs"), rate.replaceAll("<em class", "<div class").replace('">" + amount + "%</em>', '"><p>" + amount + "%</p></div>'));
+  await again();
+  await sleep(1500);
+  await typeAtEnd(" More");
+  for (let i = 0; i < 100 && !fs.readFileSync(fallsFile, "utf8").includes("More"); i++) await sleep(50);
+  await press("z", "KeyZ", 90, 2);
+  for (let i = 0; i < 60 && fs.readFileSync(fallsFile, "utf8").includes("More"); i++) await sleep(50);
+  expect("a box in a paragraph after Undo", fs.readFileSync(fallsFile, "utf8"), falls);
+  fs.writeFileSync(file("hook.mjs"), rate);
+  await again();
+  await click(row("Pair"));
+  await settled("content/docs/pair.md");
+  await shows("the pair again", "41 41 41");
+
   const middle = (find) => run(`const r = ${find}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }`);
   const spot = (find) => run(inPage(`const f = document.querySelector("#page").getBoundingClientRect(), r = ${find}.getBoundingClientRect(); return { x: f.x + r.x + r.width / 2, y: f.y + r.y + r.height / 2 }`));
   const move = (to, buttons) => send("Input.dispatchMouseEvent", { type: "mouseMoved", ...to, button: buttons ? "left" : "none", buttons });

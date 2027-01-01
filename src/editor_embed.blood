@@ -1398,6 +1398,8 @@ const drawingOf = (html) => String([...html].reduce((sum, letter) => (Math.imul(
 
 /** Counts the questions, so that only the last one is heard. */
 let redraws = 0;
+/** Whether someone is in the middle of a letter, such as in Japanese. */
+let composing = false;
 /** Elements that can show what was made for another of them. */
 const BOXES = /^(DIV|SECTION|ARTICLE|ASIDE|FIGURE|HEADER|FOOTER|NAV|P)$/;
 
@@ -1417,19 +1419,20 @@ async function redrawComponents() {
   const alone = sources(false).join('\n\n');
   if (!lines && !alone) return;
   const { blocks } = await rendered(lines + '\n\n' + alone);
-  if (turn !== redraws || root !== here || !here.isConnected || app.viewing) return;
+  if (turn !== redraws || root !== here || !here.isConnected || app.viewing || composing) return;
   const drawn = new Map(blocks.filter((block) => block.kind === 'shortcode' && block.open === undefined).map((block) => [block.src, block]));
   const pieces = new Map(blocks.filter((block) => block.kind !== 'shortcode').flatMap((block) => [...buildBlock(block).querySelectorAll('rp-inline')]).map((piece) => [piece.dataset.rpMd, piece]));
   let different = false;
   for (const element of all()) {
-    const block = drawn.get(element.dataset.rpMd);
-    const made = inline(element) ? pieces.get(element.dataset.rpMd)?.cloneNode(true) : block && buildBlock(block);
+    const fresh = drawn.get(element.dataset.rpMd);
+    const made = inline(element) ? pieces.get(element.dataset.rpMd)?.cloneNode(true) : fresh && buildBlock(fresh);
     // An empty piece in a line is one that the browser took apart, such as a box in a paragraph.
     if (!made || element.dataset.rpDrawing === made.dataset.rpDrawing || inline(element) && !(element.innerHTML && made.innerHTML)) continue;
     if (element.tagName !== made.tagName && !(BOXES.test(element.tagName) && BOXES.test(made.tagName))) continue;
     // Someone is typing in its title. It is drawn again with the next change.
     const caret = selection().anchorNode;
     if (element.contains(caret) && elementAt(caret).closest('[data-rp-text]')) continue;
+    const before = [[...element.attributes].map(({ name, value }) => [name, value]), [...element.childNodes]];
     if (inline(element)) element.dataset.rpDrawing = made.dataset.rpDrawing;
     else {
       const shine = ['rp-picked', 'rp-new'].filter((name) => element.classList.contains(name));
@@ -1438,7 +1441,17 @@ async function redrawComponents() {
       if (shine.length) element.classList.add(...shine);
     }
     element.replaceChildren(...made.childNodes);
-    different = true;
+    // Undo reads the page from HTML, where a box would fall out of a paragraph and become text of the page.
+    let block = element;
+    while (block.parentElement !== here) block = block.parentElement;
+    const again = page.createElement('template');
+    again.innerHTML = block.outerHTML;
+    if (again.innerHTML === block.outerHTML) different = true;
+    else {
+      for (const { name } of [...element.attributes]) element.removeAttribute(name);
+      for (const [name, value] of before[0]) element.setAttribute(name, value);
+      element.replaceChildren(...before[1]);
+    }
   }
   // The newest step of undo is the page as it is now.
   if (different && past.length) past[past.length - 1] = { ...past.at(-1), html: root.innerHTML };
@@ -2752,6 +2765,8 @@ function listen() {
     }, true);
   }
   page.addEventListener('mouseup', keepToBlock, true);
+  composing = false;
+  for (const type of ['compositionstart', 'compositionend']) page.addEventListener(type, () => { composing = type === 'compositionstart'; }, true);
   page.addEventListener('compositionstart', (event) => { if (!isOwnText(event) && (caretRange()?.collapsed ? repairCaret() : clearSelection(true))) remember(); }, true);
   page.addEventListener('input', onInput);
   page.addEventListener('keydown', (event) => {
