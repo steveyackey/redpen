@@ -173,7 +173,7 @@ priv fn page_warnings(mut found: Findings, rel: str, html: str) -> PageFacts {
         } else if name == "button" || (name == "a" && audit_find_attr_value(tag.attrs, "href") is .Some(_)) {
             if attr_text(tag, "aria-hidden") != "true" {
                 for_agent = html.matches_at(lt, ASK_LINK)
-            href = attr_text(tag, "href")
+                href = attr_text(tag, "href")
                 // A label replaces the text; other names only stand in for missing text.
                 text = if !label.is_empty() { "$label<" } else if named { "titled" } else { "" }
                 open = name.clone()

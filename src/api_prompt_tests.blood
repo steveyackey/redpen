@@ -46,9 +46,11 @@ test "api prompt: says where each kind of key goes, and never holds one" {
     for (scheme, says) in [
         ("{type: http, scheme: bearer}", "- it: the header `Authorization: Bearer TOKEN`\n"),
         ("{type: http, scheme: Basic}", "- it: HTTP Basic, with a user name and a password\n"),
-        ("{type: http, scheme: Digest}", "- it: the header `Authorization: Digest TOKEN`\n"),
+        ("{type: http, scheme: Digest}", "- it: HTTP Digest, with a user name and a password\n"),
+        ("{type: http, scheme: HOBA}", "- it: HTTP authentication of the kind `HOBA`, in the header `Authorization`\n"),
+        ("{type: oauth2, flows: {clientCredentials: {tokenUrl: \"https://a.example/t\", scopes: {}}, password: {tokenUrl: \"https://a.example/t\"}}}", "Bearer TOKEN`. Tokens come from https://a.example/t\n"),
         ("{type: oauth2, flows: {}}", "- it: OAuth 2, with an access token in the header `Authorization: Bearer TOKEN`\n"),
-        ("{type: openIdConnect, openIdConnectUrl: x}", "- it: OpenID Connect, with"),
+        ("{type: openIdConnect, openIdConnectUrl: \"https://a.example/id\"}", "Bearer TOKEN`. https://a.example/id says where tokens come from\n"),
         ("{type: apiKey, in: header, name: x-key}", "- it: the header `x-key: KEY`\n"),
         ("{type: apiKey, in: query, name: key}", "- it: `key=KEY` in the query of the address\n"),
         ("{type: apiKey, in: cookie, name: seat}", "- it: the cookie `seat=KEY`\n"),
@@ -63,10 +65,12 @@ test "api prompt: says where each kind of key goes, and never holds one" {
 }
 
 test "api prompt: what the file says stays text in one line" {
-    let html = prompt_of("{\"<b>\": {type: apiKey, in: header, name: \"a\\nb</code><script>\"}}", "\"T</code>\\n<script>x\"", "\"/a<i>\"")
+    let html = prompt_of("{\"<b>\": {type: apiKey, in: header, name: \"a\\nb</code><script>\\u2028c\\vd\\u0085\"}}", "\"T</code>\\n<script>x\"", "\"/a<i>\"")
     assert !html.contains("<script") && !html.contains("<b>") && !html.contains("<i>")
     let prompt = prompt_on(html)
-    assert prompt.contains("the API “T</code> <script>x”.") && prompt.contains("- <b>: the header `a b</code><script>: KEY`\n") && prompt.contains("`GET /a<i>`")
+    assert prompt.contains("the API “T</code> <script>x”.") && prompt.contains("- <b>: the header `a b</code><script> c d: KEY`\n") && prompt.contains("`GET /a<i>`")
+    let long = "/a${std.text.repeat("/b", 200u64)}"
+    assert prompt_on(prompt_of("{}", "P", long)).contains("`GET $long`")
 }
 
 test "api prompt: the button comes only with scripts, and is hidden until one shows it" {
@@ -80,6 +84,17 @@ test "api prompt: the button comes only with scripts, and is hidden until one sh
                 assert !prompt_on(html).is_empty() && html.contains("<button class=\"api-ask\" type=\"button\" hidden") == button && html.contains(api_script_tag("/sub")) == button
             }
             assert ad_audit("/s")? == Vec.new<str>()
+        }
+    }
+}
+
+test "api prompt: without an address of the site, there is a prompt only where a script can complete it" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        for (settings, shown) in [("", false), ("page_script: true\n", true)] {
+            ad_site("/s", PV_API)?
+            write_text_file("/s", "site.yaml", "title: T\ndescription: Words\nauthor: A\n$settings")?
+            let html = ad_built("/s")?.lookup("docs/api/index.html") ?? ""
+            assert !prompt_on(html).is_empty() == shown && html.contains(ASK_BUTTON) == shown
         }
     }
 }

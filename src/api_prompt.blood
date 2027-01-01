@@ -22,9 +22,23 @@ priv const ASK_BUTTON: str = "<button class=\"api-ask\""
 /// How to sign in with `scheme`, in words for an agent.
 priv fn Spec.ask_sign_in(s: Spec, scheme: yaml.NodeId) -> str {
     match s.text(scheme, "type") {
-        "http" => if ascii_lower(s.text(scheme, "scheme")) == "basic" { "HTTP Basic, with a user name and a password" } else if ascii_lower(s.text(scheme, "scheme")) == "bearer" { "the header `Authorization: Bearer TOKEN`" } else { "the header `Authorization: ${ask_line(s.text(scheme, "scheme"))} TOKEN`" },
-        "oauth2" => "OAuth 2, with an access token in the header `Authorization: Bearer TOKEN`",
-        "openIdConnect" => "OpenID Connect, with an access token in the header `Authorization: Bearer TOKEN`",
+        "http" => match ascii_lower(s.text(scheme, "scheme")) {
+            "basic" => "HTTP Basic, with a user name and a password",
+            "digest" => "HTTP Digest, with a user name and a password",
+            "bearer" => "the header `Authorization: Bearer TOKEN`",
+            _ => "HTTP authentication of the kind `${ask_line(s.text(scheme, "scheme"))}`, in the header `Authorization`",
+        },
+        "oauth2" => {
+            let from: Vec<str> = Vec.new()
+            if s.at(scheme, "flows") is .Some(flows) {
+                for (_, flow) in s.pairs(flows) {
+                    let url = ask_line(s.text(flow, "tokenUrl"))
+                    if !url.is_empty() && !from.contains(url) { from.push(url) }
+                }
+            }
+            "OAuth 2, with an access token in the header `Authorization: Bearer TOKEN`${if from.is_empty() { "" } else { ". Tokens come from ${std.text.join(from, " or ")}" }}"
+        },
+        "openIdConnect" => "OpenID Connect, with an access token in the header `Authorization: Bearer TOKEN`. ${ask_line(s.text(scheme, "openIdConnectUrl"))} says where tokens come from",
         "apiKey" => match s.text(scheme, "in") {
             "query" => "`${ask_line(s.text(scheme, "name"))}=KEY` in the query of the address",
             "cookie" => "the cookie `${ask_line(s.text(scheme, "name"))}=KEY`",
@@ -35,8 +49,18 @@ priv fn Spec.ask_sign_in(s: Spec, scheme: yaml.NodeId) -> str {
     }
 }
 
-/// `text` in one short line.
-priv fn ask_line(text: str) -> str { truncate_text(text.replace("\r", " ").replace("\n", " ").trim(), 200u64) }
+/// `text` in one line, without characters that nobody sees.
+priv fn ask_line(text: str) -> str {
+    let out = ""
+    let i = 0u64
+    while i < text.len() {
+        let d = std.text.decode_char(text, i)
+        let char = text[i..i + d.len]
+        out.push(if d.len == 1u64 && (text.byte(i) < 0x20u8 || text.byte(i) == 0x7fu8) || d.len > 1u64 && HIDDEN_CHARS.contains(char) { " " } else { char })
+        i += d.len
+    }
+    out.trim().clone()
+}
 
 /// A link that `with_prompt_addresses` writes the full address into.
 priv fn ask_link(url: str) -> str { "$ASK_LINK${escape_html(url)}\"></a>" }
@@ -44,7 +68,7 @@ priv fn ask_link(url: str) -> str { "$ASK_LINK${escape_html(url)}\"></a>" }
 /// The prompt as HTML for the start page, or for the page of `op`.
 fn ApiPlace.ask_html(p: ApiPlace, s: Spec, op: Option<ApiOp>) -> str {
     if p.ask == .No { return "" }
-    let title = if s.at(s.root, "info") is .Some(info) { ask_line(s.text(info, "title")) } else { "" }
+    let title = if s.at(s.root, "info") is .Some(info) { truncate_text(ask_line(s.text(info, "title")), 200u64) } else { "" }
     let out = "I want to use ${if title.is_empty() { "this API" } else { "the API “${escape_html(title)}”" }}.\n\n"
     // A file with parts that are not for readers isn't named. Its pages have the rest.
     let source = if p.file.is_empty() { "documentation" } else { "file" }

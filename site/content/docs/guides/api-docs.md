@@ -82,7 +82,7 @@ No key is ever in it, not even one that the reader typed into **Try it**. It tel
 
 If parts of your file are `x-internal`, readers don't get the file. The prompt then sends the agent to the start page, which links to all endpoints.
 
-With `page_script` or `playground`, this is a button that copies. Without them, readers open the prompt and select it. There is nothing to set up. To word the labels in your own way, change `api_prompt` and `api_copy_prompt` in [`ui`](../reference/template-context.md).
+With `page_script` or `playground`, this is a button that copies. Without them, readers open the prompt and select it, which needs a `base_url` in `site.yaml` for the full addresses. Otherwise there is nothing to set up. To word the labels in your own way, change `api_prompt` and `api_copy_prompt` in [`ui`](../reference/template-context.md).
 
 ## In the visual editor
 

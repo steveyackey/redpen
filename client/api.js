@@ -14,14 +14,15 @@
 
   const ask = document.querySelector(".api-ask");
   const prompt = document.querySelector(".api-prompt");
+  if (!ask || !prompt) return;
+  const text = prompt.querySelector("code");
+  for (const link of text.querySelectorAll("a")) link.textContent = link.href;
   // Browsers have no clipboard on pages without https. There the text stays, to select by hand.
-  if (!ask || !prompt || !navigator.clipboard) return;
+  if (!navigator.clipboard) return;
   const label = ask.textContent;
   ask.hidden = false;
   prompt.hidden = true;
   ask.addEventListener("click", async () => {
-    const text = prompt.querySelector("code").cloneNode(true);
-    for (const link of text.querySelectorAll("a")) link.textContent = link.href;
     try {
       await navigator.clipboard.writeText(text.textContent.trim());
       ask.textContent = ask.dataset.done;

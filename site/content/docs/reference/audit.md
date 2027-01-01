@@ -103,7 +103,7 @@ Warnings do not change the exit code unless you pass `--strict`. Each names the 
 | Area | Warns about |
 | --- | --- |
 | Accessibility | `<html>` without `lang`, images without an `alt` attribute (`alt=""` is fine for decoration), links and buttons without a name, form fields without a label, skipped heading levels |
-| Links | Text such as "here" or "read more" that says nothing on its own (Lighthouse's English list), and a web address as text. With a path in `base_url`, a link in Markdown, a template, or `site.yaml` that [can mean two pages](../guides/deploying.md#under-a-path) until you write its full address |
+| Links | Text such as "here" or "read more" that says nothing on its own (Lighthouse's English list), and a web address as text, except in [the prompt for an agent](../guides/api-docs.md#the-prompt-for-an-agent). With a path in `base_url`, a link in Markdown, a template, or `site.yaml` that [can mean two pages](../guides/deploying.md#under-a-path) until you write its full address |
 | Settings | A `base_url` that the address of a page cannot follow, with what to write |
 | Search | With a path in `base_url`, a template whose script looks for `/search-index.json` at the top of the domain, as themes before 0.3.1 do |
 | Metadata | Missing `<title>` or viewport, the same title or description on several pages, relative addresses in `og:image`, `og:url`, `twitter:image`, or the canonical link |

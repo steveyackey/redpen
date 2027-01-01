@@ -55,7 +55,7 @@
 - Targets to assert in tests (hardware-dependent, generous ceilings for CI):
   - 100 synthetic posts build in < 2 s in `blood test --release` (native dev build in tests may be slower; use ratio/page ceiling).
   - per-page overhead stays roughly linear; 2× posts should not exceed ~3× time.
-  - output HTML has zero executable `<script>` tags (default theme; `/search/` only when `search_ui: true`, one deferred tag when `page_script: true`, and on the pages of an API's endpoints one when `playground: true`, and one for the language of the examples and the prompt for an agent when either is on), one CSS block, meta/canonical/JSON-LD present.
+  - output HTML has zero executable `<script>` tags (default theme; `/search/` only when `search_ui: true`, one deferred tag when `page_script: true`, and on the pages of an API's endpoints one when `playground: true`, and one for the language of the examples and the prompt for an agent, on the start page too, when either is on), one CSS block, meta/canonical/JSON-LD present.
   - Markdown mirrors, feed, sitemap, llms files, and search-index written with expected contents.
 - New v2/v3 code paths (`links.rewrite_md_links`, `search_index_json`, TOC extraction, pagination, `code_meta` fence-title parsing, manifest prune, topics/`posts_by_year`) should stay linear in content/output size; add focused unit timing or size sanity where cheap, not brittle wall-clock assertions.
 

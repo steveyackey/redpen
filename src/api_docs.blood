@@ -253,7 +253,7 @@ priv fn add_api_pages(cfg: SiteConfig, apis: Map<str, ApiFile>, mut docs: Vec<Do
         let .Some(path) = api_path(cfg, docs[i]) else { continue }
         let .Some(file) = apis.get_view(path) else { continue }
         let .Some(s) = file.spec else { continue }
-        docs[i].api = .Some(ApiMark { file: path.clone(), part: .Start, base: folder_url(docs[i].url), start: docs[i].title.clone(), method: "", after: "", rank: 0u64, section: "", download: api_file_url(file, folder_url(docs[i].url)), playground: value_bool_or(docs[i].extra, "playground", false), languages: api_languages(docs[i].extra), ask: if cfg.page_script || value_bool_or(docs[i].extra, "playground", false) { .Button } else { .Text } })
+        docs[i].api = .Some(ApiMark { file: path.clone(), part: .Start, base: folder_url(docs[i].url), start: docs[i].title.clone(), method: "", after: "", rank: 0u64, section: "", download: api_file_url(file, folder_url(docs[i].url)), playground: value_bool_or(docs[i].extra, "playground", false), languages: api_languages(docs[i].extra), ask: if cfg.page_script || value_bool_or(docs[i].extra, "playground", false) { .Button } else if cfg.base_url.is_empty() { .No } else { .Text } })
         let pages = api_docs(cfg, s, file.types, docs[i], folders)
         if light { made.append_move(pages) } else {
             with_start_part(cfg.ui, file, mut docs[i])
