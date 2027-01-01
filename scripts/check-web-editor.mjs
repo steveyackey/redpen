@@ -368,9 +368,11 @@ try {
   if (engine === "chromium") {
     const worker = context.serviceWorkers()[0];
     await worker.evaluate(() => { self.old = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = () => { throw new Error("full"); }; });
-    const status = [(await save(file, (text) => text + "\nNowhere.\n")).status, (await ask("doc?path=" + encodeURIComponent(file))).status];
+    const status = [(await save(file, (text) => text + "\nNowhere.\n")).status, ...await Promise.all([1, 2, 3].map(async () => (await ask("doc?path=" + encodeURIComponent(file))).status))];
     await worker.evaluate(() => { IDBObjectStore.prototype.put = self.old; });
-    expect("what can't be stored is never shown as saved (A1)", [status, (await ask("doc?path=" + encodeURIComponent(file))).source.includes("Nowhere.")], [[500, 500], true]);
+    // A question that came just before may still fail.
+    let after; do after = await ask("doc?path=" + encodeURIComponent(file)); while (after.status === 500);
+    expect("what can't be stored is never shown as saved (A1)", [status, after.source.includes("Nowhere.")], [[500, 500, 500, 500], true]);
 
     // A write that fails while a Publish with a lost answer is brought together with what somebody else did.
     await everything();

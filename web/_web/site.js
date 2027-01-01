@@ -46,7 +46,7 @@ export class Site {
    * it was then, and the commits of each Publish whose end nobody knows yet. `online` is the list that went online last. `now` has each file as redpen has it, and
    * `changes` what was written since, as it is stored. `turn` counts changes. `tell` is called with news for the open pages.
    */
-  constructor(place, token, tell) { Object.assign(this, { place, tell, github: new GitHub({ ...place, token }), now: new Map(), changes: new Map(), turn: 0, busy: Promise.resolve(), notes: [], unkept: false, dead: false }); }
+  constructor(place, token, tell) { Object.assign(this, { place, tell, github: new GitHub({ ...place, token }), now: new Map(), changes: new Map(), turn: 0, busy: Promise.resolve(), notes: [], unkept: false, failures: 0, writing: null, dead: false }); }
 
   /** The site that is open in this browser, or null. */
   static async again(tell) { const place = await get('place'); return place ? new Site(place, await get('token'), tell).start(await allChanges()) : null; }
@@ -79,7 +79,7 @@ export class Site {
   async stored(run) {
     try {
       await step((id, changes) => { if (id !== this.place.id) throw new Error('Another site or branch was opened in this browser meanwhile.'); return run(changes); });
-    } catch (error) { this.unkept = true; throw error; }
+    } catch (error) { this.unkept = true; this.failures++; throw error; }
   }
 
   inRepository(path) { return (this.place.dir ? this.place.dir + '/' : '') + path; }
@@ -142,15 +142,18 @@ export class Site {
 
   /** Store what the last request changed. */
   async keep() {
-    this.unkept = false;
+    const { failures } = this, kept = () => { if (this.failures === failures) this.unkept = false; };
     const there = new Set(this.engine.list()), fresh = new Map();
     for (const path of there) { const bytes = this.engine.read(path), was = this.now.get(path); if (!was || !same(was, bytes)) fresh.set(path, entryOf(bytes)); }
     // That a file is gone is noted even if GitHub has none: a Publish that runs now may be bringing it there.
     for (const path of this.now.keys()) if (!there.has(path)) fresh.set(path, entryOf(null));
-    if (!fresh.size) return;
+    // Another request may be storing it just now, and that can fail.
+    if (!fresh.size) { await this.writing; return kept(); }
     for (const [path, entry] of fresh) { this.changes.set(path, entry); if (entry.bytes) this.now.set(path, entry.bytes); else this.now.delete(path); }
     this.turn++;
-    try { await this.stored(() => ({ put: [...fresh].map(([path, entry]) => ['change:' + path, entry]) })); } catch (error) {
+    const mine = this.writing = this.stored(() => ({ put: [...fresh].map(([path, entry]) => ['change:' + path, entry]) }));
+    try { await mine; kept(); } catch (error) {
+      if (this.writing === mine) this.writing = null;
       // The next request of any kind tries these again, before it gets an answer.
       for (const path of fresh.keys()) this.now.set(path, new Uint8Array(1));
       throw error;
