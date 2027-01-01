@@ -51,7 +51,7 @@ Windows has its own job, without Nix: it downloads the Blood release for Windows
 1. Checks out the release tag, installs Nix, and configures the Cachix cache.
 2. Builds the Nix package (`nix build .#packages.<system>.default`).
 3. Builds a portable release binary with system Clang (`blood build redpen.main --release`).
-4. Verifies the binary does not link `/nix/store` libraries (`ldd`).
+4. Verifies that the binary needs no file of Nix and no glibc newer than 2.34, and runs it on Amazon Linux 2023 and Ubuntu 22.04.
 5. Writes `<asset>.sha256`, packages `redpen` in a `.tar.gz`, and uploads the tarball and checksum to the GitHub Release.
 
 `install.sh` and `install.ps1` are attached to the release too. `https://github.com/steveyackey/redpen/releases/latest/download/install.sh` always leads to the latest one.
