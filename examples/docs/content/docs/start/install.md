@@ -4,7 +4,7 @@ description: "Run redpen from the Nix flake, inside the development shell, or by
 order: 2
 ---
 
-redpen is a Blood 0.0.28 program. The repository ships a Nix flake that pins the compiler and package dependencies, so the same build works on macOS and Linux without installing Blood globally.
+redpen is a Blood 0.0.30 program. The repository ships a Nix flake that pins the compiler and package dependencies, so the same build works on macOS and Linux without installing Blood globally.
 
 ## Run from the Nix flake
 
@@ -40,7 +40,7 @@ If you prefer not to enter an interactive shell, prefix commands with `nix devel
 
 ## Build from source with Blood
 
-If Blood 0.0.28 is already on your `PATH`, fetch the package dependencies and run the CLI entry point directly:
+If Blood 0.0.30 is already on your `PATH`, fetch the package dependencies and run the CLI entry point directly:
 
 ```bash
 blood pkg install
