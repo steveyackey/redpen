@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.37.0](https://github.com/steveyackey/redpen/compare/v0.36.0...v0.37.0) (2027-01-01)
+
+
+### Features
+
+* add and look at API docs in the editor ([#67](https://github.com/steveyackey/redpen/issues/67)) ([1d3118a](https://github.com/steveyackey/redpen/commit/1d3118aa6fbf40608cd853dabf39ccd4ea8ca2f5))
+* API docs from an OpenAPI file ([#61](https://github.com/steveyackey/redpen/issues/61)) ([3621ccb](https://github.com/steveyackey/redpen/commit/3621ccbb7b4471a2239330d89233aa84d3520755))
+* let readers try an API from its docs ([#66](https://github.com/steveyackey/redpen/issues/66)) ([8b45ddf](https://github.com/steveyackey/redpen/commit/8b45ddf30b042a10b8f931108b336b6d02beca37))
+
+
+### Bug Fixes
+
+* **editor:** no page takes an address that leads to another page's translation ([#62](https://github.com/steveyackey/redpen/issues/62)) ([ed1cabf](https://github.com/steveyackey/redpen/commit/ed1cabf5661f9dd49aedd991fac1ee7018ce0f0a))
+
 ## [0.36.0](https://github.com/steveyackey/redpen/compare/v0.35.0...v0.36.0) (2027-01-01)
 
 
