@@ -340,6 +340,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.s
         for i in 0u64..later.len() { errors.append_move(later_problems(cfg, ts, content, later[i], names)) }
         if errors.len() > 0u64 { return check_failed(json, errors) }
         let warnings = config_warnings(cfg)
+        if edit_url_warning(cfg, ts) is .Some(why) { warnings.push(AuditWarning { message: why, pages: ["site.yaml"] }) }
         warnings.append_move(schedule_warnings(cfg, content.every(), std.sys.Clock.wall()))
         let tags = collect_tags(posts_pub)
         let topics = collect_topics(cfg.raw, posts_pub)

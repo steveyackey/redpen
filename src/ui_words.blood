@@ -35,6 +35,7 @@ series: Series
 series_name: Series: {name}
 updated: Updated
 read_as_markdown: Read as Markdown
+edit_page: Edit this page
 on_this_page: On this page
 footnotes: Footnotes
 footnote_back: Back to the text
@@ -142,6 +143,9 @@ api_no_answer: No answer from {server}. Maybe it isn’t running, doesn’t allo
 api_not_sent: Web pages can’t send this: {names}. curl can.
 api_cut: This is only the start of the answer.
 api_download: Download {file}
+api_prompt: Prompt for an AI agent
+api_copy_prompt: Copy prompt for an AI agent
+api_copied: Copied
 date: {month} {day}, {year}
 months: January | February | March | April | May | June | July | August | September | October | November | December
 """
@@ -176,6 +180,7 @@ series: Reihe
 series_name: Reihe: {name}
 updated: Aktualisiert:
 read_as_markdown: Als Markdown lesen
+edit_page: Diese Seite bearbeiten
 on_this_page: Auf dieser Seite
 footnotes: Fußnoten
 footnote_back: Zurück zum Text
@@ -283,6 +288,9 @@ api_no_answer: Keine Antwort von {server}. Vielleicht läuft er nicht, erlaubt k
 api_not_sent: Webseiten können das nicht senden: {names}. curl kann es.
 api_cut: Das ist nur der Anfang der Antwort.
 api_download: {file} herunterladen
+api_prompt: Prompt für einen KI-Agenten
+api_copy_prompt: Prompt für einen KI-Agenten kopieren
+api_copied: Kopiert
 date: {day}. {month} {year}
 months: Januar | Februar | März | April | Mai | Juni | Juli | August | September | Oktober | November | Dezember
 """
@@ -317,6 +325,7 @@ series: Serie
 series_name: Serie: {name}
 updated: Actualizado:
 read_as_markdown: Leer en Markdown
+edit_page: Editar esta página
 on_this_page: En esta página
 footnotes: Notas al pie
 footnote_back: Volver al texto
@@ -424,6 +433,9 @@ api_no_answer: No hay respuesta de {server}. Quizá no está en marcha, no permi
 api_not_sent: Las páginas web no pueden enviar esto: {names}. curl sí puede.
 api_cut: Esto es solo el principio de la respuesta.
 api_download: Descargar {file}
+api_prompt: Prompt para un agente de IA
+api_copy_prompt: Copiar prompt para un agente de IA
+api_copied: Copiado
 date: {day} de {month} de {year}
 months: enero | febrero | marzo | abril | mayo | junio | julio | agosto | septiembre | octubre | noviembre | diciembre
 """
@@ -458,6 +470,7 @@ series: Série
 series_name: Série : {name}
 updated: Mis à jour :
 read_as_markdown: Lire en Markdown
+edit_page: Modifier cette page
 on_this_page: Sur cette page
 footnotes: Notes de bas de page
 footnote_back: Retour au texte
@@ -565,6 +578,9 @@ api_no_answer: Pas de réponse de {server}. Il n’est peut-être pas démarré,
 api_not_sent: Les pages web ne peuvent pas envoyer ceci : {names}. curl le peut.
 api_cut: Ceci n’est que le début de la réponse.
 api_download: Télécharger {file}
+api_prompt: Prompt pour un agent IA
+api_copy_prompt: Copier le prompt pour un agent IA
+api_copied: Copié
 date: {day} {month} {year}
 months: janvier | février | mars | avril | mai | juin | juillet | août | septembre | octobre | novembre | décembre
 """
@@ -599,6 +615,7 @@ series: Serie
 series_name: Serie: {name}
 updated: Aggiornato:
 read_as_markdown: Leggi in Markdown
+edit_page: Modifica questa pagina
 on_this_page: In questa pagina
 footnotes: Note a piè di pagina
 footnote_back: Torna al testo
@@ -706,6 +723,9 @@ api_no_answer: Nessuna risposta da {server}. Forse non è in funzione, non perme
 api_not_sent: Le pagine web non possono inviare questo: {names}. curl può.
 api_cut: Questo è solo l’inizio della risposta.
 api_download: Scarica {file}
+api_prompt: Prompt per un agente IA
+api_copy_prompt: Copia il prompt per un agente IA
+api_copied: Copiato
 date: {day} {month} {year}
 months: gennaio | febbraio | marzo | aprile | maggio | giugno | luglio | agosto | settembre | ottobre | novembre | dicembre
 """
@@ -740,6 +760,7 @@ series: Reeks
 series_name: Reeks: {name}
 updated: Bijgewerkt:
 read_as_markdown: Lezen als Markdown
+edit_page: Deze pagina bewerken
 on_this_page: Op deze pagina
 footnotes: Voetnoten
 footnote_back: Terug naar de tekst
@@ -847,6 +868,9 @@ api_no_answer: Geen antwoord van {server}. Misschien draait hij niet, staat hij 
 api_not_sent: Webpagina’s kunnen dit niet versturen: {names}. curl kan dat wel.
 api_cut: Dit is alleen het begin van het antwoord.
 api_download: {file} downloaden
+api_prompt: Prompt voor een AI-agent
+api_copy_prompt: Prompt voor een AI-agent kopiëren
+api_copied: Gekopieerd
 date: {day} {month} {year}
 months: januari | februari | maart | april | mei | juni | juli | augustus | september | oktober | november | december
 """
@@ -881,6 +905,7 @@ series: Seria
 series_name: Seria: {name}
 updated: Aktualizacja:
 read_as_markdown: Czytaj jako Markdown
+edit_page: Edytuj tę stronę
 on_this_page: Na tej stronie
 footnotes: Przypisy
 footnote_back: Powrót do tekstu
@@ -988,6 +1013,9 @@ api_no_answer: Brak odpowiedzi z {server}. Być może serwer nie działa, nie ze
 api_not_sent: Strony internetowe nie mogą tego wysłać: {names}. curl może.
 api_cut: To tylko początek odpowiedzi.
 api_download: Pobierz {file}
+api_prompt: Prompt dla agenta AI
+api_copy_prompt: Kopiuj prompt dla agenta AI
+api_copied: Skopiowano
 date: {day} {month} {year}
 months: stycznia | lutego | marca | kwietnia | maja | czerwca | lipca | sierpnia | września | października | listopada | grudnia
 """
@@ -1022,6 +1050,7 @@ series: Série
 series_name: Série: {name}
 updated: Atualizado:
 read_as_markdown: Ler em Markdown
+edit_page: Editar esta página
 on_this_page: Nesta página
 footnotes: Notas de rodapé
 footnote_back: Voltar ao texto
@@ -1129,6 +1158,9 @@ api_no_answer: Nenhuma resposta de {server}. Talvez não esteja em execução, n
 api_not_sent: Páginas da web não podem enviar isto: {names}. curl pode.
 api_cut: Este é apenas o começo da resposta.
 api_download: Baixar {file}
+api_prompt: Prompt para um agente de IA
+api_copy_prompt: Copiar prompt para um agente de IA
+api_copied: Copiado
 date: {day} de {month} de {year}
 months: janeiro | fevereiro | março | abril | maio | junho | julho | agosto | setembro | outubro | novembro | dezembro
 """
@@ -1163,6 +1195,7 @@ series: Серия
 series_name: Серия: {name}
 updated: Обновлено:
 read_as_markdown: Читать в Markdown
+edit_page: Редактировать страницу
 on_this_page: На этой странице
 footnotes: Сноски
 footnote_back: Назад к тексту
@@ -1270,6 +1303,9 @@ api_no_answer: Нет ответа от {server}. Возможно, сервер
 api_not_sent: Веб-страницы не могут это отправить: {names}. curl может.
 api_cut: Это только начало ответа.
 api_download: Скачать {file}
+api_prompt: Промпт для ИИ-агента
+api_copy_prompt: Скопировать промпт для ИИ-агента
+api_copied: Скопировано
 date: {day} {month} {year} г.
 months: января | февраля | марта | апреля | мая | июня | июля | августа | сентября | октября | ноября | декабря
 """
@@ -1304,6 +1340,7 @@ series: Dizi
 series_name: Dizi: {name}
 updated: Güncellendi:
 read_as_markdown: Markdown olarak oku
+edit_page: Bu sayfayı düzenle
 on_this_page: Bu sayfada
 footnotes: Dipnotlar
 footnote_back: Metne dön
@@ -1411,6 +1448,9 @@ api_no_answer: Yanıt yok: {server}. Sunucu çalışmıyor olabilir, şu siteden
 api_not_sent: Web sayfaları bunu gönderemez: {names}. curl gönderebilir.
 api_cut: Bu, yanıtın yalnızca başı.
 api_download: {file} indir
+api_prompt: Yapay zekâ aracısı için istem
+api_copy_prompt: Yapay zekâ aracısı için istemi kopyala
+api_copied: Kopyalandı
 date: {day} {month} {year}
 months: Ocak | Şubat | Mart | Nisan | Mayıs | Haziran | Temmuz | Ağustos | Eylül | Ekim | Kasım | Aralık
 """
@@ -1445,6 +1485,7 @@ series: السلسلة
 series_name: السلسلة: {name}
 updated: آخر تحديث:
 read_as_markdown: اقرأ بصيغة Markdown
+edit_page: تعديل هذه الصفحة
 on_this_page: في هذه الصفحة
 footnotes: الحواشي
 footnote_back: العودة إلى النص
@@ -1552,6 +1593,9 @@ api_no_answer: لا رد من {server}. ربما لا يعمل الخادم، أ
 api_not_sent: لا يمكن لصفحات الويب إرسال هذا: {names}. يمكن ذلك باستخدام curl.
 api_cut: هذه بداية الرد فقط.
 api_download: تنزيل {file}
+api_prompt: موجّه لوكيل ذكاء اصطناعي
+api_copy_prompt: نسخ موجّه لوكيل ذكاء اصطناعي
+api_copied: تم النسخ
 date: {day} {month} {year}
 months: يناير | فبراير | مارس | أبريل | مايو | يونيو | يوليو | أغسطس | سبتمبر | أكتوبر | نوفمبر | ديسمبر
 """
@@ -1586,6 +1630,7 @@ series: סדרה
 series_name: סדרה: {name}
 updated: עודכן:
 read_as_markdown: קריאה כ-Markdown
+edit_page: עריכת הדף
 on_this_page: בעמוד הזה
 footnotes: הערות שוליים
 footnote_back: חזרה לטקסט
@@ -1693,6 +1738,9 @@ api_no_answer: אין תשובה מ-{server}. ייתכן שהשרת אינו פ�
 api_not_sent: דפי אינטרנט אינם יכולים לשלוח את זה: {names}. curl יכול.
 api_cut: זו רק תחילת התשובה.
 api_download: הורדת {file}
+api_prompt: הנחיה לסוכן AI
+api_copy_prompt: העתקת הנחיה לסוכן AI
+api_copied: הועתק
 date: {day} ב{month} {year}
 months: ינואר | פברואר | מרץ | אפריל | מאי | יוני | יולי | אוגוסט | ספטמבר | אוקטובר | נובמבר | דצמבר
 """
@@ -1727,6 +1775,7 @@ series: シリーズ
 series_name: シリーズ: {name}
 updated: 更新日:
 read_as_markdown: Markdown で読む
+edit_page: このページを編集
 on_this_page: このページの内容
 footnotes: 脚注
 footnote_back: 本文に戻る
@@ -1834,6 +1883,9 @@ api_no_answer: {server} から応答がありません。サーバーが動い�
 api_not_sent: ウェブページからは送信できません: {names}。curl なら送信できます。
 api_cut: これは応答の最初の部分だけです。
 api_download: {file} をダウンロード
+api_prompt: AI エージェント用プロンプト
+api_copy_prompt: AI エージェント用プロンプトをコピー
+api_copied: コピーしました
 date: {year}年{month}月{day}日
 months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
 """
@@ -1868,6 +1920,7 @@ series: 시리즈
 series_name: 시리즈: {name}
 updated: 수정일:
 read_as_markdown: Markdown으로 읽기
+edit_page: 이 페이지 편집
 on_this_page: 이 페이지의 내용
 footnotes: 각주
 footnote_back: 본문으로 돌아가기
@@ -1975,6 +2028,9 @@ api_no_answer: {server}에서 응답이 없습니다. 서버가 실행 중이 �
 api_not_sent: 웹 페이지에서는 보낼 수 없습니다: {names}. curl로는 보낼 수 있습니다.
 api_cut: 응답의 앞부분만 표시됩니다.
 api_download: {file} 다운로드
+api_prompt: AI 에이전트용 프롬프트
+api_copy_prompt: AI 에이전트용 프롬프트 복사
+api_copied: 복사됨
 date: {year}년 {month}월 {day}일
 months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
 """
@@ -2009,6 +2065,7 @@ series: 系列
 series_name: 系列:{name}
 updated: 更新于
 read_as_markdown: 查看 Markdown 版本
+edit_page: 编辑此页
 on_this_page: 本页内容
 footnotes: 脚注
 footnote_back: 返回正文
@@ -2116,6 +2173,9 @@ api_no_answer: {server} 没有响应。可能是服务器没有运行、不允�
 api_not_sent: 网页无法发送:{names}。curl 可以。
 api_cut: 这只是响应的开头部分。
 api_download: 下载 {file}
+api_prompt: 给 AI 智能体的提示词
+api_copy_prompt: 复制给 AI 智能体的提示词
+api_copied: 已复制
 date: {year}年{month}月{day}日
 months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
 """

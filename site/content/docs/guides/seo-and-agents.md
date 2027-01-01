@@ -138,7 +138,7 @@ These are a convenience for coding agents and for people who paste docs into a c
 
 ### llms.txt
 
-`llms.txt` follows the llmstxt.org convention: an H1 site title, a blockquote description, then sections for Posts, Docs, Pages, and Feeds & tools. Docs entries include a per-section bundle link followed by nested page links.
+`llms.txt` follows the llmstxt.org convention: an H1 site title, a blockquote description, then sections for Posts, Docs, Pages, and Feeds & tools. A section with nothing in it is left out. Docs entries include a per-section bundle link followed by nested page links.
 
 ```text
 # redpen
@@ -146,10 +146,6 @@ These are a convenience for coding agents and for people who paste docs into a c
 > redpen is a static site generator written in Blood. Markdown and templates in; static docs, sites, and blogs out.
 
 This file lists the canonical pages of this site for language models and agents. …
-
-## Posts
-
-- No posts yet.
 
 ## Docs
 
