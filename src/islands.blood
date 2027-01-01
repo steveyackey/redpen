@@ -1,0 +1,232 @@
+/// SPIKE: components written in Blood with blood-web. `templates/components/NAME.blood` becomes the
+/// shortcode `{{< NAME >}}`, like an HTML one, and stays alive in the browser.
+///
+/// Before a build, `make_islands` compiles each one to WebAssembly, and all of them into one small
+/// program that draws their first HTML. It runs that program once with every tag in the content.
+/// Loading a site then only looks the HTML up, so nothing after this step starts a process.
+namespace redpen
+
+const ISLAND_WORK: str = ".redpen-islands"
+/// Inside the static folder.
+const ISLAND_FILES: str = "_islands"
+const BLOOD_WEB: str = "source: .Git { url: \"https://github.com/anomalyco/blood-web.git\", rev: \"8c85c3e72a82c64792a0ede1a312526b9948f596\", path: \"pkg/web"
+
+priv struct Island {
+    name: str
+    source: str
+    /// Name and type of each field of `Props`.
+    fields: Vec<(str, str)>
+    /// Root-relative address of the compiled file.
+    url: str
+}
+
+/// The fields of `pub struct Props`, one on each line, with what follows the `=`.
+priv fn island_props(source: str) -> Vec<(str, str, str)> {
+    let out: Vec<(str, str, str)> = Vec.new()
+    let inside = false
+    for line in source.split("\n") {
+        let text = line.trim()
+        if text.starts_with("pub struct Props") { inside = true } else if inside && text.starts_with("}") { break } else if inside && text.starts_with("pub ") {
+            let colon = text.find(":") ?? text.len()
+            let equals = text.find("=") ?? text.len()
+            if colon >= equals { continue }
+            let fallback = if equals < text.len() { text[equals + 1u64..text.len()].trim().clone() } else { "" }
+            out.push((text[4u64..colon].trim().clone(), text[colon + 1u64..equals].trim().clone(), fallback))
+        }
+    }
+    out
+}
+
+/// What the editor shows for it: the same form that an HTML component has.
+priv fn island_component(name: str, source: str) -> Component {
+    let note = source.trim_start()
+    let about = if note.starts_with("///") { note[3u64..note.find("\n") ?? note.len()].trim().clone() } else { "" }
+    let c = component_from(name, map_value_put(value_empty_map(), "description", Value.Str(about)))
+    for (field, kind, fallback) in island_props(source) {
+        let f = field_from(field, .Null)
+        if kind == "bool" {
+            f.kind = "toggle"
+            f.fallback = Value.Bool(fallback == "true")
+        } else if kind != "str" { f.kind = "number" }
+        c.fields.push(f)
+    }
+    c
+}
+
+/// Where the HTML of a tag is kept.
+priv fn island_key(name: str, attrs: [(str, str)]) -> str {
+    let text = name.clone()
+    for (key, value) in attrs { text.push("\u{0}$key=$value") }
+    std.enc.hex_32(std.hash.blake3(text))[0..20].clone()
+}
+
+priv fn load_islands(templates: str, mut ts: TemplateSet) needs { std.sys.Fs } {
+    let dir = "$templates/components"
+    for entry in std.sys.Fs.list(dir) ?? Vec.new() {
+        if !entry.name.ends_with(".blood") { continue }
+        let name = entry.name[0u64..entry.name.len() - 6u64].clone()
+        ts.components.insert(name.clone(), island_component(name, std.sys.Fs.read_text("$dir/${entry.name}") ?? ""))
+        ts.has_islands = true
+    }
+    if !ts.has_islands { return }
+    let made = "$templates/../$ISLAND_WORK/html"
+    for entry in std.sys.Fs.list(made) ?? Vec.new() { ts.islands.insert(entry.name.clone(), std.sys.Fs.read_text("$made/${entry.name}") ?? "") }
+}
+
+// ---- Making them -------------------------------------------------------------
+
+priv fn run_blood(dir: str, program: str, args: [str]) -> Option<str> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a) }
+    cmd.cwd = dir.clone()
+    cmd.timeout_ns = 0u64
+    try { let _ = std.sys.Process.run(cmd)?; .None } catch {
+        std.sys.Nonzero { output } => .Some("${output.stderr}\n${output.stdout}".trim().clone()),
+        std.sys.IoError { kind, .. } => .Some(if kind == .NotFound { "this site has components written in Blood, and the program `$program` is not installed" } else { "`$program` does not start: ${kind.message()}" }),
+    }
+}
+
+/// The program that draws: it reads a list of `[file, name, key, value, …]` and writes the HTML of each.
+priv fn drawing_program(islands: [Island]) -> str {
+    let arms = ""
+    for island in islands {
+        let sets = ""
+        for (field, kind) in island.fields {
+            let value = match kind {
+                "str" => "value.clone()",
+                "bool" => "value == \"true\"",
+                "f64" => "std.num.parse_f64(value) ?? { bad = \"`$$value` is not a number, in `$field`\"; 0.0 }",
+                _ => "std.num.parse_i64(value) ?? { bad = \"`$$value` is not a whole number, in `$field`\"; 0i64 }",
+            }
+            sets.push("                    \"$field\" => { p.$field = $value },\n")
+        }
+        arms.push("""
+        "${island.name}" => {
+            let p = Default.default<${island.name}.Props>()
+            for i in 0..(tag.len() - 2u64) / 2u64 {
+                let value = tag[3u64 + i * 2u64]
+                match tag[2u64 + i * 2u64] {
+$sets                    other => { bad = "there is no field `$$other`" },
+                }
+            }
+            web.render_html() { v => v.mount(${island.name}.app().with(p.clone()), src: "${island.url}", boot: .Visible) }
+        },
+
+""")
+    }
+    """
+namespace drawing
+
+priv fn draw(tag: [str]) -> str {
+    let bad = ""
+    let html = match tag[1u64] {
+$arms        _ => "",
+    }
+    if bad.is_empty() { "$${html}<script type=\\\"module\\\" src=\\\"$${web.runtime.boot_url("/$ISLAND_FILES")}\\\"></script>" } else { "!$$bad" }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        try {
+            for tag in std.json.decode<Vec<Vec<str>>>(std.sys.Fs.read_text("tags.json")?)? { std.sys.write_text("html/$${tag[0u64]}", draw(tag))? }
+            for a in web.runtime.all() {
+                if a.name == "blood-tap.min.js" || a.name == "blood-boot.min.js" || a.name.contains("slots") { continue }
+                std.sys.write_text("$${args[0u64]}/$${a.hashed_name}", a.hashed_body)?
+            }
+            0u8
+        } catch { _ => { std.sys.Stdio.eprintln("the components written in Blood could not be drawn"); 1u8 } }
+    }
+}
+
+"""
+}
+
+priv fn write_when_changed(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if (std.sys.Fs.read_text(path) ?? "") != text { std.sys.write_text(path, text)? }
+}
+
+/// Compile the Blood components of a site and draw every tag in its content. Returns what is wrong.
+priv fn make_islands(root: str, cfg: SiteConfig, dev: bool) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    let from = "$root/${cfg.templates_dir}/components"
+    let islands: Vec<Island> = Vec.new()
+    for entry in std.sys.Fs.list(from) ?? Vec.new() {
+        if !entry.name.ends_with(".blood") { continue }
+        let source = std.sys.Fs.read_text("$from/${entry.name}") ?? ""
+        let fields: Vec<(str, str)> = Vec.new()
+        for (field, kind, _) in island_props(source) { fields.push((field.clone(), kind.clone())) }
+        islands.push(Island { name: entry.name[0u64..entry.name.len() - 6u64].clone(), source: source, fields: fields, url: "" })
+    }
+    if islands.is_empty() { return .None }
+    let work = "${std.sys.Fs.resolve(root)?}/$ISLAND_WORK"
+    let files = "${std.sys.Fs.resolve(root)?}/${cfg.static_dir}/$ISLAND_FILES"
+    for dir in ["$work/draw", "$work/out", files.clone()] { std.sys.Fs.make_dir_all(dir)? }
+    let members = ""
+    let deps = ""
+    for i in 0..islands.len() {
+        let name = islands[i].name.clone()
+        for dir in ["$work/$name", "$work/${name}_wasm"] { std.sys.Fs.make_dir_all(dir)? }
+        write_when_changed("$work/$name/$name.blood", islands[i].source)?
+        write_when_changed("$work/$name/package.blood", "Package {\n    name: \"$name\"\n    src: \".\"\n    caps: []\n    deps: [Dep { name: \"web\", $BLOOD_WEB\" } }]\n}\n")?
+        write_when_changed("$work/${name}_wasm/entry.blood", "namespace ${name}_wasm\n\n@export(\"bw_call\")\npub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod($name.app(), op, h, arg, input, mut out) }\n")?
+        write_when_changed("$work/${name}_wasm/package.blood", "Package {\n    name: \"${name}_wasm\"\n    src: \".\"\n    caps: []\n    ffi: Ffi { symbols: [\"bw_call\"] }\n    deps: [Dep { name: \"$name\" }, Dep { name: \"web\", $BLOOD_WEB\" } }]\n}\n")?
+        members.push("\"$name\", \"${name}_wasm\", ")
+        deps.push("Dep { name: \"$name\" }, ")
+    }
+    write_when_changed("$work/draw/package.blood", "Package {\n    name: \"drawing\"\n    src: \".\"\n    entry: \"drawing.main\"\n    caps: [.Env, .Fs, .Stdio]\n    deps: [${deps}Dep { name: \"web\", $BLOOD_WEB\" } }, Dep { name: \"web.runtime\", $BLOOD_WEB/runtime\" } }]\n}\n")?
+    write_when_changed("$work/workspace.blood", "Workspace {\n    members: [$members\"draw\"]\n}\n")?
+    if !(std.sys.Fs.exists("$work/package.lock")?) { if run_blood(work, "blood", ["pkg", "lock"]) is .Some(why) { return .Some(why) } }
+    if !(std.sys.Fs.exists("$work/draw/main.blood")?) { std.sys.write_text("$work/draw/main.blood", "namespace drawing\n\npub fn main() -> u8 { 0u8 }\n")? }
+    for i in 0..islands.len() {
+        let name = islands[i].name.clone()
+        let hash = std.enc.hex_32(std.hash.blake3("${islands[i].source}$BLOOD_WEB$dev"))[0..10].clone()
+        let file = "$name.$hash.wasm"
+        islands[i].url = "/$ISLAND_FILES/$file"
+        for old in std.sys.Fs.list(files)? { if old.name.starts_with("$name.") && old.name != file { std.sys.Fs.remove("$files/${old.name}")? } }
+        if std.sys.Fs.exists("$files/$file")? { continue }
+        let args: Vec<str> = ["build", "${name}_wasm.bw_call", "-o", "$files/$file", "--emit", "cdylib", "--target", "wasm32-unknown-unknown"]
+        let mode: Vec<str> = if dev { ["--dev"] } else { ["--opt", "z", "--lto", "full"] }
+        for a in mode { args.push(a.clone()) }
+        if run_blood(work, "blood", args) is .Some(why) { return .Some("${cfg.templates_dir}/components/$name.blood does not compile:\n$why") }
+    }
+    let program = drawing_program(islands)
+    let sources = program.clone()
+    for island in islands { sources.push(island.source) }
+    let drawer = "$work/out/draw-${std.enc.hex_32(std.hash.blake3(sources))[0..10]}"
+    if !(std.sys.Fs.exists(drawer)?) {
+        write_when_changed("$work/draw/main.blood", program)?
+        if run_blood(work, "blood", ["build", "drawing.main", "-o", drawer.clone(), "--dev"]) is .Some(why) { return .Some(why) }
+    }
+    // Every tag in the content, once.
+    let tags: Map<str, Value> = Map.new()
+    let places: Map<str, str> = Map.new()
+    let names: Vec<str> = Vec.new()
+    list_tree("$root/content", "", mut names)
+    for name in names {
+        if !name.ends_with(".md") { continue }
+        let body = std.sys.Fs.read_text("$root/content/$name") ?? ""
+        if !body.contains("{{<") { continue }
+        for tag in sc_scan_tags(body) {
+            if tag.closing || !islands.any({ one => one.name == tag.name }) { continue }
+            let key = island_key(tag.name, tag.attrs)
+            let words: Vec<Value> = [Value.Str(key.clone()), Value.Str(tag.name.clone())]
+            for (field, value) in tag.attrs {
+                words.push(Value.Str(field.clone()))
+                words.push(Value.Str(value.clone()))
+            }
+            places.insert(key.clone(), "content/$name")
+            tags.insert(key, Value.List(words))
+        }
+    }
+    let list: Vec<Value> = Vec.new()
+    for key in tags.keys() { list.push(tags.lookup(key) ?? .Null) }
+    if std.sys.Fs.exists("$work/html")? { std.sys.Fs.remove_tree("$work/html")? }
+    std.sys.Fs.make_dir_all("$work/html")?
+    std.sys.write_text("$work/tags.json", value_json(Value.List(list)))?
+    if run_blood(work, drawer, [files]) is .Some(why) { return .Some(why) }
+    for key in tags.keys() {
+        let html = std.sys.Fs.read_text("$work/html/$key") ?? ""
+        if html.starts_with("!") { return .Some("${places.lookup(key) ?? ""}: component: ${html[1u64..html.len()]}") }
+    }
+    .None
+}

@@ -43,6 +43,9 @@ pub struct TemplateSet {
     pub lists_authors: bool
     /// Custom shortcodes, from the files in `components/`.
     components: Map<str, Component>
+    /// SPIKE: the HTML of components written in Blood, by `island_key`.
+    islands: Map<str, str>
+    has_islands: bool
     /// Keep the source of components in running text next to their HTML, for the editor.
     marking: bool
     /// Whether the site has Markdown copies, whose links need addresses that work from everywhere.
@@ -54,7 +57,7 @@ pub struct TemplateSet {
 }
 
 pub fn TemplateSet.new() -> TemplateSet {
-    TemplateSet { templates: Map.new(), words: Set.new(), links_tags: false, lists_authors: false, components: Map.new(), marking: false, copies: false, copy_top: "", ui: Map.new() }
+    TemplateSet { templates: Map.new(), words: Set.new(), links_tags: false, lists_authors: false, components: Map.new(), islands: Map.new(), has_islands: false, marking: false, copies: false, copy_top: "", ui: Map.new() }
 }
 
 /// Whether `src` is the menu that redpen ships now, or the one from before its words could be in any language.
@@ -769,6 +772,7 @@ priv fn render_nodes(ts: TemplateSet, nodes: Vec<Node>, env: Env, mut sets: Map<
 pub fn load_templates(dir: str) -> TemplateSet needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, TemplateError } {
     let set = TemplateSet.new()
     load_templates_dir(dir, "", mut set)?
+    load_islands(dir, mut set)
     set
 }
 

@@ -95,6 +95,7 @@ pub fn content_type_for(path: str) -> str {
     if ext == "gif" { return "image/gif" }
     if ext == "ico" { return "image/x-icon" }
     if ext == "woff2" { return "font/woff2" }
+    if ext == "wasm" { return "application/wasm" }
     if ext == "woff" { return "font/woff" }
     if ext == "webmanifest" { return "application/manifest+json" }
     "application/octet-stream"
