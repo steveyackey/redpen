@@ -131,7 +131,6 @@ Before you push it, open the repository's **Settings > Pages** and choose **GitH
       - uses: steveyackey/redpen@v0.39.0
         with:
           site: site
-          hooks: true
 ```
 
 | Setting | Default | What it does |
