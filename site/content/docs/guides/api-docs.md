@@ -32,6 +32,8 @@ A name that starts with `/` is looked for from the folder of the site, and any o
 
 `redpen serve` shows a change to the file at once.
 
+For the functions and types of a library, see [Code docs](code-docs.md).
+
 Or add the file in the [visual editor](#in-the-visual-editor), without writing any of this.
 
 ## What readers get

@@ -79,5 +79,6 @@ hooks:
 - One line per hook, in a list with dashes. There is no shell: put pipes, `&&`, and variables in a script and call that.
 - A file that a hook writes is overwritten at the next run. Change its source or the script, not the file.
 - redpen watches content, templates, `static/`, `site.yaml`, and files that a command names, not what those import. After a change to a script, touch a page or start again.
+- Reference pages from the comments in Go, .NET, or TypeScript code: follow <https://use-redpen.dev/docs/guides/code-docs/>, which has tested commands and a script to copy. Don't edit pages with `made_from_code: true`; change the comment in the code.
 - Tailwind: import only `tailwindcss/theme` and `tailwindcss/utilities`, because the theme has its own reset, name `../content` and `../templates` with `@source`, and load the result with `theme: css: [/site.css]`.
 - Changing a file with a hash in its name in `after_build` fails the build. Do it in `before_build`.
