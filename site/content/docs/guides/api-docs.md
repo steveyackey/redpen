@@ -10,6 +10,8 @@ updated: "2027-01-01"
 
 If your API has an OpenAPI file, redpen makes its reference from it: a start page and a page for each endpoint, inside your docs. They have your menu, your search, and your look, and need no JavaScript. If you like, readers can also [send requests](#let-readers-try-it) from them.
 
+See it live: [the docs of a small API](../example-api/index.md), made from one file, with a real server behind **Try it**.
+
 ## Add your API
 
 Put the file anywhere in the folder of your site, and name it:
