@@ -126,4 +126,4 @@ redpen reads OpenAPI 3.0, 3.1, and 3.2, in YAML or JSON. When the file is missin
 
 ## The look
 
-The pages use the colors and fonts of your theme. The menu shows the method of an endpoint from `item.method` in `templates/partials/docs-sidebar.html`. If you changed that file before this feature existed, the menu works without the methods, and [`redpen update-theme`](theming.md) shows what is new in it.
+The pages use the colors and fonts of your theme. In a theme of your own, these are the custom properties that the [default styles](theming.md) have, such as `--accent`, `--text`, `--bg`, and `--border`; for one that you don't have, the browser's colors are used. Don't use the class names `tabs` and `tab` for something else on these pages, because the examples are in tabs. The menu shows the method of an endpoint from `item.method` in `templates/partials/docs-sidebar.html`. If you changed that file before this feature existed, the menu works without the methods, and [`redpen update-theme`](theming.md) shows what is new in it.
