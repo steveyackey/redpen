@@ -292,7 +292,7 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
                     i = if k < n { k + 1 } else { n }
                 }
             } else {
-                if from_static { links.push(attr_text(tag, "src")) } else if !allow_search_script && !(page_script && is_page_script_at(html, lt, at, own)) && !(html.matches_at(lt, play_tag(at)) && html.contains(PLAY_START)) && !(html.matches_at(lt, api_script_tag(at)) && wants_api_script(html, page_script)) {
+                if from_static { links.push(attr_text(tag, "src")) } else if !allow_search_script && !(page_script && is_page_script_at(html, lt, at, own)) && !(html.matches_at(lt, play_tag(at)) && html.contains(PLAY_DIALOG)) && !(html.matches_at(lt, api_script_tag(at)) && wants_api_script(html, page_script)) {
                     let src = attr_text(tag, "src")
                     // In an SVG, `src` means nothing: the code inside the tag or an `href` runs.
                     let code = html[i..std.num.min(n, audit_find_ci(html, i, "</script"))].trim()
