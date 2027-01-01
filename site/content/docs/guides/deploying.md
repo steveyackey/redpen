@@ -1,6 +1,6 @@
 ---
 title: "Deploying"
-description: "Put your site online with Cloudflare, GitHub Pages, Netlify, Vercel, GitLab, or your own server, and have every push update it."
+description: "Put your site online with Cloudflare, GitHub Pages, Netlify, GitLab, or your own server, and have every push update it."
 order: 12
 updated: "2027-01-01"
 ---
@@ -80,7 +80,7 @@ Change `name`, and push. Then, once, in the [Cloudflare dashboard](https://dash.
 
 **If you bought the domain elsewhere**, first [add it to Cloudflare](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/) and enter the two name servers that Cloudflare shows at the company you bought it from. The domain stays yours and is still paid there. If it already has mail or other sites, check that Cloudflare has copied all of its DNS records before you change the name servers. If you can't change them, take another host from the list.
 
-**A project on Cloudflare Pages** can stay there. Set its build command to `sh build.sh` and its output directory to `public`; it needs no `wrangler.jsonc`.
+**Cloudflare Pages** is the older way, and its build machines are too old for the redpen program. A project that gets finished files, by drag and drop or with `npx wrangler pages deploy public`, can stay there. For one that should build from Git, use the setup above.
 
 ## GitHub Pages
 
