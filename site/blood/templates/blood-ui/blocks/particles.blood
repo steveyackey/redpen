@@ -1,0 +1,29 @@
+/// SerumUI's particles and tabs.
+namespace blocks.particles
+
+@derive(Copy)
+pub enum Msg { Tick, Pick(u64) }
+
+pub struct Model { still: bool = false, tick: u64 = 0, shape: u64 = 1, burst: f32 = 0.0 }
+
+pub fn start(still: bool) -> Model { Model { still } }
+
+pub fn draw(m: Model, mut v: ui.View<Msg>) {
+    let p = serumui.palette(ui.tokens.Theme.Dark, .CrimsonNocturne)
+    v.col("root", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+        serumui.components.particle_scene(mut v, "scene", m.shape, std.f32.fract(m.tick.to_f32() * 0.004), m.tick, m.burst, p)
+        serumui.components.tabs(mut v, "shape", ["Glyph", "Cube", "Sphere", "Heart", "Torus"], m.shape, 320.0, p, |i| Msg.Pick(i))
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Tick => {
+            m.tick += 1u64
+            m.burst = std.num.max<f32>(0.0, m.burst - 0.045)
+            cmds.after(std.time.millis(33), .Tick)
+        }
+        .Pick(i) => { m.shape = i; if !m.still { m.burst = 1.0 } }
+    }
+    move cmds
+}

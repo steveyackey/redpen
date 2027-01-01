@@ -1,0 +1,12 @@
+{#
+description: "A price that readers work out for their own team."
+fields:
+  people: {type: number, default: 10}
+  price: {type: number, default: 8}
+  yearly: {type: toggle, default: false}
+#}
+{# Made by templates/islands for the component estimate. Changes here are lost. #}
+{% for key, value in attrs %}{% if key != "" and key != "people" and key != "price" and key != "yearly" %}{% include "estimate has no such field. It has: people, price, yearly" %}{% endif %}{% endfor %}
+{% if true and (people ~ "") == "12" and (price ~ "") == "8" and (yearly ~ "") == "false" %}{% raw %}<div data-bw-island="estimate" data-bw-props="fd0959a55812e76c0c00000000000000080000000000000000" data-bw-build="1" data-bw-src="/islands/islands.b235d17680.wasm" data-bw-boot="idle"><div class="estimate"><div class="estimate-people"><button aria-label="One person fewer" type="button">−</button><output class="estimate-count">12 people</output><button aria-label="One person more" type="button">+</button></div><label><input aria-label="Pay yearly, two months free" type="checkbox" name="yearly"> Pay yearly, two months free</label><strong class="estimate-total">$96 a month</strong></div></div>{% endraw %}
+{% else %}{% include "estimate with these fields, which templates/islands has not drawn" %}{% endif %}
+<script type="module" src="/islands/blood-boot-prod.min.js"></script>

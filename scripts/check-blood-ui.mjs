@@ -1,5 +1,5 @@
-// Runs the files that the guide on Blood UI tells people to copy: it compiles them, builds and audits a site, makes
-// the mistakes that the guide says stop the build, adds SerumUI, and uses the blocks in a browser.
+// Runs the Blood UI half of the guide on components written in Blood: it copies its files, compiles them, builds and
+// audits a site, makes the mistakes that the guide says stop the build, adds SerumUI, and uses the blocks in a browser.
 // It needs `blood`, `wasm-ld`, the network (for SerumUI), and Chrome, so it is not part of scripts/check.sh.
 //
 //   node scripts/check-blood-ui.mjs path/to/redpen
@@ -8,14 +8,9 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { dirname, join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { freePort, openBrowser, sleep, workspace } from "./browser.mjs";
+import { copyFiles, inGuide } from "./blood-guide.mjs";
 
 const redpen = resolve(process.argv[2] ?? "redpen");
-const guide = readFileSync(new URL("../site/content/docs/guides/blood-ui.md", import.meta.url), "utf8");
-const inGuide = (title) => {
-  const [, indent, text] = guide.match(new RegExp("^( *)```\\w+ title=\"" + title.replaceAll(".", "\\.") + "\"\\n([^]*?)\\n *```$", "m")) ?? [];
-  if (!text) throw new Error(`the guide has no ${title}`);
-  return text.replaceAll(new RegExp(`^${indent}`, "gm"), "") + "\n";
-};
 
 const space = workspace("blood-ui", 5);
 const site = join(space.work, "site");
@@ -39,17 +34,25 @@ const lock = () => execFileSync("blood", ["pkg", "lock"], { cwd: site, stdio: ["
 try {
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
   const blocks = "templates/blood-ui/blocks";
-  for (const path of ["workspace.blood", "templates/components/switches.html", "templates/blood-ui/frame.html", "templates/blood-ui/blood-ui.js", ...["package", "main", "switches", "frame"].map((name) => `${blocks}/${name}.blood`), ...["package", "main"].map((name) => `templates/blood-ui/build/${name}.blood`)]) write(path, inGuide(path));
-  const settings = read("site.yaml") + "\n" + inGuide("site.yaml");
+  copyFiles(site);
+  // Without the other half, as the guide says, and first without SerumUI.
+  write("workspace.blood", read("workspace.blood").replace('"templates/islands", ', ""));
+  rmSync(join(site, "templates/islands"), { recursive: true });
+  const serum = ["package", "main", "particles"].map((name) => `${blocks}/${name}.blood`).concat("templates/components/particles.html").map((path) => [path, read(path)]);
+  write(`${blocks}/package.blood`, read(`${blocks}/package.blood`).replaceAll(/.*"(ui\.tokens|serumui)".*\n/g, ""));
+  write(`${blocks}/main.blood`, read(`${blocks}/main.blood`).replace(/.*"particles".*\n/, ""));
+  for (const [path] of serum.slice(2)) rmSync(join(site, path));
+  const settings = read("site.yaml") + "\n" + inGuide("site.yaml").replace(/.*islands.*\n/g, "");
   write("site.yaml", settings);
   const head = '---\ntitle: "Settings"\ndescription: "What can be on or off."\n---\n\n';
-  write("content/pages/settings.md", head + inGuide("content/pages/settings.md"));
+  write("content/pages/settings.md", head + inGuide("content/pages/examples.md").match(/\{\{< switches[^]*?\/switches >\}\}\n/)[0]);
   lock();
 
   // ---- As in the guide ------------------------------------------------------------
   good("the site of the guide");
   const words = "Drafts and the weekly summary can be on or off.";
   for (const path of ["public/settings/index.html", "public/settings/index.md", "public/search-index.json"]) expect(`the text in ${path}`, read(path).includes(words), true);
+  expect("frame and page inside have the same color-scheme", /<iframe[^>]* color-scheme: light dark"[^]*?<meta name='color-scheme' content='light dark'>/.test(read("public/settings/index.html")), true);
   // The default `_headers` forbids frames from an address.
   expect("the frame is part of the page", [/<iframe[^>]* srcdoc="/.test(read("public/settings/index.html")), /<iframe[^>]* src="/.test(read("public/settings/index.html"))], [true, false]);
   expect("audit", spawnSync(redpen, ["audit"], { cwd: site, encoding: "utf8" }).status, 0);
@@ -88,9 +91,7 @@ try {
   stops("a partial of one's own", "templates/partials/blood-ui.html", "mine", "templates/partials/blood-ui.html is a file of your own");
 
   // ---- With SerumUI, under a path ------------------------------------------------------
-  write(`${blocks}/package.blood`, read(`${blocks}/package.blood`).replace("    deps: [\n", `    deps: [\n${inGuide("in deps of package.blood")}`));
-  write(`${blocks}/main.blood`, read(`${blocks}/main.blood`).replace(/\n\}/, `\n${inGuide("in main.blood")}}`));
-  for (const path of [`${blocks}/particles.blood`, "templates/components/particles.html"]) write(path, inGuide(path));
+  for (const [path, text] of serum) write(path, text);
   write("templates/components/odd.html", `{% include "partials/blood-ui.html" with block="switches", title="\\"A\\" & b's <i>", height=100 %}\n`);
   write("content/pages/settings.md", `${read("content/pages/settings.md")}\n{{< particles >}}{{< /particles >}}\n\n{{< odd >}}{{< /odd >}}\n`);
   lock();

@@ -269,9 +269,31 @@ test "audit_site takes the script files that the site names, and no others" {
 }
 
 test "audit_site names scripts from the top of a site under a path" {
-    assert script_name("a/index.html", "/team/js/tabs.js", "/team") == "/js/tabs.js"
-    assert script_name("a/index.html", "../js/tabs.js", "/team") == "/js/tabs.js"
-    assert script_name("a/index.html", "/js/tabs.js", "/team") == ""
+    assert script_name("a/index.html", "/team/js/tabs.js", "/team", "/team") == "/js/tabs.js"
+    assert script_name("a/index.html", "../js/tabs.js", "/team", "/team") == "/js/tabs.js"
+    assert script_name("a/index.html", "/js/tabs.js", "/team", "/team") == ""
+    // On a page of another language, where the files of static/ are not below its path.
+    assert script_name("de/a/index.html", "/js/tabs.js", "/de", "") == "/js/tabs.js"
+    assert script_name("de/a/index.html", "/team/js/tabs.js", "/team/de", "/team") == "/js/tabs.js"
+    assert script_name("de/a/index.html", "/js/tabs.js", "/team/de", "/team") == ""
+}
+
+test "a script that allowed_scripts names passes on the pages of every language" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        for (root, base) in [("/top", "https://example.com"), ("/below", "https://example.com/team")] {
+            assert cli_test_new_site(root) == 0u8
+            write_text_file(root, "site.yaml", "title: T\ndescription: D\nbase_url: $base\nlanguages: [en, de]\nsearch_ui: true\nallowed_scripts: [/js/mine.js]\n")?
+            write_text_file(root, "static/js/mine.js", "1\n")?
+            write_text_file(root, "templates/partials/custom-head.html", "<script src=\"/js/mine.js\"></script>\n")?
+            write_text_file(root, "content/pages/about.md", "---\ntitle: About\ndescription: Us\n---\n\nText.\n")?
+            write_text_file(root, "content/translations/de/pages/about.md", "---\ntitle: Info\ndescription: Wir\n---\n\nText.\n")?
+            let made = cli_test_run(["build", root.clone()])
+            assert (made.0, made.2) == (0u8, "")
+            assert std.sys.Fs.read_text("$root/public/de/about/index.html")?.contains("/js/mine.js")
+            let audited = cli_test_run(["audit", root.clone()])
+            assert (audited.0, audited.2) == (0u8, "")
+        }
+    }
 }
 
 test "an entry of allowed_scripts that allows nothing is explained" {

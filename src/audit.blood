@@ -213,25 +213,28 @@ priv fn audit_collect_srcset(rel: str, raw: str, mut links: Vec<str>, mut proble
 }
 
 /// How `allowed_scripts` would name the script file at `src` on the page `rel`: `/js/tabs.js`, or a full
-/// `https://` address. Empty when it cannot be named: inline code, `data:`, and plain `http:`.
-priv fn script_name(rel: str, src: str, at: str) -> str {
+/// `https://` address. Empty when it cannot be named: inline code, `data:`, and plain `http:`. `at` is the path of
+/// the page's language, and `top` the one of the whole site, which has the files of `static/`.
+priv fn script_name(rel: str, src: str, at: str, top: str) -> str {
     if src.starts_with("https://") { return src.clone() }
     if src.is_empty() || src.starts_with("//") || src.contains("\\") || has_url_scheme(src) { return "" }
     let path = percent_decode(src[0..std.num.min(src.find("?") ?? src.len(), src.find("#") ?? src.len())].clone())
     if !at.is_empty() && path.starts_with("/") {
-        let .Some(own) = below_path(percent_decode(at), path) else { return "" }
-        path = own
+        let own = below_path(percent_decode(at), path)
+        if own is .None && at != top { own = if top.is_empty() { .Some(path.clone()) } else { below_path(percent_decode(top), path) } }
+        let .Some(name) = own else { return "" }
+        path = name
     }
     "/${audit_resolve_target(rel, path)}"
 }
 
 /// What is wrong with an entry of `allowed_scripts`, if anything.
 priv fn allowed_script_problem(entry: str) -> Option<str> {
-    if entry.starts_with("https://") || (!entry.is_empty() && script_name("", entry, "") == entry) { return .None }
+    if entry.starts_with("https://") || (!entry.is_empty() && script_name("", entry, "", "") == entry) { return .None }
     .Some("`allowed_scripts` has `$entry`, which allows nothing. Write a file as `/js/name.js`, from the top of the site, or a full `https://` address")
 }
 
-priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_script: bool, allowed: Vec<str>, at: str, mut problems: Vec<str>, mut ids: Set<str>, mut links: Vec<str>, own: RedpenScripts = redpen_scripts(), from_static: bool = false) -> (u64, bool, bool) {
+priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_script: bool, allowed: Vec<str>, at: str, mut problems: Vec<str>, mut ids: Set<str>, mut links: Vec<str>, own: RedpenScripts = redpen_scripts(), from_static: bool = false, top: str = "") -> (u64, bool, bool) {
     let n = html.len()
     let i: u64 = 0
     let h1: u64 = 0
@@ -297,7 +300,7 @@ priv fn audit_scan_page(rel: str, html: str, allow_search_script: bool, page_scr
                     // In an SVG, `src` means nothing: the code inside the tag or an `href` runs.
                     let code = html[i..std.num.min(n, audit_find_ci(html, i, "</script"))].trim()
                     let plain = code.is_empty() && audit_find_attr_value(tag.attrs, "href") is .None && audit_find_attr_value(tag.attrs, "xlink:href") is .None
-                    let name = if plain { script_name(rel, src, at) } else { "" }
+                    let name = if plain { script_name(rel, src, at, top) } else { "" }
                     if name.is_empty() { problems.push("$rel: executable <script> is not allowed") } else if !allowed.contains(name) {
                         problems.push("$rel: executable <script> is not allowed. If you trust it, add \"$name\" to `allowed_scripts`")
                     } else {
@@ -465,6 +468,8 @@ struct AuditedSite {
     prefix: str
     /// The path before its addresses.
     at: str
+    /// The path of the whole site, which all languages share.
+    top: str
     /// What the full address of its pages starts with.
     base: str
     scripts: RedpenScripts
@@ -476,9 +481,9 @@ priv fn audited_sites(base_url: str, languages: Vec<SiteConfig>) -> Vec<AuditedS
     let out: Vec<AuditedSite> = Vec.new()
     for cfg in languages {
         let part = if cfg.lang.is_empty() { "" } else { "/${cfg.lang}" }
-        out.push(AuditedSite { prefix: if part.is_empty() { "" } else { "${cfg.lang}/" }, at: "$at$part", base: join_url(cfg.base_url, if cfg.base_url.is_empty() { "$part/" } else { "/" }), scripts: RedpenScripts { page: page_script_for(cfg), panel: search_panel_for(cfg) } })
+        out.push(AuditedSite { prefix: if part.is_empty() { "" } else { "${cfg.lang}/" }, at: "$at$part", top: at.clone(), base: join_url(cfg.base_url, if cfg.base_url.is_empty() { "$part/" } else { "/" }), scripts: RedpenScripts { page: page_script_for(cfg), panel: search_panel_for(cfg) } })
     }
-    if out.is_empty() { out.push(AuditedSite { prefix: "", at: at, base: "", scripts: redpen_scripts() }) }
+    if out.is_empty() { out.push(AuditedSite { prefix: "", at: at.clone(), top: at, base: "", scripts: redpen_scripts() }) }
     out
 }
 
@@ -495,7 +500,7 @@ priv fn audit_page(rel: str, html: str, allow_search_script: bool, page_script: 
     let problems: Vec<str> = Vec.new()
     let ids: Set<str> = Set.new()
     let links: Vec<str> = Vec.new()
-    let (h1, has_desc, has_canonical) = audit_scan_page(rel, html, allow_search_script, page_script, allowed, site.at, mut problems, mut ids, mut links, site.scripts, from_static)
+    let (h1, has_desc, has_canonical) = audit_scan_page(rel, html, allow_search_script, page_script, allowed, site.at, mut problems, mut ids, mut links, site.scripts, from_static, site.top)
     if h1 != 1 { problems.push("$rel: expected exactly one <h1>, found $h1") }
     if !has_desc { problems.push("$rel: missing meta description") }
     if own_rel(site, rel) != "404.html" && !has_canonical { problems.push("$rel: missing canonical link") }

@@ -1,0 +1,6 @@
+Package {
+    name: "blood_ui"
+    src: "."
+    entry: "blood_ui.main"
+    caps: [.Env, .Fs, .Process, .Stdio]
+}

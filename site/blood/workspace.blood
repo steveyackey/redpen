@@ -1,0 +1,3 @@
+Workspace {
+    members: ["templates/islands", "templates/blood-ui/blocks", "templates/blood-ui/build"]
+}

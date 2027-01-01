@@ -1,0 +1,24 @@
+{# The frame of a block. It is part of the page, so hosts that forbid frames from an address still show it.
+Both have the same color-scheme, because a browser fills the frame with white or black when they differ.
+Made from templates/blood-ui/frame.html. Changes in templates/partials are lost. #}
+{% if UNKNOWN %}{% include "a block that is not in templates/blood-ui/blocks/main.blood. It has: NAMES" %}{% endif %}
+<figure class="blood-ui">
+<iframe title="{{ title }}" height="{{ height }}" loading="lazy" style="display: block; width: 100%; border: 0; color-scheme: light dark" srcdoc="<!doctype html>
+<html lang='en'>
+<meta charset='utf-8'>
+<meta name='color-scheme' content='light dark'>
+<title>{{ title | escape | escape }}</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; }
+#surface { height: 100%; user-select: none; touch-action: pan-y pinch-zoom; }
+#waiting, #error { font: 1rem system-ui; margin: 1rem; background: Canvas; color: CanvasText; }
+#waiting { position: absolute; animation: wait 5s step-end; }
+@keyframes wait { from { visibility: hidden; } }
+</style>
+<body data-block='{{ block }}'>
+<p id='waiting'>This part needs JavaScript.</p>
+<p id='error' role='alert' hidden></p>
+<div id='surface' role='group' aria-label='{{ title | escape | escape }}'><canvas id='back'></canvas><canvas id='labels'></canvas><div id='access'></div></div>
+<script type='module' src='TOP/blood-ui/host.js'></script>"></iframe>
+{% if content %}<figcaption>{{ content }}</figcaption>{% endif %}
+</figure>

@@ -1,0 +1,12 @@
+# This folder has the files that the guide on components written in Blood tells people to copy, and what their
+# hooks need to run. It has no theme, so it is not a whole site. scripts/sync-blood.sh runs the hooks, and copies
+# what they make into the docs site, where the guide shows it.
+title: "Components written in Blood"
+description: "Examples with blood-web, Blood UI, and SerumUI."
+base_url: "https://example.com"
+author: "redpen contributors"
+hooks:
+  before_build:
+    - blood run islands.main
+    - blood run blood_ui.main
+allowed_scripts: [/islands/blood-boot-prod.min.js]

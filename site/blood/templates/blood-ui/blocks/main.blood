@@ -1,0 +1,7 @@
+/// The Blood UI blocks of this site.
+namespace blocks
+
+pub fn all(mut c: Call) {
+    c.block("switches", blocks.switches.start, blocks.switches.draw, blocks.switches.on)
+    c.block("particles", blocks.particles.start, blocks.particles.draw, blocks.particles.on, .Some(blocks.particles.Msg.Tick))
+}
