@@ -274,6 +274,8 @@ const app = {
     // The server is there again, or it made a change without an answer.
     if (this.arrived) return this.arrived(true);
     await this.loadSite();
+    // What was said about the site may be put right by now, such as by a hook.
+    if ('site' in $('notice').dataset && !$('notice').hidden) this.siteError(this.site.error);
     if (!this.doc) return;
     const { path } = this.doc;
     let there;
@@ -859,7 +861,7 @@ const app = {
       const moved = saved.url !== doc.url;
       doc.url = saved.url;
       if (this.doc === doc) this.takeLanguages(saved);
-      if (saved.error) this.notice(saved.error); else if (!doc.problem) $('notice').hidden = true;
+      if (saved.error) this.siteError(saved.error); else if (!doc.problem) $('notice').hidden = true;
       if (saved.doc && this.doc === doc) {
         // While someone writes on, the page takes in the rest with the next save.
         if (this.pending()) this.change();
@@ -916,7 +918,9 @@ const app = {
 
   async refreshPage() {
     // The view of changes stands beside the content, and would go.
-    if (this.mode === 'visual' && root && !this.viewing) await refreshAround(this.doc.path, this.titles()).catch(() => {});
+    if (this.mode !== 'visual' || !root || this.viewing) return;
+    await refreshAround(this.doc.path, this.titles()).catch(() => {});
+    if (this.doc && this.mode === 'visual') await redrawComponents().catch(() => {});
   },
 
   status(text) {
