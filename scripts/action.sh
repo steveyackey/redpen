@@ -27,7 +27,7 @@ lines=$(tr -d '\r' < "$yaml" | LC_ALL=C sed "1s/^$bom//" | grep -E "$key" || tru
 [ -n "$lines" ] || fail "$yaml doesn't say which redpen builds it. Run \`redpen update\` in the site and commit site.yaml, or add a line such as \`redpen: 0.38.0\`"
 version=$(printf '%s\n' "$lines" | sed -E -e "s/$key[[:blank:]]*//" -e 's/[[:blank:]]+(#.*)?$//' -e "s/^\"(.*)\"\$/\\1/" -e "s/^'(.*)'\$/\\1/")
 # Two lines don't match either.
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "\`redpen\` in $yaml must be there once, with a full version such as 0.38.0. It says: ${lines//$'\n'/ and }"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "\`redpen\` in $yaml must be there once, with a full version such as 0.38.0 on the same line. It says: ${lines//$'\n'/ and }"
 
 # The installers compare the download with the checksum of the release.
 export REDPEN_VERSION="v$version" REDPEN_INSTALL_DIR="$RUNNER_TEMP/redpen-$version"

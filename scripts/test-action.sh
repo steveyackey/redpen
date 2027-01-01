@@ -47,11 +47,14 @@ builds() {
   [ "$("$(cat "$tmp/path")/redpen" --version)" = 'redpen 9.8.7' ] || fail "$what: redpen is not on the PATH of later steps"
 }
 # refuses WHAT WORDS [INPUTS]: the action fails with an error that has WORDS, and no later step finds a redpen.
+# With `early=1`, it must not have downloaded anything either.
+early=1
 refuses() {
   local what=$1 words=$2; shift 2
   act "$@"
   [ "$status" = 1 ] && [ ! -e "$tmp/path" ] && [ ! -e "$tmp/calls" ] || fail "$what: exit code $status: $said"
   grep -F '::error title=redpen::' <<< "$said" | grep -qF -- "$words" || fail "$what says: $said"
+  [ "$early" = 0 ] || [ ! -e "$tmp/asked" ] || fail "$what: it downloads $(cat "$tmp/asked")"
 }
 site() { printf "$1" > "$tmp/site/site.yaml"; }
 
@@ -76,14 +79,12 @@ refuses 'no site.yaml' 'there is no nowhere/site.yaml' SITE=nowhere
 refuses 'a wrong hooks' '`hooks` must be true or false, not `yes`' HOOKS=yes
 refuses 'a wrong build' '`build` must be true or false, not ``' BUILD=
 refuses 'hooks without a build' '`hooks: true` does nothing' HOOKS=true BUILD=false
-[ ! -e "$tmp/asked" ] || fail 'it downloads before it looks at its inputs'
 
 site 'title: x\n'; refuses 'no version' "doesn't say which redpen builds it"
-[ ! -e "$tmp/asked" ] || fail 'it downloads something without a version'
 for line in 'redpen:' 'redpen: latest' 'redpen: 9.8' 'redpen: v9.8.7' 'redpen: 9.8.7/../v1.1.1' 'redpen: 9.8.7#x' 'redpen: 9.8.7\nredpen: 9.8.7'; do
-  site "$line\n"; refuses "the line $line" 'with a full version such as'
-  [ ! -e "$tmp/asked" ] || fail "it downloads something for the line $line"
+  site "$line\n"; refuses "the line $line" 'on the same line'
 done
+early=0
 site 'redpen: 9.9.9\n'; refuses 'a release that does not exist' 'redpen 9.9.9, which site/site.yaml names, could not be installed'
 
 site 'redpen: 9.8.7\n'

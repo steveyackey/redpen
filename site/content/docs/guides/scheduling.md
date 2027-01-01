@@ -200,7 +200,7 @@ jobs:
           key: online-${{ steps.list.outputs.latest }}
 ```
 
-It takes the place of the workflow that puts your site online today, and uses the redpen that `site.yaml` names, through [redpen's GitHub action](deploying.md#the-github-action). In a private repository each look counts as a minute, about 1,440 a month: see [GitHub's prices](https://docs.github.com/en/billing/concepts/product-billing/github-actions). In a public one, GitHub turns the timer off after 60 days without a commit and sends you a mail.
+It takes the place of the workflow that puts your site online today, and uses the redpen that `site.yaml` names, through [redpen's GitHub action](deploying.md#the-github-action). That has to be 0.35 or later: run `redpen update` in your site if it is older. In a private repository each look counts as a minute, about 1,440 a month: see [GitHub's prices](https://docs.github.com/en/billing/concepts/product-billing/github-actions). In a public one, GitHub turns the timer off after 60 days without a commit and sends you a mail.
 
 ## When something goes wrong
 
