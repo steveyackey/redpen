@@ -115,7 +115,7 @@ redpen doesn't delete a page that the script no longer writes. Let the script em
 
 ## Interactive components
 
-A hook can also write templates. [Components written in Blood](blood-components.md) uses this for calculators and the like, and is experimental.
+A hook can also write templates. [Components written in Blood](blood-components.md) and [Blood UI on a page](blood-ui.md) use this for parts that react to the reader, and are experimental.
 
 ## Diagrams
 

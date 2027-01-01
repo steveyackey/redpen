@@ -366,6 +366,12 @@ Items of `docs_nav`, `prev_doc`, and `next_doc` have `lang` when their page show
 | `api_prompt` | Prompt for an AI agent |
 | `api_copy_prompt` | Copy prompt for an AI agent |
 | `api_copied` | Copied |
+| `api_authorize` | Authorize |
+| `api_key_entered` | Key entered |
+| `api_remember` | Remember on this device |
+| `api_remember_note` | Otherwise the key is gone when you close this tab. |
+| `api_done` | Done |
+| `api_sign_out` | Sign out |
 | `date` | {month} {day}, {year} |
 | `months` | January / February / March / April / May / June / July / August / September / October / November / December |
 

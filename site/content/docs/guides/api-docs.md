@@ -101,8 +101,19 @@ With `playground: true`, each endpoint has a **Try it** button. It opens a form 
 
 - **The request goes straight from the reader's browser to your API.** Nothing is sent before they press Send, and no other server sees the request or the key.
 - **The server is a field.** It starts with the first of the `servers` in your file, and readers can type the address of their own, such as `http://localhost:8080`.
-- **Keys stay in the browser tab,** for one API and one server, until the tab is closed. Readers can give a token, an API key, or a user name and password. For OAuth, they paste a token.
+- **Keys stay in the browser tab,** for one API and one server, until the tab is closed. Readers can give a token, an API key, or a user name and password. For OAuth, they paste a token. They can also [sign in once](#sign-in-once) for all endpoints.
 - **Values:** a list has one value in each line, and a form has one `name=value` in each line. A line that starts with two spaces continues the one before.
+
+### Sign in once
+
+*New in 0.40*
+
+At the top of the start page and of each endpoint is the button **Authorize**. A key that readers enter there is used by the forms of all endpoints, and the button then says that a key is entered. It doesn't check the key: whether it is right, the first answer shows. If the key is for another server than the first, such as a test server, the forms start with that one.
+
+- **Remember on this device** is off at first. With it, the key is still there after the tab is closed. It is then in the browser's storage for your docs (`localStorage`), unencrypted, where anyone who uses that browser and every script on the same domain can read it. Keys of people who share a computer don't belong there.
+- **Sign out** removes all keys of this API, for every server, from the tab and from the device. The languages of a site share their keys. Each [older version](versions.md) of the docs has its own.
+
+A key for one server is never sent to another one. The button is there with `playground: true`, when your file has a way to sign in that a browser can send.
 
 ### Allow requests from your docs
 

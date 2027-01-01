@@ -189,7 +189,8 @@ fn Spec.endpoint_page(s: Spec, op: ApiOp, p: ApiPlace, mut r: ApiReader) -> ApiP
         page.html.push("<p class=\"api-line\">${method_badge(op.method)} <code>${escape_html(e.server)}<b>${escape_html(op.path)}</b></code></p>\n")
         page.markdown.push("${code_text("${op.method} ${e.server}${op.path}")}\n\n")
     }
-    page.html.push(p.ask_html(s, .Some(op.clone())))
+    let (authorize, auth) = if op.hook { ("", "") } else { p.auth_html(s, e.play.servers, e.play.own) }
+    page.html.push("$authorize${p.ask_html(s, .Some(op.clone()))}")
     page.words = "${op.method} ${op.path}\n\n${if fits_lead(e.about) { "" } else { "${e.about}\n\n" }}"
     for (_, fields) in e.params { push_words(mut page.words, fields) }
     if e.body is .Some(b) { push_words(mut page.words, b.field.children) }
@@ -222,7 +223,7 @@ fn Spec.endpoint_page(s: Spec, op: ApiOp, p: ApiPlace, mut r: ApiReader) -> ApiP
         }
         for a in answers { page.markdown.push("${a.title}:\n\n${code_fenced(a.lang, a.code)}") }
     }
-    if play { page.html.push(p.play_html(op, e.play)) }
+    if play { page.html.push("${p.play_html(op, e.play)}$auth") }
     page.html.push("</div>\n")
     page.html = number_tabs(page.html)
     page.markdown = settle_api_markdown(page.markdown, p.links)
@@ -338,8 +339,9 @@ fn Spec.start_part(s: Spec, p: ApiPlace, own_text: bool, mut r: ApiReader) -> Ap
         page.html.push("<p>${std.text.join(facts, " · ")}</p>\n")
         page.markdown.push("${std.text.join(plain, " · ")}\n\n")
     }
-    page.html.push(p.ask_html(s, .None))
     let servers = s.items_at(s.root, "servers")
+    let (authorize, auth) = p.auth_html(s, servers.map(|one| s.server_address(one)), false)
+    page.html.push("$authorize${p.ask_html(s, .None)}$auth")
     if !servers.is_empty() {
         push_heading(mut page, "servers", ui_word(p.ui, "api_servers"))
         page.html.push("<ul class=\"api-list\">\n")
