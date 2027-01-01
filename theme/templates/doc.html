@@ -35,9 +35,10 @@
         {% endif %}
         {% if page.content %}<div class="prose">{{ page.content | safe }}</div>{% endif %}
         {% block doc_extra %}{% endblock %}
-        {% if page.updated or page.markdown_url %}
+        {% if page.updated or page.edit_url or page.markdown_url %}
         <footer class="post-footer">
           {% if page.updated %}<p>{{ ui.updated }} <time datetime="{{ page.updated }}">{{ page.updated }}</time></p>{% endif %}
+          {% if page.edit_url %}<p><a href="{{ page.edit_url }}">{{ ui.edit_page }}</a></p>{% endif %}
           {% if page.markdown_url %}<p><a href="{{ page.markdown_url }}">{{ ui.read_as_markdown }}</a></p>{% endif %}
         </footer>
         {% endif %}

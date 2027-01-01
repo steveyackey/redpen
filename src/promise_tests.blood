@@ -24,6 +24,7 @@ docs_path: manual
 docs_title: Manual
 docs_sidebar: full
 docs_description: How it works
+edit_url: https://code.example/edit/main
 feed_path: rss.xml
 excerpt_length: 20
 posts_per_page: 2
@@ -617,6 +618,7 @@ const PROMISED: str = r#"
   page.excerpt = "A."
   page.is_post = false
   page.doc_section_title = "Using it"
+  page.edit_url = "https://code.example/edit/main/words/docs/use/a.md"
   prev_doc.url = "/manual/use/b/"
   next_doc = null
 /manual/use/a/index.md

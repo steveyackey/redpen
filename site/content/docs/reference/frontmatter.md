@@ -66,6 +66,7 @@ Series context (`series`, `series_name`, `has_series`) is built on post pages ev
 | `section_title` | string | derived | On a section `index.md` (or the root docs `index.md`), overrides the derived section title |
 | `section_icon`, `section_hint`, `section_group` | string | none | On a section `index.md`: an icon, a few words, and a label above the section in the [menu](../guides/docs-sites.md#the-menu-on-small-screens) |
 | `section_order` | number | derived | On a section `index.md`, or on the first doc in the section that sets it, orders sections; fallback `1000`; root is always first |
+| `edit_url` | string or `false` | the page's file | Where the [edit link](../guides/docs-sites.md#edit-links) of this page leads; `false` leaves it out. New in 0.39 |
 | `openapi` | string | none | An OpenAPI file, ending in `.yaml`, `.yml`, or `.json`. The page becomes the start of [pages about that API](../guides/api-docs.md). With a `/` in front, the path starts at the folder of the site, else at the folder of the page. New in 0.37 |
 | `playground` | bool | `false` | On a page with `openapi`: readers can [send requests](../guides/api-docs.md#let-readers-try-it) from the pages of the endpoints. New in 0.37 |
 | `code_languages` | list | all | On a page with `openapi`: the [languages of the example requests](../guides/api-docs.md#languages-of-the-examples), in their order. New in 0.38 |

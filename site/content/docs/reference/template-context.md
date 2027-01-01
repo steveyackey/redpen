@@ -55,6 +55,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `categories` | list of string | Frontmatter categories |
 | `category_links` | list of `{name, slug, url}` | The pages of the categories. Only with `categories_path`. New in 0.33 |
 | `markdown_url` | string | Mirror URL such as `/blog/hello/index.md`, or `""` when mirrors are off |
+| `edit_url` | string | Where the file of the page is edited, or `""` without [`edit_url`](../guides/docs-sites.md#edit-links) in `site.yaml`. The theme shows it on docs pages. New in 0.39 |
 | `source` | string | Source path relative to the collection directory (for example `guides/install.md`) |
 | `toc` | list of `{level, id, title, url}` | Table-of-contents entries; `url` is `<page_url>#<id>` |
 | `toc_html` | Raw string | Trusted `<nav class="toc" aria-label="On this page">…` HTML, empty when no entries |

@@ -175,6 +175,22 @@ A docs page template uses the page fields directly:
 - The default theme shows it on docs pages as a closed list under the title on small screens, and as a column beside the text on wide ones, which stays in view when it has at most 24 entries. Browsers that support it mark the section being read, without JavaScript.
 - The theme's `partials/toc.html` renders `page.toc_html` when `page.has_toc` is true. Print it directly; it is already trusted HTML.
 
+### Edit links
+
+*New in 0.39*
+
+One line gives every docs page an "Edit this page" link, which opens its file in your repository:
+
+```yaml title="site.yaml"
+edit_url: https://github.com/you/site/edit/main/
+```
+
+It is the address where your repository is edited, and redpen adds the path of the file, such as `content/docs/install.md`. When the site is in a folder of the repository, put the folder at the end: `https://github.com/you/app/edit/main/website/`. GitLab has `https://gitlab.com/you/site/-/edit/main/`.
+
+A page can name another address with `edit_url` in its frontmatter, or have no link with `edit_url: false`, which is right for pages that a [hook](hooks.md) writes. The pages of an [API](api-docs.md) have none, because they have no file of their own. The link of a page that is not translated yet leads to the original.
+
+Posts and other pages get `page.edit_url` too, for [templates](templates.md) of your own. On a site from before 0.39, [`redpen update`](updating.md) brings the link into the theme; `redpen check` tells you when it is missing.
+
 ### Structured data
 
 The default theme's `doc.html` emits `TechArticle` JSON-LD with title, description, URL, language, author, and dates, plus a `BreadcrumbList` built from `page.breadcrumbs`. All values are JSON-escaped with `<` replaced by `\u003c`. The docs landing page does the same: its `docs.html` extends `doc.html`, so it also has the sidebar, and adds the section cards at the end.

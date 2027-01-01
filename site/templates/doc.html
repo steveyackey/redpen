@@ -37,7 +37,7 @@
         <footer class="doc-footer">
           <div class="doc-footer-links">
             {% if page.updated %}<span>Updated <time datetime="{{ page.updated }}">{{ page.updated }}</time></span>{% endif %}
-            {% if page.source | replace(".md", "") != page.source %}<a href="https://github.com/steveyackey/redpen/edit/main/site/content/docs/{{ page.source }}" rel="noopener">Edit on GitHub</a>{% endif %}
+            {% if page.edit_url %}<a href="{{ page.edit_url }}" rel="noopener">Edit on GitHub</a>{% endif %}
           </div>
         </footer>
       </article>
