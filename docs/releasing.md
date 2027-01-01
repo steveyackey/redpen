@@ -55,6 +55,8 @@ comment `x-release-please-version`.
 
 The changelog is a page of the docs site, `site/content/docs/reference/changelog.md`. release-please puts each entry above
 the newest one and leaves the frontmatter alone (`changelog-path`), so the page goes online with its release.
+The title of a pull request is thus text on the site: a broken link in one fails the checks of the release pull
+request. Correct it with the override in step 2 above.
 
 ## What happens after the merge
 
@@ -216,5 +218,6 @@ No commit is marked as breaking until we want 1.0.0. Then:
 ## Version consistency
 
 `scripts/check-versions.sh` (run by `scripts/check.sh` and CI) fails if
-`package.blood`, `flake.nix`, `src/cli.blood`, `site/site.yaml`, and `.release-please-manifest.json` disagree. Do not hand-edit
+`package.blood`, `flake.nix`, `src/cli.blood`, `site/site.yaml`, `.release-please-manifest.json`, and
+the newest entry of the changelog disagree. Do not hand-edit
 versions or the changelog: the release pull request does it.
