@@ -45,5 +45,7 @@ printf '%s\n' "$REDPEN_INSTALL_DIR" >> "$GITHUB_PATH"
 
 [ "$BUILD" = true ] || exit 0
 build=("$bin" build "$SITE")
-if [ "$HOOKS" = true ]; then build+=(--hooks); fi
-"${build[@]}" || fail "redpen could not build the site. The log of this step says why. If it is about programs that the site wants to run, add \`hooks: true\` once you trust them"
+hint=
+if [ "$HOOKS" = true ]; then build+=(--hooks)
+else hint=" If it wants to run programs, see whether you trust them, and add \`hooks: true\` to this step"; fi
+"${build[@]}" || fail "redpen could not build the site. The log of this step says why.$hint"

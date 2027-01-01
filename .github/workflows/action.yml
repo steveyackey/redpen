@@ -28,14 +28,22 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+      - run: |
+          mkdir none first
+          echo 'redpen: 0.0.999' > none/site.yaml
+          echo 'redpen: 0.37.1' > first/site.yaml
+      - uses: ./
+        with:
+          site: first
+          build: false
       - name: Make a site with a hook
         run: |
-          mkdir -p "my site/content/pages" "my site/static" none
+          redpen new "my site"
           cd "my site"
-          printf 'title: Test\ndescription: A test\nbase_url: https://example.com\nredpen: 0.37.1\nhooks:\n  before_build:\n    - node hook.mjs\n' > site.yaml
+          grep -q '^redpen: 0.37.1' site.yaml
+          printf 'hooks:\n  before_build:\n    - node hook.mjs\n' >> site.yaml
           printf -- '---\ntitle: Hello\n---\n\nHello.\n' > content/pages/hello.md
           echo "import { writeFileSync } from 'node:fs'; writeFileSync('static/hook.txt', 'ran');" > hook.mjs
-          sed 's/0.37.1/0.0.999/' site.yaml > ../none/site.yaml
 
       - name: The hooks need a yes
         id: no-yes
