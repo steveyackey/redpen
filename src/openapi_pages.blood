@@ -14,6 +14,9 @@ struct ApiPlace {
     play: bool
     /// The languages of the example requests.
     languages: Vec<str>
+    /// Where readers get the file, or empty.
+    file: str
+    ask: ApiAsk
 }
 
 /// A page as the build needs it.
@@ -28,7 +31,7 @@ struct ApiPage {
 const LEAD_LEN: u64 = 160
 
 // The rules after the layer have to win over the theme's rules for `.prose`, which are in no layer.
-const API_STYLE: str = "<style>@layer redpen{.api{display:grid;gap:2rem}.api>*{min-width:0}.api-fields{margin:0 0 1.5rem}.api-fields>div{padding:.75rem 0;border-top:1px solid var(--border,currentColor)}.api-fields dt{overflow-wrap:anywhere}.api-fields dt>:not(:first-child){margin-inline-start:.375rem}.api-fields dt span,.api-fields dd small{color:var(--muted,inherit);font-size:.875em}.api-fields dt em{color:var(--warn,inherit);font-size:.875em;font-style:normal}.api-fields dd{margin:.25rem 0 0;font-size:.9375em}.api-fields dd:empty{display:none}.api-fields details summary{min-height:1.5rem;color:var(--accent,inherit);cursor:pointer}.api-fields details>.api-fields{margin:.25rem 0 0;padding-inline-start:.875rem;border-inline-start:1px solid var(--border,currentColor)}.api-line{overflow-wrap:anywhere}.api-method{display:inline-block;padding:.125rem .5rem;border-radius:.25rem;background:var(--accent-soft,transparent);color:var(--accent,inherit);font:600 .75rem/1.5 var(--mono,monospace);vertical-align:.0625rem}.api-list .api-method,.docs-nav .api-method{min-width:4.25em;box-sizing:border-box;margin-inline-end:.375rem;text-align:center}.docs-nav .api-method{min-width:3.5em;vertical-align:.125em;padding:0 .25rem;font-size:.625rem}.api-list small{display:block;color:var(--muted,inherit);overflow-wrap:anywhere}.api-ok{color:var(--tip,inherit)}.api-bad{color:var(--danger,inherit)}.api-side pre{max-height:32rem;overflow:auto;tab-size:4}.api-side .tab>label{padding:0 .5rem;font-size:.875rem}@media(min-width:75rem){.api{grid-template-columns:minmax(0,1fr) minmax(0,24rem)}.api-side{position:sticky;top:5rem;align-self:start}}}.api-list.api-list{margin:0 0 1.5rem;padding:0;list-style:none}.api-list.api-list>li{margin:0;padding:.5rem 0;border-top:1px solid var(--border,currentColor)}.api-fields.api-fields dd>*{margin:.25rem 0}.docs-main:has(.api)>*{max-width:none}</style>"
+const API_STYLE: str = "<style>@layer redpen{.api{display:grid;gap:2rem}.api>*{min-width:0}.api-fields{margin:0 0 1.5rem}.api-fields>div{padding:.75rem 0;border-top:1px solid var(--border,currentColor)}.api-fields dt{overflow-wrap:anywhere}.api-fields dt>:not(:first-child){margin-inline-start:.375rem}.api-fields dt span,.api-fields dd small{color:var(--muted,inherit);font-size:.875em}.api-fields dt em{color:var(--warn,inherit);font-size:.875em;font-style:normal}.api-fields dd{margin:.25rem 0 0;font-size:.9375em}.api-fields dd:empty{display:none}.api-fields details summary{min-height:1.5rem;color:var(--accent,inherit);cursor:pointer}.api-fields details>.api-fields{margin:.25rem 0 0;padding-inline-start:.875rem;border-inline-start:1px solid var(--border,currentColor)}.api-line{overflow-wrap:anywhere}.api-prompt{margin:0 0 1rem;font-size:.9375em}.api-prompt summary{min-height:1.5rem;color:var(--accent,inherit);cursor:pointer}.api-prompt pre{white-space:pre-wrap;overflow-wrap:anywhere}.api-prompt .api-at{color:inherit}.api-ask{min-height:2.25rem;margin:0 0 1rem;padding:.25rem .875rem;border:1px solid var(--border,currentColor);border-radius:var(--radius-s,.4375rem);background:none;color:var(--text,inherit);font:inherit;font-size:.875rem;cursor:pointer}.api-ask:hover{border-color:currentColor}.api-ask[hidden]{display:none}.api-method{display:inline-block;padding:.125rem .5rem;border-radius:.25rem;background:var(--accent-soft,transparent);color:var(--accent,inherit);font:600 .75rem/1.5 var(--mono,monospace);vertical-align:.0625rem}.api-list .api-method,.docs-nav .api-method{min-width:4.25em;box-sizing:border-box;margin-inline-end:.375rem;text-align:center}.docs-nav .api-method{min-width:3.5em;vertical-align:.125em;padding:0 .25rem;font-size:.625rem}.api-list small{display:block;color:var(--muted,inherit);overflow-wrap:anywhere}.api-ok{color:var(--tip,inherit)}.api-bad{color:var(--danger,inherit)}.api-side pre{max-height:32rem;overflow:auto;tab-size:4}.api-side .tab>label{padding:0 .5rem;font-size:.875rem}@media(min-width:75rem){.api{grid-template-columns:minmax(0,1fr) minmax(0,24rem)}.api-side{position:sticky;top:5rem;align-self:start}}}.api-list.api-list{margin:0 0 1.5rem;padding:0;list-style:none}.api-list.api-list>li{margin:0;padding:.5rem 0;border-top:1px solid var(--border,currentColor)}.api-fields.api-fields dd>*{margin:.25rem 0}.docs-main:has(.api)>*{max-width:none}</style>"
 
 /// `html` with the style of API pages at the start of its head when it has any of their parts.
 priv fn with_api_style(move html: str) -> str {
@@ -45,7 +48,7 @@ priv fn api_place(s: Spec, base: str, ui: Map<str, str>) -> ApiPlace {
         let id = s.text(op.node, "operationId")
         for key in ["#operation/$id", "#tag/${s.groups[op.group].name}/operation/$id"] { if !id.is_empty() { links.insert(key.clone(), "$base${op.slug}/") } }
     }
-    ApiPlace { base: base.clone(), links: links, ui: if ui.is_empty() { english_words() } else { ui.clone() }, play: false, languages: Vec.new() }
+    ApiPlace { base: base.clone(), links: links, ui: if ui.is_empty() { english_words() } else { ui.clone() }, play: false, languages: Vec.new(), file: "", ask: .No }
 }
 
 fn ApiPlace.word(p: ApiPlace, key: str) -> str { escape_html(ui_word(p.ui, key)) }
@@ -186,6 +189,7 @@ fn Spec.endpoint_page(s: Spec, op: ApiOp, p: ApiPlace, mut r: ApiReader) -> ApiP
         page.html.push("<p class=\"api-line\">${method_badge(op.method)} <code>${escape_html(e.server)}<b>${escape_html(op.path)}</b></code></p>\n")
         page.markdown.push("${code_text("${op.method} ${e.server}${op.path}")}\n\n")
     }
+    page.html.push(p.ask_html(s, .Some(op.clone())))
     page.words = "${op.method} ${op.path}\n\n${if fits_lead(e.about) { "" } else { "${e.about}\n\n" }}"
     for (_, fields) in e.params { push_words(mut page.words, fields) }
     if e.body is .Some(b) { push_words(mut page.words, b.field.children) }
@@ -312,8 +316,7 @@ fn Spec.type_page(s: Spec, name: str, p: ApiPlace, mut r: ApiReader) -> ApiPage 
 }
 
 /// What the start page has below the text of the site: the servers, how to sign in, and the endpoints.
-/// `file` is the address of the OpenAPI file, or empty when readers don't get it.
-fn Spec.start_part(s: Spec, p: ApiPlace, own_text: bool, file: str, mut r: ApiReader) -> ApiPage {
+fn Spec.start_part(s: Spec, p: ApiPlace, own_text: bool, mut r: ApiReader) -> ApiPage {
     for why in s.problems { note_problem(mut r.problems, why) }
     let page = ApiPage { html: "", markdown: "", words: "" }
     let info = s.at(s.root, "info") ?? s.root
@@ -326,15 +329,16 @@ fn Spec.start_part(s: Spec, p: ApiPlace, own_text: bool, file: str, mut r: ApiRe
         facts.push(escape_html(text))
         plain.push(escaped_text(text, false, true))
     }
-    if !file.is_empty() {
-        let text = ui_with(p.ui, "api_download", "file", base_name(file))
-        facts.push("<a href=\"${escape_html(file)}\">${escape_html(text)}</a>")
-        plain.push("[${escaped_text(text, true, true)}]($file)")
+    if !p.file.is_empty() {
+        let text = ui_with(p.ui, "api_download", "file", base_name(p.file))
+        facts.push("<a href=\"${escape_html(p.file)}\">${escape_html(text)}</a>")
+        plain.push("[${escaped_text(text, true, true)}](${p.file})")
     }
     if !facts.is_empty() {
         page.html.push("<p>${std.text.join(facts, " · ")}</p>\n")
         page.markdown.push("${std.text.join(plain, " · ")}\n\n")
     }
+    page.html.push(p.ask_html(s, .None))
     let servers = s.items_at(s.root, "servers")
     if !servers.is_empty() {
         push_heading(mut page, "servers", ui_word(p.ui, "api_servers"))

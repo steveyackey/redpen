@@ -142,6 +142,9 @@ api_no_answer: No answer from {server}. Maybe it isn’t running, doesn’t allo
 api_not_sent: Web pages can’t send this: {names}. curl can.
 api_cut: This is only the start of the answer.
 api_download: Download {file}
+api_prompt: Prompt for an AI agent
+api_copy_prompt: Copy prompt for an AI agent
+api_copied: Copied
 date: {month} {day}, {year}
 months: January | February | March | April | May | June | July | August | September | October | November | December
 """
@@ -283,6 +286,9 @@ api_no_answer: Keine Antwort von {server}. Vielleicht läuft er nicht, erlaubt k
 api_not_sent: Webseiten können das nicht senden: {names}. curl kann es.
 api_cut: Das ist nur der Anfang der Antwort.
 api_download: {file} herunterladen
+api_prompt: Prompt für einen KI-Agenten
+api_copy_prompt: Prompt für einen KI-Agenten kopieren
+api_copied: Kopiert
 date: {day}. {month} {year}
 months: Januar | Februar | März | April | Mai | Juni | Juli | August | September | Oktober | November | Dezember
 """
@@ -424,6 +430,9 @@ api_no_answer: No hay respuesta de {server}. Quizá no está en marcha, no permi
 api_not_sent: Las páginas web no pueden enviar esto: {names}. curl sí puede.
 api_cut: Esto es solo el principio de la respuesta.
 api_download: Descargar {file}
+api_prompt: Prompt para un agente de IA
+api_copy_prompt: Copiar prompt para un agente de IA
+api_copied: Copiado
 date: {day} de {month} de {year}
 months: enero | febrero | marzo | abril | mayo | junio | julio | agosto | septiembre | octubre | noviembre | diciembre
 """
@@ -565,6 +574,9 @@ api_no_answer: Pas de réponse de {server}. Il n’est peut-être pas démarré,
 api_not_sent: Les pages web ne peuvent pas envoyer ceci : {names}. curl le peut.
 api_cut: Ceci n’est que le début de la réponse.
 api_download: Télécharger {file}
+api_prompt: Prompt pour un agent IA
+api_copy_prompt: Copier le prompt pour un agent IA
+api_copied: Copié
 date: {day} {month} {year}
 months: janvier | février | mars | avril | mai | juin | juillet | août | septembre | octobre | novembre | décembre
 """
@@ -706,6 +718,9 @@ api_no_answer: Nessuna risposta da {server}. Forse non è in funzione, non perme
 api_not_sent: Le pagine web non possono inviare questo: {names}. curl può.
 api_cut: Questo è solo l’inizio della risposta.
 api_download: Scarica {file}
+api_prompt: Prompt per un agente IA
+api_copy_prompt: Copia il prompt per un agente IA
+api_copied: Copiato
 date: {day} {month} {year}
 months: gennaio | febbraio | marzo | aprile | maggio | giugno | luglio | agosto | settembre | ottobre | novembre | dicembre
 """
@@ -847,6 +862,9 @@ api_no_answer: Geen antwoord van {server}. Misschien draait hij niet, staat hij 
 api_not_sent: Webpagina’s kunnen dit niet versturen: {names}. curl kan dat wel.
 api_cut: Dit is alleen het begin van het antwoord.
 api_download: {file} downloaden
+api_prompt: Prompt voor een AI-agent
+api_copy_prompt: Prompt voor een AI-agent kopiëren
+api_copied: Gekopieerd
 date: {day} {month} {year}
 months: januari | februari | maart | april | mei | juni | juli | augustus | september | oktober | november | december
 """
@@ -988,6 +1006,9 @@ api_no_answer: Brak odpowiedzi z {server}. Być może serwer nie działa, nie ze
 api_not_sent: Strony internetowe nie mogą tego wysłać: {names}. curl może.
 api_cut: To tylko początek odpowiedzi.
 api_download: Pobierz {file}
+api_prompt: Prompt dla agenta AI
+api_copy_prompt: Kopiuj prompt dla agenta AI
+api_copied: Skopiowano
 date: {day} {month} {year}
 months: stycznia | lutego | marca | kwietnia | maja | czerwca | lipca | sierpnia | września | października | listopada | grudnia
 """
@@ -1129,6 +1150,9 @@ api_no_answer: Nenhuma resposta de {server}. Talvez não esteja em execução, n
 api_not_sent: Páginas da web não podem enviar isto: {names}. curl pode.
 api_cut: Este é apenas o começo da resposta.
 api_download: Baixar {file}
+api_prompt: Prompt para um agente de IA
+api_copy_prompt: Copiar prompt para um agente de IA
+api_copied: Copiado
 date: {day} de {month} de {year}
 months: janeiro | fevereiro | março | abril | maio | junho | julho | agosto | setembro | outubro | novembro | dezembro
 """
@@ -1270,6 +1294,9 @@ api_no_answer: Нет ответа от {server}. Возможно, сервер
 api_not_sent: Веб-страницы не могут это отправить: {names}. curl может.
 api_cut: Это только начало ответа.
 api_download: Скачать {file}
+api_prompt: Промпт для ИИ-агента
+api_copy_prompt: Скопировать промпт для ИИ-агента
+api_copied: Скопировано
 date: {day} {month} {year} г.
 months: января | февраля | марта | апреля | мая | июня | июля | августа | сентября | октября | ноября | декабря
 """
@@ -1411,6 +1438,9 @@ api_no_answer: Yanıt yok: {server}. Sunucu çalışmıyor olabilir, şu siteden
 api_not_sent: Web sayfaları bunu gönderemez: {names}. curl gönderebilir.
 api_cut: Bu, yanıtın yalnızca başı.
 api_download: {file} indir
+api_prompt: Yapay zekâ aracısı için istem
+api_copy_prompt: Yapay zekâ aracısı için istemi kopyala
+api_copied: Kopyalandı
 date: {day} {month} {year}
 months: Ocak | Şubat | Mart | Nisan | Mayıs | Haziran | Temmuz | Ağustos | Eylül | Ekim | Kasım | Aralık
 """
@@ -1552,6 +1582,9 @@ api_no_answer: لا رد من {server}. ربما لا يعمل الخادم، أ
 api_not_sent: لا يمكن لصفحات الويب إرسال هذا: {names}. يمكن ذلك باستخدام curl.
 api_cut: هذه بداية الرد فقط.
 api_download: تنزيل {file}
+api_prompt: موجّه لوكيل ذكاء اصطناعي
+api_copy_prompt: نسخ موجّه لوكيل ذكاء اصطناعي
+api_copied: تم النسخ
 date: {day} {month} {year}
 months: يناير | فبراير | مارس | أبريل | مايو | يونيو | يوليو | أغسطس | سبتمبر | أكتوبر | نوفمبر | ديسمبر
 """
@@ -1693,6 +1726,9 @@ api_no_answer: אין תשובה מ-{server}. ייתכן שהשרת אינו פ�
 api_not_sent: דפי אינטרנט אינם יכולים לשלוח את זה: {names}. curl יכול.
 api_cut: זו רק תחילת התשובה.
 api_download: הורדת {file}
+api_prompt: הנחיה לסוכן AI
+api_copy_prompt: העתקת הנחיה לסוכן AI
+api_copied: הועתק
 date: {day} ב{month} {year}
 months: ינואר | פברואר | מרץ | אפריל | מאי | יוני | יולי | אוגוסט | ספטמבר | אוקטובר | נובמבר | דצמבר
 """
@@ -1834,6 +1870,9 @@ api_no_answer: {server} から応答がありません。サーバーが動い�
 api_not_sent: ウェブページからは送信できません: {names}。curl なら送信できます。
 api_cut: これは応答の最初の部分だけです。
 api_download: {file} をダウンロード
+api_prompt: AI エージェント用プロンプト
+api_copy_prompt: AI エージェント用プロンプトをコピー
+api_copied: コピーしました
 date: {year}年{month}月{day}日
 months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
 """
@@ -1975,6 +2014,9 @@ api_no_answer: {server}에서 응답이 없습니다. 서버가 실행 중이 �
 api_not_sent: 웹 페이지에서는 보낼 수 없습니다: {names}. curl로는 보낼 수 있습니다.
 api_cut: 응답의 앞부분만 표시됩니다.
 api_download: {file} 다운로드
+api_prompt: AI 에이전트용 프롬프트
+api_copy_prompt: AI 에이전트용 프롬프트 복사
+api_copied: 복사됨
 date: {year}년 {month}월 {day}일
 months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
 """
@@ -2116,6 +2158,9 @@ api_no_answer: {server} 没有响应。可能是服务器没有运行、不允�
 api_not_sent: 网页无法发送:{names}。curl 可以。
 api_cut: 这只是响应的开头部分。
 api_download: 下载 {file}
+api_prompt: 给 AI 智能体的提示词
+api_copy_prompt: 复制给 AI 智能体的提示词
+api_copied: 已复制
 date: {year}年{month}月{day}日
 months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
 """
