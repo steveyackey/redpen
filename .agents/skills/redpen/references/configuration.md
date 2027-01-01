@@ -17,6 +17,7 @@
 | `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 60 visible docs, then `section` if the templates use `section.collapsed` |
 | `docs_versions` | none | Versions of the docs, the current one first: `["2.0", "1.0"]`. Older ones are in `content/docs-versions/<name>/`. Let `redpen new version` write it; see [Versions](content.md#versions-of-the-docs) |
 | `docs_description` | `Documentation` | Fallback docs index description |
+| `edit_url` | none | "Edit this page" on docs pages: where the repository is edited, with the folder of the site at the end, such as `https://github.com/you/app/edit/main/website/`. In frontmatter, another address or `false`, for example on pages that a hook writes |
 | `feed_path` | `feed.xml` | Empty disables the feed |
 | `excerpt_length` | `240` | Auto-excerpt length in bytes |
 | `drafts` | `false` | Include drafts in builds |
