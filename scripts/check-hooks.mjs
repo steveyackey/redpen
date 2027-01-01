@@ -126,12 +126,13 @@ if (mode.endsWith("fail") || mode === "fail other") { console.log("secret <b>wor
   fs.writeFileSync(file("mode"), "");
   fs.mkdirSync(file("templates/components"), { recursive: true });
   fs.writeFileSync(file("price"), "div 10");
+  fs.writeFileSync(file("templates/components/tip.html"), "<span class=\"tip\">{{ content }}</span>\n");
   fs.appendFileSync(file("hook.mjs"), `
 const [tag, amount] = fs.readFileSync("price", "utf8").split(" ");
 fs.writeFileSync("templates/components/price.html", "{# Price\\nname: text\\n#}<" + tag + " class=\\"price\\"><h4>{{ name }}</h4><i>" + amount + (amount === "broken" ? "{% if %}" : "") + "</i></" + tag + ">\\n");
 fs.writeFileSync("templates/components/rate.html", "<em class=\\"rate\\">" + amount + "%</em>\\n");
 `);
-  const source = '---\ntitle: Prices\n---\n\nAt {{< rate >}} a year.\n\n{{< price name="Small" >}}\n\n{{< callout type="note" title="Look" >}}\n{{< price name="Inside" >}}\n{{< /callout >}}\n\nThe end.\n';
+  const source = '---\ntitle: Prices\n---\n\nSee {{< tip >}}the {{< rate >}} rule{{< /tip >}} first. At {{< rate >}} a year.\n\n{{< price name="Small" >}}\n\n{{< callout type="note" title="Look" >}}\n{{< price name="Inside" >}}\n{{< /callout >}}\n\nThe end.\n';
   fs.writeFileSync(file("content/docs/prices.md"), source);
   await again();
   const inPage = (body) => `const d = document.querySelector("#page").contentDocument, prices = [...d.querySelectorAll(".price")]; ${body}`;
@@ -141,14 +142,18 @@ fs.writeFileSync("templates/components/rate.html", "<em class=\\"rate\\">" + amo
   await until("the page about prices is listed", `return !!${row("Prices")}`);
   await click(row("Prices"));
   await settled("content/docs/prices.md");
-  await shows("the first drawing", "10% 10 10");
+  await shows("the first drawing", "10% 10% 10 10");
   await run('window.asked = 0; const before = fetch; window.fetch = (...all) => { if (String(all[0]).includes("/render")) asked++; return before(...all); }; return 1');
   priced("div 20");
   await again();
-  await shows("every component shows what the hook wrote", "20% 20 20");
+  await shows("every component shows what the hook wrote", "20% 20% 20 20");
   expect("one question for all of them", await run("return asked <= 3"), true);
   expect("the file after a drawing", fs.readFileSync(file("content/docs/prices.md"), "utf8"), source);
   expect("nothing to save", await run('return document.querySelector("#status").textContent.includes("Saved") || document.querySelector("#status").textContent'), true);
+
+  // One change alone, as the next refresh would hide what this one left out.
+  fs.writeFileSync(file("templates/components/rate.html"), '<em class="rate">21%</em>\n');
+  await shows("what stands inside and behind another component", "21% 21% 20 20");
 
   // Its form stays, with the caret in it, and goes on working, also when the template has another element.
   const clickInPage = async (find) => {
@@ -163,7 +168,7 @@ fs.writeFileSync("templates/components/rate.html", "<em class=\\"rate\\">" + amo
   await until("the new name is drawn", inPage('return prices[0].querySelector("h4").textContent === "Smaller"'));
   priced("section 30");
   await again();
-  await shows("a picked component shows what the hook wrote", "30% 30 30");
+  await shows("a picked component shows what the hook wrote", "30% 30% 30 30");
   expect("the field keeps the caret", await run(`return document.activeElement === ${field} && ${field}.value`), "Smaller");
   await send("Input.insertText", { text: " one" });
   await until("the form still changes it", inPage('return prices[0].querySelector("h4").textContent === "Smaller one"'));
@@ -176,7 +181,7 @@ fs.writeFileSync("templates/components/rate.html", "<em class=\\"rate\\">" + amo
   await press("End", "End", 35);
   priced("section 40");
   await again();
-  await shows("the others show what the hook wrote", "40% 40 30");
+  await shows("the others show what the hook wrote", "40% 40% 40 30");
   await send("Input.insertText", { text: "r" });
   await until("typing goes on", inPage('return prices[1].querySelector("h4").textContent === "Insider"'));
   const last = named.replace('"Inside"', '"Insider"');
@@ -188,10 +193,10 @@ fs.writeFileSync("templates/components/rate.html", "<em class=\\"rate\\">" + amo
   priced("section broken");
   await again();
   await sleep(1500);
-  expect("a broken template leaves the last drawing", await run(amounts), "40% 40 40");
+  expect("a broken template leaves the last drawing", await run(amounts), "40% 40% 40 40");
   priced("section 50");
   await again();
-  await shows("the good template is shown", "50% 50 50");
+  await shows("the good template is shown", "50% 50% 50 50");
   expect("the file at the end", fs.readFileSync(file("content/docs/prices.md"), "utf8"), last);
 
   // Everything that holds on to a component while the hook draws it: an open dialog, the grip, and Undo.

@@ -1403,6 +1403,15 @@ let composing = false;
 /** Elements that can show what was made for another of them. */
 const BOXES = /^(DIV|SECTION|ARTICLE|ASIDE|FIGURE|HEADER|FOOTER|NAV|P)$/;
 
+/** Put a new drawing into the element of a component. */
+function putDrawing(element, made) {
+  const shine = ['rp-picked', 'rp-new'].filter((name) => element.classList.contains(name));
+  for (const { name } of [...element.attributes]) if (name !== 'data-rp-id') element.removeAttribute(name);
+  for (const { name, value } of made.attributes) element.setAttribute(name, value);
+  if (shine.length) element.classList.add(...shine);
+  element.replaceChildren(...made.childNodes);
+}
+
 /**
  * Draw the site's own components again whose templates changed, such as when a hook wrote them. Forms, menus and drags
  * hold on to the element of a component, so it stays and only what is in it changes. One that holds text of the page
@@ -1412,7 +1421,8 @@ async function redrawComponents() {
   const here = root;
   const turn = ++redraws;
   const inline = (element) => element.tagName === 'RP-INLINE';
-  const all = () => [...here.querySelectorAll('[data-rp-name][data-rp-md], rp-inline[data-rp-md]:not([data-rp-note])')].filter((element) => inline(element) || componentOf(element.dataset.rpName)?.custom);
+  // Those inside the drawing of another one come with it.
+  const all = () => [...here.querySelectorAll('[data-rp-name][data-rp-md], rp-inline[data-rp-md]:not([data-rp-note])')].filter((element) => (inline(element) || componentOf(element.dataset.rpName)?.custom) && !element.parentElement.closest('[data-rp-md]'));
   const sources = (wanted) => [...new Set(all().filter((element) => inline(element) === wanted).map((element) => element.dataset.rpMd))];
   // What is in a line stands in an item of a list, where HTML of every kind can be.
   const lines = sources(true).filter((md) => !md.includes('\n')).map((md) => '- x ' + md).join('\n');
@@ -1432,26 +1442,16 @@ async function redrawComponents() {
     // Someone is typing in its title. It is drawn again with the next change.
     const caret = selection().anchorNode;
     if (element.contains(caret) && elementAt(caret).closest('[data-rp-text]')) continue;
-    const before = [[...element.attributes].map(({ name, value }) => [name, value]), [...element.childNodes]];
-    if (inline(element)) element.dataset.rpDrawing = made.dataset.rpDrawing;
-    else {
-      const shine = ['rp-picked', 'rp-new'].filter((name) => element.classList.contains(name));
-      for (const { name } of [...element.attributes]) if (name !== 'data-rp-id') element.removeAttribute(name);
-      for (const { name, value } of made.attributes) element.setAttribute(name, value);
-      if (shine.length) element.classList.add(...shine);
-    }
-    element.replaceChildren(...made.childNodes);
     // Undo reads the page from HTML, where a box would fall out of a paragraph and become text of the page.
     let block = element;
     while (block.parentElement !== here) block = block.parentElement;
+    const trial = block.cloneNode(true);
+    putDrawing(block === element ? trial : trial.querySelectorAll('*')[[...block.querySelectorAll('*')].indexOf(element)], made.cloneNode(true));
     const again = page.createElement('template');
-    again.innerHTML = block.outerHTML;
-    if (again.innerHTML === block.outerHTML) different = true;
-    else {
-      for (const { name } of [...element.attributes]) element.removeAttribute(name);
-      for (const [name, value] of before[0]) element.setAttribute(name, value);
-      element.replaceChildren(...before[1]);
-    }
+    again.innerHTML = trial.outerHTML;
+    if (again.innerHTML !== trial.outerHTML) continue;
+    putDrawing(element, made);
+    different = true;
   }
   // The newest step of undo is the page as it is now.
   if (different && past.length) past[past.length - 1] = { ...past.at(-1), html: root.innerHTML };
