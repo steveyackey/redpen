@@ -132,6 +132,12 @@ test "components: a failing component stops the build and names the page" {
         assert (p.error ?? "").contains("p1.md") && (p.error ?? "").contains("component bad:")
         let built: Option<BuildStats> = try build_site("/s", .None, false)
         assert built is .None
+        // The text of the page can correct it too.
+        pv_write("/s", "posts/p1.md", "title: Post 1\ndate: 2026-01-01", "Without.")?
+        assert Preview.refresh(mut p) == .Pages && p.error == .None
+        assert pv_drift(mut p)? == Vec.new<str>()
+        pv_write("/s", "posts/p1.md", "title: Post 1\ndate: 2026-01-01", "{{< bad >}}")?
+        assert Preview.refresh(mut p) == .Pages && (p.error ?? "").contains("component bad:")
         write_text_file("/s", "templates/components/bad.html", "<i>fixed now</i>")?
         assert Preview.refresh(mut p) == .Pages
         assert p.error == .None

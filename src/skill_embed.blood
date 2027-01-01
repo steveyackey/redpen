@@ -179,6 +179,7 @@ Exit codes: `0` success, `1` build/runtime failure, `2` usage error. With `--jso
 | `allow_ai_crawlers` | `true` | `false` disallows AI crawlers in `robots.txt`; `allow_ai_training` and `allow_ai_search` override it for one kind |
 | `image`, `image_alt` | `""` | Social card for pages without their own |
 | `allow_raw_html` | `false` | Raw HTML in all Markdown for this build (security: trusted content only; prefer per-page `raw_html: true`/shortcodes) |
+| `formulas` | `false` | `true`: `$x$` in text and `$$x$$` on lines of its own are TeX, drawn without a script. Then write `\$` where a dollar sign of the text could pair up with another, as in `$5 or 10$`, and `\|` for a `|` of a formula in a table. Android has no font for formulas: the docs say how to add one |
 | `topics` | `[]` | Topic groups `{slug, name, tags: [str]}`; adds `topics` context and `/topics/` + `/topics/<slug>/` routes when templates exist |
 | `authors` | none | People who write posts; see [Authors and required fields](#authors-and-required-fields) |
 | `post_fields` | none | Fields that every post has, which are required, and what they may be; see the same part |
@@ -298,7 +299,7 @@ raw_html: true                      # opt-in raw HTML for this trusted doc (or s
 
 A site can make fields required on posts, or allow only some values: look for `post_fields` in `site.yaml`.
 
-Any other key is there for templates as `page.<key>`, lists and maps too. Text that a template prints, from there or its own, is not in search, the Markdown copies, or `llms*.txt`, so put what readers must find in the body or the `description`. Body headings should start at `##` (the frontmatter title is the page `<h1>`). Use GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, footnotes (`text[^1]`, and `[^1]: The note.` on a line of its own; the page numbers them in the order of the text, so never renumber the file), fenced code with language classes, and heading anchors. Fenced code takes a title: ```` ```toml title="file.toml" ````. For anything that Markdown can't do, use [shortcodes and components](shortcodes.md), not raw HTML. Write `<!-- more -->` to mark the end of the excerpt source.
+Any other key is there for templates as `page.<key>`, lists and maps too. Text that a template prints, from there or its own, is not in search, the Markdown copies, or `llms*.txt`, so put what readers must find in the body or the `description`. Body headings should start at `##` (the frontmatter title is the page `<h1>`). Use GitHub-flavored Markdown: tables, task lists, strikethrough, autolinks, footnotes (`text[^1]`, and `[^1]: The note.` on a line of its own; the page numbers them in the order of the text, so never renumber the file), fenced code with language classes, and heading anchors. Fenced code takes a title: ```` ```toml title="file.toml" ````. Math in TeX needs `formulas: true` in `site.yaml`; without it, `$x$` stays as written. For anything that Markdown can't do, use [shortcodes and components](shortcodes.md), not raw HTML. Write `<!-- more -->` to mark the end of the excerpt source.
 
 ## Docs sites
 

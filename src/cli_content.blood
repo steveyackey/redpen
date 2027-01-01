@@ -417,7 +417,9 @@ priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.
         let include = drafts || cfg.include_drafts
         // A broken template is for `redpen check` to report: search goes on without components.
         let read: Option<TemplateSet> = try load_templates(join_path(root, cfg.templates_dir))
-        let content = load_site_content(root, cfg, read ?? TemplateSet.new())?
+        let ts = read ?? TemplateSet.new()
+        ts.formulas = has_formulas(cfg.raw)
+        let content = load_site_content(root, cfg, ts)?
         let top = ""
         if !language.is_empty() && language != cfg.language {
             if !cfg.languages.any(|l| l.code == language) { return cli_fail(json, "the site has no language `$language`") }

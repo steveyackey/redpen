@@ -587,6 +587,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.sys.C
             .Ok(loaded) => {
                 ts = loaded
                 ts.copies = has_copies(p.cfg)
+                ts.formulas = has_formulas(p.cfg.raw)
                 ts.copy_top = written_path(p.cfg.base_url)
                 if !p.cfg.languages.is_empty() { ts.ui = p.cfg.ui.clone() }
             },
@@ -620,8 +621,9 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.sys.C
         p.cache_bytes = 0u64
         // The page of tags is the one output that depends on the text of pages.
         let had = Preview.has_output(p, "${p.cfg.tags_path}/index.html")
-        if (had || docs_link_tags(parsed)) && has_tags_page(p.site) != had || tags_changed_there(p) { return site_error(mut p) }
-        return p.conflict.clone()
+        // What was wrong may have been in the text that is new now.
+        if p.conflict.is_some() || (had || docs_link_tags(parsed)) && has_tags_page(p.site) != had || tags_changed_there(p) { return site_error(mut p) }
+        return .None
     }
 
     let pool: Map<str, Doc> = Map.new()

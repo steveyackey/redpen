@@ -1516,6 +1516,55 @@ function editNote(piece, fresh = false) {
   area.setSelectionRange(area.value.length, area.value.length);
 }
 canvas.onNote = (piece) => editNote(piece);
+
+/** Write the TeX of a formula right there. The page shows it after a pause, and what is wrong with it. */
+function editFormula(piece, fresh = false) {
+  leaveNote();
+  linking = true;
+  closeMenu(true);
+  typing = 0;
+  const { path } = app.doc;
+  let timer, display = isDisplay(piece.dataset.rpMd);
+  const area = h('textarea', { rows: 2, className: 'mono', spellcheck: false, value: texOf(piece.dataset.rpMd), placeholder: 'x^2 + y^2', 'aria-label': 'Formula in TeX' });
+  const problem = h('small', { className: 'problem', role: 'status' });
+  const hint = 'Enter to finish, Shift+Enter for a new line';
+  const show = () => {
+    clearTimeout(timer);
+    if (!root?.contains(piece)) return;
+    drawFormula(piece).then(() => { problem.textContent = area.value.trim() ? formulaProblem(piece) : ''; drawUndo(); }).catch((error) => toast('The formula could not be shown yet. Its text is kept. ' + error.message));
+  };
+  const write = () => {
+    piece.dataset.rpMd = area.value.trim() ? formulaSource(area.value, display, !!piece.closest('h1, h2, h3, h4, h5, h6, td, th')) : '$ $';
+    changed();
+    clearTimeout(timer);
+    timer = setTimeout(show, 400);
+  };
+  const close = (back) => {
+    leaveNote = () => {};
+    linking = false;
+    hideTools();
+    if (!root || app.doc?.path !== path || !root.contains(piece)) return;
+    if (back) { frame.contentWindow.focus(); caretBehind(piece); }
+    if (!area.value.trim()) { removeFormula(piece); if (!fresh) changed(); } else show();
+  };
+  const mine = leaveNote = () => close(false);
+  const wide = h('button', { type: 'button', 'aria-pressed': String(display), onmousedown: (event) => event.preventDefault(), onclick: () => {
+    display = !display;
+    wide.setAttribute('aria-pressed', String(display));
+    write();
+  } }, 'On its own line');
+  area.addEventListener('input', () => { if (leaveNote === mine) write(); });
+  area.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)) { event.preventDefault(); close(true); }
+  });
+  area.addEventListener('blur', () => setTimeout(() => { if (leaveNote === mine && document.activeElement !== area) close(false); }, 150));
+  placeTools(inWindow(piece.getBoundingClientRect()), [h('div', { className: 'note' }, area, problem, h('div', {}, h('small', {}, hint), wide))]);
+  if (!fresh) problem.textContent = formulaProblem(piece);
+  area.focus();
+  area.setSelectionRange(area.value.length, area.value.length);
+}
+canvas.onFormula = (piece) => editFormula(piece);
 canvas.onNotDrawn = (error) => toast('The footnote could not be shown yet. Its text is kept. ' + error.message);
 /** The last number of a note is gone, so the page does not show the note any more. */
 canvas.onLostNotes = (keys) => {
@@ -1539,7 +1588,7 @@ function insertItems() {
   return [
     block('Heading', key('## '), turn('h2'), 'h2 title'), block('Smaller heading', '### ', turn('h3'), 'h3'),
     block('Bulleted list', '- ', turn('ul'), 'ul bullets'), block('Numbered list', '1. ', turn('ol'), 'ol'), block('Checklist', '[] ', turn('todo'), 'todo tasks'),
-    block('Quote', '> ', turn('quote'), 'blockquote'), block('Footnote', 'A numbered note', () => { const piece = insertNote(); if (piece) editNote(piece, true); }, 'note reference annotation'), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
+    block('Quote', '> ', turn('quote'), 'blockquote'), block('Footnote', 'A numbered note', () => { const piece = insertNote(); if (piece) editNote(piece, true); }, 'note reference annotation'), ...(hasFormulas() ? [block('Formula', '$x^2$', () => { const piece = insertFormula(); if (piece) editFormula(piece, true); }, 'math equation tex latex')] : []), block('Code', '```', () => insertBlocks([newCode('', '')]), 'pre snippet'),
     { label: 'Image', hint: 'Upload a picture', group: 'Blocks', words: 'photo picture', run: chooseImage },
     { label: 'Table', hint: 'Rows and columns', group: 'Blocks', words: 'grid', run: () => insertBlocks([newTable()]) },
     { label: 'Divider', hint: '---', group: 'Blocks', words: 'hr rule line', run: () => { const rule = page.createElement('hr'); insertBlocks([rule]); writeAfter(rule); } },

@@ -18,6 +18,7 @@ const canvas = {
   onLeave: () => {},
   onLeaving: () => {},
   onNote: () => {},
+  onFormula: () => {},
   onNotDrawn: () => {},
   onLostNotes: () => {},
 };
@@ -94,7 +95,7 @@ async function openPage(path, body, titles) {
   root.setAttribute('aria-label', 'Page content');
   root.setAttribute('aria-description', 'Press Escape, then Tab, to leave the text.');
   const style = page.createElement('style');
-  style.textContent = PAGE_STYLE + NOTE_STYLE;
+  style.textContent = PAGE_STYLE + NOTE_STYLE + (app.site.formulas ?? '');
   page.head.append(style);
   fillPage(body);
   bindTitles(titles);
@@ -393,7 +394,7 @@ async function redrawComponents() {
   const turn = ++redraws;
   const inline = (element) => element.tagName === 'RP-INLINE';
   // Those inside the drawing of another one come with it, and a block of HTML stays as it is.
-  const all = () => [...here.querySelectorAll('[data-rp-name][data-rp-md], rp-inline[data-rp-md]:not([data-rp-note])')].filter((element) => (inline(element) || componentOf(element.dataset.rpName)?.custom) && !element.parentElement.closest('[data-rp-md]'));
+  const all = () => [...here.querySelectorAll('[data-rp-name][data-rp-md], rp-inline[data-rp-md]:not([data-rp-note], [data-rp-formula])')].filter((element) => (inline(element) || componentOf(element.dataset.rpName)?.custom) && !element.parentElement.closest('[data-rp-md]'));
   const sources = (wanted) => [...new Set(all().filter((element) => inline(element) === wanted).map((element) => element.dataset.rpMd))];
   // What is in a line stands in an item of a list, where HTML of every kind can be.
   const lines = sources(true).filter((md) => !md.includes('\n')).map((md) => '- x ' + md).join('\n');
@@ -1229,6 +1230,16 @@ function inlineShortcut(range) {
     const match = pattern.exec(text);
     if (match) return make(text.length - match[1].length - size * 2, text.length, page.createElement(tag), match[1]);
   }
+  const formula = hasFormulas() && /(?:^|[^$\\])\$([^\s$`](?:[^$`]*[^\s$`\\])?)\$$/.exec(text);
+  if (formula) {
+    const source = '$' + formula[1] + '$';
+    const mark = page.createElement('rp-inline');
+    make(text.length - source.length, text.length, mark, '');
+    const piece = newFormula(source);
+    mark.replaceWith(piece);
+    drawFormula(piece).catch(canvas.onNotDrawn);
+    return true;
+  }
   const note = /\[\^([^\s[\]]+)\]$/.exec(text);
   if (note) {
     // A pattern such as [^a-z] is text, unless a footnote has that name.
@@ -1261,7 +1272,7 @@ function onInput(event) {
   if (event.inputType === 'insertText' && block && !isCode(block)) {
     const before = event.data === ' ' && blockShortcut(block, range);
     if (before) return;
-    if (/[*_~`)\]]/.test(event.data ?? '') && inlineShortcut(range)) return changed();
+    if (/[*_~`)\]$]/.test(event.data ?? '') && inlineShortcut(range)) return changed();
     if (event.data === '/' && /(^|\s)\/$/.test(textBefore(block, range)) && !elementAt(range.startContainer).closest('code, a')) {
       changed('typing');
       return canvas.onSlash(block, range);
@@ -1548,6 +1559,7 @@ function onPickedKey(event) {
   } else if (event.key === 'Enter') {
     event.preventDefault();
     if (element.matches('rp-inline[data-rp-note]')) return canvas.onNote(element);
+    if (element.matches('rp-inline[data-rp-formula]')) return canvas.onFormula(element);
     const block = blockAt(element) ?? element;
     if (block !== element && block.textContent.replace(HOLDERS, '').trim()) return writeAfter(element);
     const p = emptyParagraph();
@@ -1674,6 +1686,7 @@ function onClick(event) {
   const waiting = event.target.closest('section[data-rp-pending]');
   if (waiting && !piece) return drawNote(waiting).then(() => { if (hostOf(waiting).isContentEditable) placeCaret(hostOf(waiting).lastElementChild, true); }).catch((error) => canvas.onNotDrawn(error));
   if (piece?.dataset.rpNote !== undefined) { pick(piece); return canvas.onNote(piece); }
+  if (piece?.dataset.rpFormula !== undefined) { pick(piece); return canvas.onFormula(piece); }
   if (piece) return pick(piece);
   const beside = titleBeside(event);
   if (beside) {

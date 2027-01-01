@@ -180,6 +180,7 @@ redpen check [DIR] [--json]
 - A date in `publish_at` without an exact time, and anything on this list that would only happen once the [scheduled](../guides/scheduling.md) pages are online.
 - Two content files with the same address, a content file with the address of a generated page or file, such as `/tags/` or `/feed.xml`, a file where another page needs a folder, such as `/feed.xml/`, or an address outside the output directory.
 - An error in a [component](../guides/components.md).
+- A [formula](../guides/writing.md#formulas) with a mistake, or with TeX that redpen doesn't know.
 - A mistake in the settings of [hooks](../guides/hooks.md). It runs none.
 - A published post that lacks a required field, or has a value that [`post_fields`](site-config.md#fields-of-your-posts) does not allow, and mistakes in `post_fields` itself.
 - Links in the text of posts, pages, and docs that lead to no page, file, or heading of the site. These are warnings: `check` names the file and the link, and still exits with `0`.

@@ -1,0 +1,455 @@
+/// Formulas in TeX, with `formulas: true`: `$x$` in the text, and `$$x$$` on lines of its own. While the Markdown is
+/// read, a letter stands for each, so that nothing in a formula is taken for Markdown. `src/mathml.blood` draws them.
+namespace redpen
+
+pub struct Formula {
+    /// As it is written, with its dollar signs.
+    source: str
+    tex: str
+    display: bool
+    /// What is wrong, when that is known before the formula is read.
+    problem: str
+}
+
+/// The formulas of a page, and the letters for them.
+pub struct Formulas {
+    list: Vec<Formula>
+    /// The place in `list` of each source and its TeX.
+    at: Map<str, u64>
+    /// The first letter, or 0 when the page has too many letters of that kind for any formula.
+    base: u64
+}
+
+/// Stands before what is wrong with a formula, in the HTML of its page.
+const FORMULA_ERROR: str = "<!--redpen:formula-error "
+
+/// What stands around a formula on lines of its own.
+const DOLLARS: str = r#"$$"#
+
+const FORMULA_START: str = "<math class=\"formula\""
+
+/// How formulas look in any theme. In a layer, so every rule of the site wins. A wide one scrolls on its own.
+const FORMULA_STYLE: str = "<style>@layer redpen{.formula{font-family:\"STIX Two Math\",\"Cambria Math\",\"Latin Modern Math\",\"Noto Sans Math\",math;font-size:1.1em}.formula-block{display:flex;align-items:center;gap:1rem;margin:1.25rem 0;padding:.25rem 0;overflow-x:auto;overflow-y:hidden}.formula-block>.formula{flex:1 0 auto;margin:0}.formula mtd.formula-left{text-align:left;text-align:-moz-left;text-align:-webkit-left}.formula mtd.formula-right{text-align:right;text-align:-moz-right;text-align:-webkit-right}.formula-aligned>mtr>mtd{padding-left:0;padding-right:0}.formula-aligned>mtr>mtd:nth-child(2n+3){padding-left:2em}.formula-small>mtr>mtd{padding:.1em .2em}.formula-back1{margin-left:-.056em}.formula-back2{margin-left:-.111em}.formula-back3{margin-left:-.167em}.formula-back4{margin-left:-.222em}.formula-back5{margin-left:-.278em}.formula-box{border:1px solid;padding:.3em}.formula-line-before{border-left:1px solid}.formula-line-after{border-right:1px solid}.formula-line-above{border-top:1px solid}.formula-line-below{border-bottom:1px solid}.formula-lines-before{border-left:3px double}.formula-lines-after{border-right:3px double}.formula-lines-above{border-top:3px double}.formula-lines-below{border-bottom:3px double}.formula-up{background:linear-gradient(to top right,transparent calc(50% - .5px),currentColor calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px))}.formula-down{background:linear-gradient(to bottom right,transparent calc(50% - .5px),currentColor calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px))}.formula-cross{background:linear-gradient(to top right,transparent calc(50% - .5px),currentColor calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px)),linear-gradient(to bottom right,transparent calc(50% - .5px),currentColor calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px))}}</style>"
+
+/// Whether the site asks for formulas. A site may have texts of its own under the name.
+priv fn has_formulas(raw: Value) -> bool { value_get(raw, "formulas") is .Bool(true) }
+
+/// A language can't turn formulas on or off by itself.
+priv fn formula_setting_problems(cfg: SiteConfig) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for l in cfg.languages {
+        if value_get(l.texts, "formulas") is .Bool(_) { out.push("`${translations_of(l.code)}/site.yaml` has `formulas`, which holds for the whole site. It belongs in the `site.yaml` at the top") }
+    }
+    out
+}
+
+/// The end of the paragraph around `at`: the next line with nothing in it, or only the `>` of a quote.
+priv fn paragraph_end(src: str, at: u64) -> u64 {
+    let pos = at
+    while find_from(src, pos, "\n") is .Some(end) {
+        let next = find_from(src, end + 1u64, "\n") ?? src.len()
+        let line = src[end + 1u64..next].clone()
+        if inside_containers(line).trim().is_empty() { return end }
+        pos = next
+        if pos >= src.len() { break }
+    }
+    src.len()
+}
+
+/// The next dollar sign before `end` that is meant as one, or nothing.
+priv fn next_dollar(src: str, at: u64, end: u64) -> Option<u64> {
+    let i = at
+    while i < end {
+        let c = src.byte(i)
+        if c == '\\' { i += 2u64 } else if c == '$' { return .Some(i) } else { i += 1u64 }
+    }
+    .None
+}
+
+/// The TeX between two places. In a quote, each line starts with a `>` that isn't part of it.
+priv fn tex_between(src: str, from: u64, end: u64) -> str {
+    let text = src[from..end].clone()
+    if !text.contains("\n") { return text }
+    let start = from
+    while start > 0u64 && src.byte(start - 1u64) != '\n' { start -= 1u64 }
+    let quotes: u64 = 0u64
+    let i = start
+    while i < from && (src.byte(i) == ' ' || src.byte(i) == '>') {
+        if src.byte(i) == '>' { quotes += 1u64 }
+        i += 1u64
+    }
+    if quotes == 0u64 { return text }
+    let out = ""
+    let first = true
+    for line in text.split("\n") {
+        let rest = line.clone()
+        if !first {
+            out.push("\n")
+            for _ in 0u64..quotes { if rest.trim_start().starts_with(">") { rest = rest.trim_start()[1u64..rest.trim_start().len()].trim_start().clone() } }
+        }
+        out.push(rest)
+        first = false
+    }
+    out
+}
+
+priv fn line_at(src: str, at: u64) -> str { src[at..find_from(src, at, "\n") ?? src.len()].clone() }
+
+/// How many `>` stand before the text of a line, and the text.
+priv fn past_quotes(line: str) -> (u64, str) {
+    let rest = line.trim().clone()
+    let quotes: u64 = 0u64
+    while rest.starts_with(">") {
+        rest = rest[1u64..rest.len()].trim_start().clone()
+        quotes += 1u64
+    }
+    (quotes, rest)
+}
+
+/// Whether a line ends the paragraph before it: a list item, a heading, a rule, code, HTML, a component, or a footnote.
+priv fn ends_paragraph(text: str) -> bool {
+    let c = text.byte(0)
+    if c == '#' { return is_heading_line(text, false) }
+    if text.starts_with("```") || text.starts_with("~~~") || text.starts_with("{{<") || (text.starts_with("[^") && text.contains("]:")) { return true }
+    if c == '<' { return text.len() > 1u64 && (is_ascii_alpha(text.byte(1)) || text.byte(1) == '/' || text.byte(1) == '!') }
+    if c == '-' || c == '*' || c == '_' || c == '=' {
+        let same = true
+        for i in 0u64..text.len() { if text.byte(i) != c && !is_ws(text.byte(i)) { same = false } }
+        if same { return true }
+    }
+    inside_containers(text).len() < text.len()
+}
+
+/// Where the paragraph around `at` ends for a formula in a sentence.
+priv fn sentence_end(src: str, at: u64) -> u64 {
+    let pos = find_from(src, at, "\n") ?? return src.len()
+    let start = at
+    while start > 0u64 && src.byte(start - 1u64) != '\n' { start -= 1u64 }
+    let (quotes, _) = past_quotes(line_at(src, start))
+    while pos + 1u64 < src.len() {
+        let (more, text) = past_quotes(line_at(src, pos + 1u64))
+        if more > quotes || text.is_empty() || ends_paragraph(text) { return pos }
+        let next = find_from(src, pos + 1u64, "\n") ?? return src.len()
+        if text.contains("|") && is_table_rule(past_quotes(line_at(src, next + 1u64)).1) { return pos }
+        pos = next
+    }
+    pos
+}
+
+/// Where the cell of a table around `at` ends. As on GitHub, every `|` without a backslash before it ends one.
+priv fn cell_end(src: str, at: u64) -> u64 {
+    let i = at
+    while i < src.len() && src.byte(i) != '\n' && (src.byte(i) != '|' || src.byte(i - 1u64) == '\\') { i += 1u64 }
+    i
+}
+
+/// Whether what stands between two dollar signs is the end of one thing and the start of another: of a link, a
+/// component, a tag, or bold words, as in `**$5** or **6$**`.
+priv fn breaks_markup(text: str) -> bool {
+    if text.contains("{{<") || text.contains("</") || text.contains("<!--") { return true }
+    let open: i64 = 0
+    for i in 0u64..text.len() {
+        if text.byte(i) == '[' { open += 1 } else if text.byte(i) == ']' {
+            open -= 1
+            if open < 0 && text.matches_at(i, "](") { return true }
+        }
+    }
+    for mark in ["**", "*", "__", "_", "~~"] {
+        let from: u64 = 0u64
+        let ended = false
+        while find_from(text, from, mark) is .Some(at) {
+            let end = at + mark.len()
+            let left = at > 0u64 && !is_ws(text.byte(at - 1u64))
+            let right = end < text.len() && !is_ws(text.byte(end))
+            if left && !right { ended = true } else if ended && right && !left { return true }
+            from = end
+        }
+    }
+    false
+}
+
+/// Whether a line says what a name leads to: `[name]: address "title"`.
+priv fn is_link_target(line: str) -> bool {
+    let text = line.trim().clone()
+    if !text.starts_with("[") || text.starts_with("[^") { return false }
+    let at = text.find("]: ") ?? return false
+    let rest = text[at + 3u64..text.len()].trim().clone()
+    let gap = rest.find(" ") ?? return !rest.is_empty()
+    let title = rest[gap..rest.len()].trim_start().clone()
+    title.starts_with("\"") || title.starts_with("'") || title.starts_with("(")
+}
+
+/// Where each formula starts and ends. None in code, in the tags of shortcodes and of HTML, or in addresses, and
+/// none that runs from one block, cell, or link into another. As in other programs, a single dollar sign is money
+/// when a space stands behind it, or when the next one has a space before it or a digit behind it, unless a command such as `\times` stands between them.
+priv fn formula_places(src: str) -> Vec<(u64, u64, Formula)> {
+    let out: Vec<(u64, u64, Formula)> = Vec.new()
+    let code = CodeLines {}
+    let pos: u64 = 0u64
+    let i: u64 = 0u64
+    // How far a formula in a sentence can go. It holds until it is reached.
+    let stop: u64 = 0u64
+    let tags_stop: u64 = 0u64
+    let in_table = false
+    while pos < src.len() {
+        let next = (find_from(src, pos, "\n") ?? (src.len() - 1u64)) + 1u64
+        let line = src[pos..next].clone()
+        let start = pos
+        pos = next
+        if in_table {
+            let (_, text) = past_quotes(line)
+            in_table = !text.is_empty() && !ends_paragraph(text)
+        }
+        if !in_table && line.contains("|") && is_table_rule(past_quotes(line_at(src, next)).1) {
+            in_table = true
+            stop = start
+        }
+        if i >= next { continue }
+        if (i <= start && code_line(mut code, line)) || is_link_target(line) {
+            i = next
+            continue
+        }
+        i = std.num.max(i, start)
+        if !line.contains("$") && !line.contains("`") && !line.contains("<") { continue }
+        let inner = inside_containers(line)
+        let heading = is_heading_line(inner, false)
+        // A formula on lines of its own goes on to its end, whatever its lines begin with.
+        let own = start + line.len() - inner.len()
+        while i < next {
+            let c = src.byte(i)
+            if (c == '`' || c == '$') && i >= stop { stop = if in_table { cell_end(src, i) } else if heading { next } else { sentence_end(src, i) } }
+            if c == '\\' {
+                i += 2u64
+            } else if c == '`' {
+                i = code_span_end(src, i, stop)
+            } else if c == '{' && src.matches_at(i, "{{<") {
+                i = (find_from(src, i, ">}}") ?? i) + 3u64
+            } else if c == '<' {
+                let name = tag_name_at(src, i)
+                let note = src.matches_at(i, "<!--")
+                if name.is_empty() && !note {
+                    i += 1u64
+                    continue
+                }
+                // No tag goes on behind an empty line.
+                if i >= tags_stop { tags_stop = paragraph_end(src, i) }
+                let end = if note { whole_tag_end(src, i) } else { whole_tag_end(src[0u64..tags_stop], i) }
+                if !src[i..end].ends_with(">") { i += 1u64 } else if " pre code script style textarea ".contains(" $name ") { i = plain_end(src, end, name) + 2u64 } else { i = end }
+            } else if c == ']' && src.matches_at(i, "](") {
+                i = std.num.min(find_from(src, i, ")") ?? next, next)
+            } else if (c == 'h' || c == 'w') && (i == 0u64 || !std.text.is_ascii_alnum(src.byte(i - 1u64))) && (src.matches_at(i, "http://") || src.matches_at(i, "https://") || src.matches_at(i, "www.")) {
+                while i < next && !is_ws(src.byte(i)) && src.byte(i) != '<' && src.byte(i) != ')' { i += 1u64 }
+            } else if c == '$' && src.matches_at(i, DOLLARS) {
+                let from = i + 2u64
+                let alone = i == own && !heading && !in_table
+                let limit = if alone { paragraph_end(src, i) } else { stop }
+                let end = next_dollar(src, from, limit)
+                while end is .Some(at) && !src.matches_at(at, DOLLARS) { end = next_dollar(src, at + 1u64, limit) }
+                let close = end ?? from
+                if (end is .None) || (!alone && breaks_markup(src[from..close])) {
+                    out.push((i, from, Formula { source: DOLLARS, tex: "", display: true, problem: "`$DOLLARS` has no `$DOLLARS` behind it, or an empty line or another part of the page stands between them. For two dollar signs in the text, write `\\$$\\$$`" }))
+                    i = from
+                    continue
+                }
+                let tex = formula_tex(src, from, close, in_table)
+                if !tex.trim().is_empty() { out.push((i, close + 2u64, Formula { source: src[i..close + 2u64].clone(), tex: tex, display: true, problem: "" })) }
+                i = close + 2u64
+            } else if c == '$' {
+                let from = i + 1u64
+                let end = next_dollar(src, from, stop)
+                let close = end ?? from
+                let whole = end.is_some() && close > from && !is_ws(src.byte(from)) && !is_ws(src.byte(close - 1u64)) && !(close + 1u64 < src.len() && is_ascii_digit(src.byte(close + 1u64)) && !src[from..close].contains("\\")) && !src[from..close].contains("`") && !breaks_markup(src[from..close])
+                if whole { out.push((i, close + 1u64, Formula { source: src[i..close + 1u64].clone(), tex: formula_tex(src, from, close, in_table), display: false, problem: "" })) }
+                i = if whole { close + 1u64 } else { from }
+            } else { i += 1u64 }
+        }
+    }
+    out
+}
+
+/// The TeX between two places. In a table, `\|` is how a `|` is written.
+priv fn formula_tex(src: str, from: u64, end: u64, in_table: bool) -> str {
+    let tex = tex_between(src, from, end)
+    if in_table { tex.replace("\\|", "|") } else { tex }
+}
+
+/// `src` with a letter for each of its formulas.
+priv fn sign_formulas(src: str, mut f: Formulas) -> str {
+    if !src.contains("$") { return src.clone() }
+    let places = formula_places(src)
+    if places.is_empty() { return src.clone() }
+    f.base = free_letters(src)
+    let out = std.text.with_capacity(src.len())
+    let from: u64 = 0u64
+    for (start, end, formula) in places {
+        // The same signs mean something else in a table.
+        let key = "${formula.source}\n${formula.tex}"
+        let k = f.at.lookup(key) ?? f.list.len()
+        if f.base == 0u64 || k >= SIGNS { continue }
+        if k == f.list.len() {
+            f.at.insert(key, k)
+            f.list.push(formula.clone())
+        }
+        out.push(src[from..start])
+        out.push(decode_entities("&#${f.base + k};"))
+        from = end
+    }
+    out.push(src[from..src.len()])
+    out
+}
+
+pub fn Formulas.new() -> Formulas { Formulas { list: Vec.new(), at: Map.new(), base: 0u64 } }
+
+/// `src` with the same length, where nothing in a formula looks like Markdown, to find out where its blocks are.
+priv fn masked_formulas(src: str) -> str {
+    let out = std.text.with_capacity(src.len())
+    let from: u64 = 0u64
+    for (start, end, _) in formula_places(src) {
+        out.push(src[from..start])
+        for _ in start..end { out.push("x") }
+        from = end
+    }
+    out.push(src[from..src.len()])
+    out
+}
+
+/// The place in `f.list` of the letter at `at`.
+priv fn formula_at(s: str, at: u64, f: Formulas) -> Option<u64> {
+    if at + 4u64 > s.len() || s.byte(at) < 0xf3 { return .None }
+    let code = letter_at(s, at)
+    if code >= f.base && code < f.base + f.list.len() { .Some(code - f.base) } else { .None }
+}
+
+/// `s` with what `to` says for each letter.
+priv fn without_signs(s: str, f: Formulas, to: FormulaText) -> str {
+    if f.list.is_empty() { return s.clone() }
+    let out = std.text.with_capacity(s.len())
+    let from: u64 = 0u64
+    let i: u64 = 0u64
+    while i < s.len() {
+        if formula_at(s, i, f) is .Some(k) {
+            out.push(s[from..i])
+            out.push(match to { .Source => f.list[k].source.clone(), .Escaped => escape_html(f.list[k].source), .Tex => f.list[k].tex.trim().clone() })
+            i += 4u64
+            from = i
+        } else { i += 1u64 }
+    }
+    out.push(s[from..s.len()])
+    out
+}
+
+@derive(Copy)
+priv enum FormulaText {
+    Source
+    Escaped
+    Tex
+}
+
+/// The tag of a heading, whose id has the words of the formulas in `inner`. Its own id, as in `{#name}`, stays.
+priv fn heading_with_formula(tag: str, inner: str, f: Formulas) -> str {
+    let said = without_signs(inner, f, .Tex)
+    let at = find_from(tag, 0u64, " id=\"")
+    if said == inner || at is .None || tag.contains(ASKED_ID) { return without_signs(tag, f, .Escaped) }
+    let from = (at ?? 0u64) + 5u64
+    let end = find_from(tag, from, "\"") ?? tag.len()
+    let id = slugify(decode_entities(toc_strip_tags(without_note_numbers(without_signs(inner, f, .Escaped)))))
+    "${tag[0u64..from]}${if id.is_empty() { "formula" } else { escape_html(id) }}${without_signs(tag[end..tag.len()].clone(), f, .Escaped)}"
+}
+
+/// The HTML of a formula. With `marking`, a piece to click in the editor.
+priv fn formula_html(x: Formula, marking: bool) -> str {
+    // Dollar signs without an end are text that the editor can correct.
+    if marking && !x.problem.is_empty() { return escape_html(x.source) }
+    let drawn: Result<str, str> = if x.problem.is_empty() { math_html(x.tex, x.display) } else { .Err(x.problem.clone()) }
+    let html = match drawn {
+        .Ok(html) => html,
+        .Err(why) => "$FORMULA_ERROR${escape_html(if x.problem.is_empty() { "the formula `${x.source.replace("\n", " ")}`: $why" } else { why }).replace("--", "- -")}--><code class=\"formula-error\">${escape_html(x.source)}</code>",
+    }
+    // In a quote, the editor writes the `>` of each line itself.
+    let source = if x.display { "$DOLLARS${x.tex}$DOLLARS" } else { "$$${x.tex}$$" }
+    if marking { "<rp-inline data-rp-md=\"${escape_html(source)}\" data-rp-formula contenteditable=\"false\">$html</rp-inline>" } else { html }
+}
+
+/// `html` with its formulas. Where none can stand, as in code and in the description of an image, there is the source.
+priv fn with_formulas(html: str, f: Formulas, marking: bool) -> str {
+    if f.list.is_empty() { return html.clone() }
+    let out = std.text.with_capacity(html.len() + 1024u64)
+    let quiet = ""
+    let depth: u64 = 0u64
+    let from: u64 = 0u64
+    let i: u64 = 0u64
+    while i < html.len() {
+        if html.byte(i) == '<' {
+            let name = tag_name_at(html, i)
+            let end = whole_tag_end(html, i)
+            if quiet.is_empty() && !name.is_empty() && (QUIET_TAGS.contains(" $name ") || " title option ".contains(" $name ")) && !html[i..end].ends_with("/>") {
+                quiet = name.clone()
+                depth = 0u64
+            }
+            if !quiet.is_empty() {
+                if name == quiet { depth += 1u64 } else if name == "/$quiet" { depth -= 1u64 }
+                if depth == 0u64 { quiet = "" }
+            }
+            out.push(html[from..i])
+            let heading = name.len() == 2u64 && name.byte(0) == 'h' && is_ascii_digit(name.byte(1))
+            let close = if heading { find_from(html, end, "</$name>") ?? end } else { end }
+            out.push(if heading { heading_with_formula(html[i..end].clone(), html[end..close].clone(), f) } else { without_signs(html[i..end].clone(), f, .Escaped) })
+            i = end
+            from = i
+        } else if formula_at(html, i, f) is .Some(k) {
+            out.push(html[from..i])
+            out.push(if quiet.is_empty() { formula_html(f.list[k], marking) } else { escape_html(f.list[k].source) })
+            i += 4u64
+            from = i
+        } else { i += 1u64 }
+    }
+    out.push(html[from..html.len()])
+    // In an address.
+    if out.contains("%F4%") || out.contains("%F3%") { for k in 0u64..f.list.len() { out = out.replace(encode_file_path(decode_entities("&#${f.base + k};")), encode_file_path(f.list[k].source)) } }
+    out
+}
+
+/// `html` with the TeX of each formula in place of its drawing, for the text of a heading.
+priv fn formulas_as_text(html: str) -> str {
+    if !html.contains(FORMULA_START) { return html.clone() }
+    let out = ""
+    let from: u64 = 0u64
+    while find_from(html, from, FORMULA_START) is .Some(at) {
+        let words = (find_from(html, at, " alttext=\"") ?? break) + 10u64
+        let end = find_from(html, words, "\"") ?? break
+        out.push(html[from..at])
+        out.push(html[words..end])
+        from = (find_from(html, end, "</math>") ?? break) + 7u64
+    }
+    out.push(html[from..html.len()])
+    out
+}
+
+/// The first formula of a page that can't be drawn.
+priv fn formula_problem(html: str) -> Option<str> {
+    let start = (find_from(html, 0u64, FORMULA_ERROR) ?? return .None) + FORMULA_ERROR.len()
+    .Some(decode_entities(html[start..find_from(html, start, "-->") ?? html.len()].clone()))
+}
+
+/// `html` for a feed reader, which often leaves MathML out: the TeX of each formula, as code.
+priv fn formulas_as_code(html: str) -> str {
+    if !html.contains(FORMULA_START) { return html.clone() }
+    let out = ""
+    let from: u64 = 0u64
+    while find_from(html, from, FORMULA_START) is .Some(at) {
+        let words = (find_from(html, at, " alttext=\"") ?? break) + 10u64
+        let end = find_from(html, words, "\"") ?? break
+        out.push("${html[from..at]}<code>${html[words..end]}</code>")
+        from = (find_from(html, end, "</math>") ?? break) + 7u64
+    }
+    out.push(html[from..html.len()])
+    out.replace("<span class=\"formula-tag\">", " <span class=\"formula-tag\">")
+}
+
+/// `html` with the style of formulas at the start of its head when it has any.
+priv fn with_formula_style(move html: str) -> str {
+    if !html.contains(FORMULA_START) { return html }
+    let end = (find_from(html, 0u64, "<head>") ?? return html) + 6u64
+    // One that is wider than the page can be scrolled with the keyboard too.
+    "${html[0..end]}$FORMULA_STYLE${html[end..html.len()].clone().replace("<span class=\"formula-block\">", "<span class=\"formula-block\" tabindex=\"0\">")}"
+}

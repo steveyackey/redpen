@@ -260,6 +260,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.s
     try {
         let cfg = load_config(root)?
         let ts = load_templates(join_path(root, cfg.templates_dir))?
+        ts.formulas = has_formulas(cfg.raw)
         let content = load_site_content(root, cfg, ts)?
         let include_drafts = cfg.include_drafts
         let posts_pub = filter_published(content.posts.clone(), include_drafts)

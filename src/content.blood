@@ -272,12 +272,15 @@ priv fn render_markdown(body: str) -> str {
 
 /// Render Markdown with the custom components of `ts`.
 pub fn render_markdown_with(body: str, unsafe_html: bool, ts: TemplateSet) -> str {
+    let f = Formulas.new()
+    let signed = if ts.formulas { sign_formulas(body, mut f) } else { body.clone() }
     // `\{#id}` asks for nothing: it is text.
-    let literal = body.contains("\\{#")
-    let source = without_raw_marks(body)
+    let literal = signed.contains("\\{#")
+    let source = without_raw_marks(signed)
     let ready = if literal { edit_asked_ids(source, true) } else { source }
     let html = if ready.contains("[^") { render_with_notes(ready, unsafe_html, ts) } else { render_markdown_depth(ready, 0u64, unsafe_html, ts) }
     if literal { html = html.replace(LITERAL_ID, "") }
+    html = with_formulas(html, f, ts.marking)
     // "Set up", "Set up", "Set up 1": the package numbers the second one, which gives the third the same id.
     let out = unique_heading_ids(if body.contains("{{<") { number_tabs(html) } else { html })
     if unsafe_html && out.contains(CODE_LT) { out.replace(CODE_LT, "<") } else { out }
@@ -527,7 +530,9 @@ pub fn doc_from_source_with(kind: DocKind, rel: str, src: str, blog_path: str, e
     } else if written {
         truncate_text(words[0..words.find("\n") ?? words.len()].clone(), excerpt_len)
     } else {
-        excerpt_from_markdown(if body.contains("[^") { without_note_marks(body, false) } else { body }, excerpt_len)
+        let f = Formulas.new()
+        let signed = if ts.formulas { sign_formulas(body, mut f) } else { body.clone() }
+        without_signs(excerpt_from_markdown(if signed.contains("[^") { without_note_marks(signed, false) } else { signed }, excerpt_len), f, .Tex)
     }
     let date_human = if ts.ui.is_empty() { di.human.clone() } else { ui_date(ts.ui, di.iso, di.human) }
     let read = if written { words.clone() } else { body.clone() }

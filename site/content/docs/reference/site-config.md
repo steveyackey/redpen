@@ -55,6 +55,7 @@ updated: "2026-12-30"
 | `related_count` | `3` | Maximum related posts shown on a post page |
 | `toc` | `true` | Extract and expose table-of-contents data from `h2` through `h6` headings |
 | `allow_raw_html` | `false` | Allow raw HTML in all Markdown for this build. Trusted content only; prefer per-page `raw_html: true` or shortcodes |
+| `formulas` | `false` | *New in 0.39.* `true` draws TeX between dollar signs: [formulas](../guides/writing.md#formulas). For the whole site, with all its languages |
 | `topics` | `[]` | Optional topic groups; see below |
 | `authors` | none | People who write for the site, with a photo and a link; see [Authors](#authors). New in 0.31 |
 | `post_fields` | none | Fields that every post has: which are required, and what they may be; see [Fields of your posts](#fields-of-your-posts). New in 0.31 |
