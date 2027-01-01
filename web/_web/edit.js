@@ -2,6 +2,9 @@
 // What the editor has more in a browser: its branch can be changed, and another site opened. This is put at the end
 // of the editor's own code.
 {
+  // Another tab can open another site. Then nothing of this page may be written there.
+  const plain = globalThis.fetch;
+  globalThis.fetch = (input, options = {}) => plain(input, typeof input === 'string' && input.startsWith('/_redpen/') ? { ...options, headers: { ...options.headers, 'X-Redpen-Site': SITE } } : options);
   const ask = async (action, body) => {
     const response = await fetch('/_web/api/' + action, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { 'X-Redpen-Edit': '1' } });
     const answer = await response.json();

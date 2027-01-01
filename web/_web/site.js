@@ -3,7 +3,7 @@
 import { Engine } from './engine.js';
 import { GitHub } from './github.js';
 import { attributes, ignoring } from './rules.js';
-import { allChanges, blobKeys, get, write } from './store.js';
+import { allChanges, asset, blobKeys, get, put, step } from './store.js';
 
 const LATER = /\.(png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp4|webm|mov|mp3|wav|pdf|zip)$/i;
 const TRASH = '.redpen-trash/';
@@ -11,6 +11,8 @@ const encoder = new TextEncoder(), decoder = new TextDecoder();
 const hex = (bytes) => new Uint8Array(bytes).toHex();
 const same = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 const textOf = (bytes) => { try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { return null; } };
+/** Throws when somebody wrote something since `given` was made. */
+function onlyGiven(changes, given) { for (const { stamp } of changes.values()) if (!given.has(stamp)) throw new Error('Something was written meanwhile in another tab, so nothing was opened or closed.'); }
 export const plainDir = (dir = '') => dir.replace(/^\/+|\/+$/g, '');
 
 // A picture is not fetched before somebody looks at it. Until then redpen has a file with its name at GitHub, which
@@ -34,33 +36,50 @@ async function nameOf(bytes) {
   return name;
 }
 
+const isTrash = (path) => path.startsWith(TRASH);
+const entryOf = (bytes) => ({ bytes, stamp: crypto.randomUUID() });
 let compiled = null;
 
 export class Site {
   /**
-   * `place` is `{ api, repo, branch, dir, token, head, tree, files, rules, outside, sent }`: what was opened, and the
-   * branch as it was then. `now` has each file as redpen has it, and `changes` those that GitHub doesn't have like that.
-   * `turn` counts changes. `tell` is called with news for the open pages.
+   * `place` is `{ id, api, repo, branch, dir, head, tree, files, rules, outside, sent }`: what was opened, the branch as
+   * it was then, and the commit of a Publish whose end nobody knows yet. `now` has each file as redpen has it, and
+   * `changes` what was written since, as it is stored. `turn` counts changes. `tell` is called with news for the open pages.
    */
-  constructor(place, tell) { Object.assign(this, { place, tell, github: new GitHub(place), now: new Map(), changes: new Map(), turn: 0, busy: Promise.resolve(), notes: [] }); }
+  constructor(place, token, tell) { Object.assign(this, { place, tell, github: new GitHub({ ...place, token }), now: new Map(), changes: new Map(), turn: 0, busy: Promise.resolve(), notes: [], unkept: false, dead: false }); }
 
   /** The site that is open in this browser, or null. */
-  static async again(tell, say) { const place = await get('place'); return place ? new Site(place, tell).start(say) : null; }
+  static async again(tell) { const place = await get('place'); return place ? new Site(place, await get('token'), tell).start(await allChanges()) : null; }
 
-  /** Open the newest version of a site. What is open already is left alone when that, or `last` at the end, fails. */
-  static async open({ api, repo, branch, dir, token }, tell, say, last = () => {}) {
+  /**
+   * Open the newest version of a site in the place of what is open now. `given` are the stamps of the changes that may
+   * go for it. When there are others by the end, or anything fails, what is open stays.
+   */
+  static async open({ api, repo, branch, dir, token }, given, tell, say) {
     const github = new GitHub({ api, repo, token });
     branch ||= await github.mainBranch();
     say('Reading the list of files…');
     const head = await github.head(branch);
-    const place = { api, repo, branch, dir: plainDir(dir), token, head, ...await github.files(head, plainDir(dir)) };
-    const site = await new Site(place, tell).start(say, new Map());
+    const place = { id: crypto.randomUUID(), api, repo, branch, dir: plainDir(dir), head, ...await github.files(head, plainDir(dir)) };
+    const site = await new Site(place, token, tell).start(new Map(), say);
     // Files of earlier versions are not needed again.
-    const needed = new Set([...place.files.values()].map((one) => 'blob:' + one.sha).concat([...place.rules.values(), ...place.outside.values()].map((sha) => 'blob:' + sha)));
-    const old = [...(await allChanges()).keys()].map((path) => 'change:' + path), blobs = await blobKeys();
-    last();
-    await write([['place', place]], old.concat(blobs.filter((key) => !needed.has(key))));
+    const needed = new Set([...[...place.files.values()].map((one) => one.sha), ...place.rules.values(), ...place.outside.values()].map((sha) => 'blob:' + sha));
+    const old = (await blobKeys()).filter((key) => !needed.has(key));
+    await step((_, changes) => {
+      onlyGiven(changes, given);
+      return { put: [['opened', place.id], ['place', place], ['token', token]], gone: [...changes.keys()].map((path) => 'change:' + path).concat(old) };
+    });
     return site;
+  }
+
+  /** Forget the site that is open, and the changes that `given` names. */
+  static forget(given) { return step((_, changes) => { onlyGiven(changes, given); return { gone: ['opened', 'place', 'token', ...[...changes.keys()].map((path) => 'change:' + path)] }; }); }
+
+  /** Write in the browser's storage, unless another site was opened there. */
+  async stored(run) {
+    try {
+      await step((id, changes) => { if (id !== this.place.id) throw new Error('Another site or branch was opened in this browser meanwhile.'); return run(changes); });
+    } catch (error) { this.unkept = true; throw error; }
   }
 
   inRepository(path) { return (this.place.dir ? this.place.dir + '/' : '') + path; }
@@ -72,7 +91,7 @@ export class Site {
     await Promise.all(Array.from({ length: 16 }, async () => {
       for (const [path, sha] of queue) {
         let bytes = await get('blob:' + sha);
-        if (!bytes) { bytes = await this.github.blob(sha, at, path); await write([['blob:' + sha, bytes]]); }
+        if (!bytes) { bytes = await this.github.blob(sha, at, path); await put('blob:' + sha, bytes); }
         found.set(path, bytes);
         if (++done % 20 === 0) say(`Loading ${done} of ${wanted.length} files…`);
       }
@@ -99,17 +118,17 @@ export class Site {
     return out;
   }
 
-  async start(say = () => {}, changes) {
+  async start(changes, say = () => {}) {
     const { place } = this;
     if (!place.files.has('site.yaml')) throw new Error('There is no site.yaml here, so this is not a site made with redpen.');
-    compiled ??= WebAssembly.compileStreaming(fetch('/_web/redpen.wasm'));
+    compiled ??= WebAssembly.compileStreaming(asset('/_web/redpen.wasm'));
     let module;
     try { module = await compiled; } catch { compiled = null; throw new Error('The editor could not be loaded. Check the connection, and try again.'); }
-    const contents = await this.contents([...place.files.keys()].filter((path) => !path.startsWith(TRASH)), place.head, place.files, say);
+    const contents = await this.contents([...place.files.keys()].filter((path) => !isTrash(path)), place.head, place.files, say);
     this.engine = await Engine.start(module);
     for (const [path, bytes] of contents) this.set(path, bytes);
-    this.changes = changes ?? await allChanges();
-    for (const [path, bytes] of this.changes) this.set(path, bytes);
+    this.changes = changes;
+    for (const [path, { bytes }] of this.changes) this.set(path, bytes);
     const why = this.engine.open();
     if (why) throw new Error('This site can’t be opened: ' + why);
     return this;
@@ -123,19 +142,20 @@ export class Site {
 
   /** Store what the last request changed. */
   async keep() {
-    const there = new Set(this.engine.list()), pairs = [], gone = [], before = new Map();
-    const note = (path, bytes) => {
-      before.set(path, this.now.get(path));
-      if (bytes) this.now.set(path, bytes); else this.now.delete(path);
-      if (!bytes && !this.place.files.has(path)) { this.changes.delete(path); gone.push('change:' + path); } else { this.changes.set(path, bytes); pairs.push(['change:' + path, bytes]); }
-    };
-    for (const path of there) { const bytes = this.engine.read(path), was = this.now.get(path); if (!was || !same(was, bytes)) note(path, bytes); }
-    for (const path of [...this.now.keys()]) if (!there.has(path)) note(path, null);
-    if (!before.size) return;
-    if (this.closed) throw new Error('Another branch was opened meanwhile.');
+    this.unkept = false;
+    const there = new Set(this.engine.list()), fresh = new Map();
+    for (const path of there) { const bytes = this.engine.read(path), was = this.now.get(path); if (!was || !same(was, bytes)) fresh.set(path, entryOf(bytes)); }
+    // That a file is gone is noted even if GitHub has none: a Publish that runs now may be bringing it there.
+    for (const path of this.now.keys()) if (!there.has(path)) fresh.set(path, entryOf(null));
+    if (!fresh.size) return;
+    for (const [path, entry] of fresh) { this.changes.set(path, entry); if (entry.bytes) this.now.set(path, entry.bytes); else this.now.delete(path); }
     this.turn++;
-    // After a failure, the next request tries these again.
-    try { await write(pairs, gone); } catch (error) { for (const path of before.keys()) this.now.set(path, new Uint8Array(1)); throw error; }
+    try { await this.stored(() => ({ put: [...fresh].map(([path, entry]) => ['change:' + path, entry]) })); } catch (error) {
+      // The next request of any kind tries these again, before it gets an answer.
+      for (const path of fresh.keys()) this.now.set(path, new Uint8Array(1));
+      throw error;
+    }
+    this.tell('reload', decoder.decode(this.engine.ask('GET', '/_redpen/version').body));
   }
 
   /** The real bytes of a file that redpen only has a mark for. */
@@ -156,11 +176,11 @@ export class Site {
   siteNow() { return JSON.parse(decoder.decode(this.engine.ask('GET', '/_redpen/api/site', { 'X-Redpen-Edit': '1' }).body)); }
 
   /** What the branch doesn't have like this: path → `{ state, id, bytes }`, and the new files that Git was told to ignore. */
-  async differences(changes = new Map(this.changes)) {
+  async differences() {
     const { files, rules, head } = this.place, out = new Map(), ignored = [];
     const texts = [...await this.bytes([...rules], head)].map(([path, bytes]) => [path, decoder.decode(bytes)]), isIgnored = ignoring(texts);
-    for (const [path, bytes] of [...changes].sort(([a], [b]) => a < b ? -1 : 1)) {
-      if (path.startsWith(TRASH)) continue;
+    for (const [path, { bytes }] of [...this.changes].sort(([a], [b]) => a < b ? -1 : 1)) {
+      if (isTrash(path)) continue;
       const was = files.get(path), id = bytes ? await nameOf(bytes) : '';
       if (was ? was.sha === id : !bytes) continue;
       if (!was && isIgnored(this.inRepository(path))) ignored.push(path); else out.set(path, { state: !was ? 'new' : bytes ? 'changed' : 'gone', id, bytes });
@@ -180,22 +200,38 @@ export class Site {
 
   publish(asked) { return this.alone(() => asked.bring ? this.join(asked.bring, asked.sides) : this.putOnline(asked.token)); }
 
+  /** The branch's files with `changes` in them. */
+  withChanges(changes) {
+    const files = new Map(this.place.files);
+    for (const { path, mode, sha } of changes) if (sha) files.set(path, { mode, sha }); else files.delete(path);
+    return files;
+  }
+
+  /** Find out how the last Publish ended, when its answer was lost. Returns what to say when that is not the end of it. */
+  async answered() {
+    const { sent, head: before } = this.place;
+    if (!sent) return null;
+    let head;
+    try { head = await this.github.head(this.place.branch); } catch (error) { return { end: 'unsure', why: 'The connection broke during the last Publish, so it may be online or not. Try again when GitHub can be reached: nothing goes online twice. ' + error.message }; }
+    if (head !== sent.sha && head !== before) return this.join(head);
+    await this.settle(head === before ? {} : { head, tree: sent.tree, files: this.withChanges(sent.changes) });
+    return null;
+  }
+
   async putOnline(token) {
+    const open = await this.answered();
+    if (open) return open;
     const { error, docs } = this.siteNow();
-    if (error) return { end: 'failed', why: 'The site does not build now, so nothing can go online. ' + error };
-    let found = await this.differences();
-    const list = await this.list(found);
+    if (error) {
+      // What makes the site build again may be on the branch.
+      const head = await this.github.head(this.place.branch).catch(() => null);
+      return head && head !== this.place.head ? this.join(head) : { end: 'failed', why: 'The site does not build now, so nothing can go online. ' + error };
+    }
+    const found = await this.differences(), list = await this.list(found);
     if (!token) return list;
     if (token !== list.token) return { end: 'moved' };
     const head = await this.github.head(this.place.branch);
-    if (head !== this.place.head) {
-      if (head !== this.place.sent?.sha) return this.join(head);
-      // The last Publish worked, and only its answer was lost. What was changed since is still to come.
-      const sent = new Map([...found.out].map(([path, { bytes }]) => [path, bytes]));
-      await this.settle({ head, ...await this.github.files(head, this.place.dir) });
-      found = await this.differences(sent);
-      if (!found.out.size) return { end: 'online' };
-    }
+    if (head !== this.place.head) return this.join(head);
     const changes = [...found.out].map(([path, { id, bytes }]) => ({ path, mode: this.place.files.get(path)?.mode ?? '100644', bytes: bytes && !marked(bytes) ? bytes : undefined, sha: id || undefined }));
     if (!changes.length) return list;
     for (const { path, mode, sha } of changes) {
@@ -206,29 +242,32 @@ export class Site {
     const first = changes[0].path, title = docs.find((doc) => doc.path === first)?.title, more = changes.length - 1;
     const message = 'Update ' + (title ? `“${title}”` : first) + (more ? ` and ${more} more ${more === 1 ? 'file' : 'files'}` : '');
     const made = await this.github.commit({ ...this.place, changes: changes.map((one) => ({ ...one, path: this.inRepository(one.path) })), message });
-    this.place = { ...this.place, sent: made };
-    await write([['place', this.place]]);
-    try { if (!await this.github.move(this.place.branch, made.sha)) return { end: 'moved' }; } catch (error) {
-      if (!error.lost) throw error;
+    const sent = { ...made, changes: changes.map(({ path, mode, sha }) => ({ path, mode, sha })) }, place = { ...this.place, sent };
+    await this.stored(() => ({ put: [['place', place]] }));
+    this.place = place;
+    try { if (!await this.github.move(place.branch, made.sha)) return { end: 'moved' }; } catch (error) {
+      if (!error.lost) {
+        // GitHub said no, so there is nothing to find out.
+        await this.settle({});
+        throw error;
+      }
       // GitHub may have done it all the same.
-      const now = await this.github.head(this.place.branch).catch(() => null);
-      if (!now) return { end: 'unsure', why: 'The connection broke at the last step, so the changes may be online or not. Try again when GitHub can be reached: nothing goes online twice.' };
-      if (now !== made.sha) return { end: 'failed', why: error.message };
+      const lost = await this.answered();
+      if (lost) return lost;
+      return this.place.head === made.sha ? { end: 'online' } : { end: 'failed', why: error.message };
     }
-    const files = new Map(this.place.files), rules = new Map(this.place.rules);
-    for (const { path, mode, sha } of changes) if (sha) files.set(path, { mode, sha }); else files.delete(path);
-    await this.settle({ head: made.sha, tree: made.tree, files, rules }, changes.filter((one) => one.bytes).map(({ sha, bytes }) => ['blob:' + sha, bytes]));
+    try { await this.settle({ head: made.sha, tree: made.tree, files: this.withChanges(sent.changes) }, changes.filter((one) => one.bytes).map(({ sha, bytes }) => ['blob:' + sha, bytes])); } catch (error) { return { end: 'unsure', why: 'The changes are online. But: ' + error.message }; }
     return { end: 'online' };
   }
 
-  /** The branch is as `next` says. Changes that it has now are none any more. */
+  /** The branch is as `next` says. Changes that it has now are none any more, but for those that came meanwhile. */
   async settle(next, pairs = []) {
     const ids = new Map();
-    for (const [path, bytes] of this.changes) ids.set(bytes, bytes && await nameOf(bytes));
-    this.place = { ...this.place, ...next, sent: undefined };
-    const done = [...this.changes].filter(([path, bytes]) => !path.startsWith(TRASH) && (bytes ? ids.get(bytes) === this.place.files.get(path)?.sha : !this.place.files.has(path))).map(([path]) => path);
-    for (const path of done) this.changes.delete(path);
-    await write([['place', this.place], ...pairs], done.map((path) => 'change:' + path));
+    for (const entry of [...this.changes.values()]) if (entry.bytes) ids.set(entry, await nameOf(entry.bytes));
+    const place = this.place = { ...this.place, ...next, sent: undefined };
+    const done = [...this.changes].filter(([path, entry]) => entry.bytes ? !isTrash(path) && ids.has(entry) && ids.get(entry) === place.files.get(path)?.sha : !place.files.has(path));
+    for (const [path] of done) this.changes.delete(path);
+    await this.stored((changes) => ({ put: [['place', place], ...pairs], gone: done.filter(([path, { stamp }]) => changes.get(path)?.stamp === stamp).map(([path]) => 'change:' + path) }));
   }
 
   /**
@@ -238,12 +277,14 @@ export class Site {
   async join(head, sides = {}) {
     for (;;) {
       const { turn, place } = this, next = await this.github.files(head, place.dir), { out: mine, ignored, attribute } = await this.differences();
-      for (const path of ignored) { const bytes = this.changes.get(path); if (bytes) mine.set(path, { bytes, id: await nameOf(bytes) }); }
-      const theirs = [...new Set([...place.files.keys(), ...next.files.keys()])].filter((path) => !path.startsWith(TRASH) && place.files.get(path)?.sha !== next.files.get(path)?.sha);
+      for (const path of ignored) { const { bytes } = this.changes.get(path); mine.set(path, { bytes, id: await nameOf(bytes) }); }
+      const theirs = [...new Set([...place.files.keys(), ...next.files.keys()])].filter((path) => !isTrash(path) && place.files.get(path)?.sha !== next.files.get(path)?.sha);
       this.place = { ...place, outside: next.outside };
       const contents = await this.contents(theirs.filter((path) => next.files.has(path)), head, next.files);
-      const result = new Map(), clash = {};
+      const result = new Map(), clash = {}, sent = new Map(place.sent?.changes.map((one) => [one.path, one.sha]));
       for (const path of theirs) {
+        // This came from here, by a Publish whose answer was lost. What was done to the file since is newer.
+        if (sent.has(path) && sent.get(path) === next.files.get(path)?.sha) { result.set(path, this.now.get(path) ?? null); continue; }
         const ours = mine.get(path), new_ = contents.get(path) ?? null;
         if (!ours || ours.id === (next.files.get(path)?.sha ?? '')) { result.set(path, new_); continue; }
         const before = place.files.has(path) && !LATER.test(path) ? (await this.bytes([[this.inRepository(path), place.files.get(path).sha]], place.head)).values().next().value : null;
@@ -254,6 +295,11 @@ export class Site {
       // Somebody wrote on meanwhile.
       if (this.turn !== turn) continue;
       if (Object.keys(clash).length) { this.place = place; return { end: 'clash', files: Object.keys(clash), sides: clash, head, chosen: sides }; }
+      if (result.has('site.yaml')) {
+        // With such a file the site could not be opened here again, and what is not published would be stuck.
+        const why = result.get('site.yaml') ? this.engine.usable(result.get('site.yaml')) : 'There is no site.yaml any more.';
+        if (why) { this.place = place; return { end: 'failed', why: 'Somebody else put a site.yaml online that this editor can’t work with, so nothing was brought in or put online. Your changes are kept. ' + why }; }
+      }
       const pairs = [], gone = [];
       const ids = new Map();
       for (const [path, bytes] of result) ids.set(path, bytes ? await nameOf(bytes) : undefined);
@@ -263,9 +309,10 @@ export class Site {
       for (const [path, bytes] of result) {
         this.set(path, bytes);
         const link = next.files.get(path)?.mode === '120000';
-        if (link || ids.get(path) === next.files.get(path)?.sha) { this.changes.delete(path); gone.push('change:' + path); } else { this.changes.set(path, bytes); pairs.push(['change:' + path, bytes]); }
+        if (link || ids.get(path) === next.files.get(path)?.sha) { this.changes.delete(path); gone.push('change:' + path); } else { const entry = entryOf(bytes); this.changes.set(path, entry); pairs.push(['change:' + path, entry]); }
       }
-      await write([['place', this.place], ...pairs], gone);
+      // If that fails, this goes on from what is stored.
+      try { await this.stored(() => ({ put: [['place', this.place], ...pairs], gone })); } catch (error) { this.dead = true; throw error; }
       this.refresh();
       return { end: 'joined', files: theirs };
     }

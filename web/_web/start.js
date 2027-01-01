@@ -25,13 +25,14 @@ async function showOld() {
   if (!place.open) return;
   const changes = place.changes === 1 ? '1 file is not published yet.' : place.changes ? place.changes + ' files are not published yet.' : 'Everything is published.';
   old.querySelector('p').textContent = `${place.repo}, branch ${place.branch}. ${changes}`;
-  for (const name of ['repo', 'branch', 'dir']) if (!asked.has(name)) form.elements[name].value = place[name];
+  // Not under the hands of somebody who began to type.
+  if (!form.matches(':focus-within')) for (const name of ['repo', 'branch', 'dir']) if (!asked.has(name) && !form.elements[name].value) form.elements[name].value = place[name];
   const close = old.querySelector('button');
   close.textContent = place.changes ? 'Give the changes up…' : 'Close it';
   let sure = !place.changes;
   close.onclick = async () => {
     if (!sure) { sure = true; close.textContent = 'Really delete what is not published'; return; }
-    try { await ask('close', {}); await showOld(); } catch (error) { status.textContent = error.message; }
+    try { await ask('close', { seen: place.seen }); await showOld(); } catch (error) { await showOld(); status.textContent = error.message; }
   };
 }
 showOld().catch((error) => { status.textContent = error.message; });

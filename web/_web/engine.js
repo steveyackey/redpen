@@ -29,7 +29,9 @@ export class Engine {
       return [at, bytes.length];
     });
     this.taken = new Uint8Array();
-    const result = this.wasm[name](this.site, ...held.flat());
+    let result;
+    // After a crash its memory can't be trusted, and a new one starts from what is stored.
+    try { result = this.wasm[name](this.site, ...held.flat()); } catch { this.dead = true; throw new Error('The editor stopped at this. What was saved before is still there.'); }
     for (const [at, length] of held) if (length) blood_free(at, length);
     return result === undefined ? this.taken : result;
   }
@@ -37,6 +39,8 @@ export class Engine {
   put(path, bytes) { if (this.call('rp_put', path, bytes)) throw new Error('could not store ' + path); }
   /** Returns why the site can't be opened, or an empty text. */
   open() { return decoder.decode(this.call('rp_open')); }
+  /** Returns why a site with this `site.yaml` can't be opened, or an empty text. */
+  usable(config) { return decoder.decode(this.call('rp_usable', config)); }
   read(path) { return this.call('rp_read', path); }
   list() { return decoder.decode(this.call('rp_list')).split('\n').filter(Boolean); }
 

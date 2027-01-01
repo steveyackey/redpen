@@ -2756,6 +2756,12 @@ function titleBeside(event) {
   }) ?? null;
 }
 
+/** In Firefox, the first click after a dialog puts the caret into the page, but keys go nowhere. */
+function takeKeys() {
+  const node = selection()?.anchorNode;
+  if (node && page.activeElement === page.body) elementAt(node).closest('[contenteditable="true"], [contenteditable="plaintext-only"]')?.focus({ preventScroll: true });
+}
+
 let refreshCode = null;
 
 function listen() {
@@ -2774,6 +2780,7 @@ function listen() {
     }, true);
   }
   page.addEventListener('mouseup', keepToBlock, true);
+  page.addEventListener('mouseup', takeKeys);
   composing = false;
   for (const type of ['compositionstart', 'compositionend']) page.addEventListener(type, () => { composing = type === 'compositionstart'; }, true);
   page.addEventListener('compositionstart', (event) => { if (!isOwnText(event) && (caretRange()?.collapsed ? repairCaret() : clearSelection(true))) remember(); }, true);

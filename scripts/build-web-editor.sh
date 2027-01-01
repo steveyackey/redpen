@@ -25,4 +25,7 @@ BLOOD_WASM_LD="$TMP/wasm-ld" blood build redpen --target wasm32-unknown-unknown 
 cp -R web/. "$OUT"
 rm -f "$OUT/README.md" "$OUT/.gitignore"
 cp "$TMP/redpen.wasm" "$OUT/_web/redpen.wasm"
+# The browser takes a new version when this name changes.
+BUILD=$(cd "$OUT" && cat _web/* | (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-16)
+sed "s/^const BUILD = .*/const BUILD = '$BUILD';/" web/sw.js > "$OUT/sw.js"
 printf 'the editor for browsers is in %s\n' "$OUT"

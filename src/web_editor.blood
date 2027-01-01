@@ -135,6 +135,8 @@ pub fn web_open(at: u64) {
             std.sys.VolumeSwap.swap(mut s.disk)
             defer std.sys.VolumeSwap.swap(mut s.disk)
             s.source = ServeSource.editor(web_site(WEB_ROOT))
+            // The browser stops this at any time. A page that is open must not take the new count for an older one.
+            s.source.site.version = (WebHost.wall_ms() / 100.0).to_u64()
             WebHost.take(std.bytes.of_str(web_refusal(s.source.site)))
         })
     }
@@ -199,6 +201,21 @@ pub fn web_merged(at: u64, path: [u8], side: [u8], base: [u8], mine: [u8], their
                 web_merge(s.source.site.cfg, s.source.site.site.ts, std.text.from_utf8_slice(path)?, std.text.from_utf8_slice(base)?, std.text.from_utf8_slice(mine)?, std.text.from_utf8_slice(theirs)?, side)
             } catch { std.Malformed { .. } => .Clash }
             if text is .Clean(both) { WebHost.take(std.bytes.of_str("+$both")) }
+        })
+    }
+}
+
+/// Why a site with the text `config` as its `site.yaml` would not open, or nothing.
+@export("rp_usable")
+pub fn web_usable(at: u64, config: [u8]) {
+    provide { WebHost, std.sys.MemFs, WebClock, std.tasks.PoolTasks, std.sys.Stdio.Null } {
+        std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| {
+            std.sys.VolumeSwap.swap(mut s.disk)
+            defer std.sys.VolumeSwap.swap(mut s.disk)
+            try {
+                write_file_vec("/other", "site.yaml", config.to_vec())?
+                WebHost.take(std.bytes.of_str(web_refusal(web_site("/other"))))
+            } catch { std.sys.IoError { kind, path } => WebHost.take(std.bytes.of_str(cli_io_message(kind, path))) }
         })
     }
 }

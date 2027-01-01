@@ -56,6 +56,7 @@ const cases = [
   ["Ctrl+Delete at the end of a cell", TABLE, async () => { await caret("Bravo"); await keys("Control+Delete", "=X"); }, TABLE.replace("Bravo", "BravoX")],
   ["Delete between two items with links", "- [Bravo](/b/)\n- [Chuck](/c/)", async () => { await caret("Bravo"); await keys("Delete"); }, "- [Bravo](/b/)[Chuck](/c/)"],
   ["Delete between two paragraphs with links", "See [Bravo](/b/)\n\n[Chuck](/c/) more", async () => { await caret("Bravo"); await keys("Delete"); }, "See [Bravo](/b/)[Chuck](/c/) more"],
+  ["a click after a dialog", "Alpha Bravo", async () => { await run('document.querySelector("#new").focus(); const d = document.querySelector("#dialog"); d.replaceChildren(Object.assign(document.createElement("button"), { id: "shut", textContent: "Shut", onclick: () => d.close() })); d.showModal();'); await page.click("#shut"); await sleep(50); await click("Bravo", 1, "end", 1); await keys("End", "=X"); }, "Alpha BravoX"],
   ["the space after a new bold word", "one two three", async () => { await click("two", 2); await keys("Control+b", "=X"); }, "one **X** three"],
   ["the space after a new code word", "one two three", async () => { await click("two", 2); await keys("Control+e", "=X"); }, "one `X` three"],
   ["the space after a link that is typed over", "one [two](/x/) three", async () => { await select("two"); await keys("=X"); }, "one [X](/x/) three"],
