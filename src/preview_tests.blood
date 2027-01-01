@@ -2,7 +2,7 @@ namespace redpen
 
 const PV_BASE: str = "<html><head><title>{{ page.title }}</title></head><body><h1>{{ page.title }}</h1>{{ page.content }}</body></html>"
 const PV_LIST: str = "<html><body>{% for p in posts %}<a href=\"{{ p.url }}\">{{ p.title }} {{ p.word_count }} {{ p.excerpt }}</a>{% endfor %}</body></html>"
-const PV_DOC: str = "<html><body>{% for s in docs_nav %}{% for p in s.pages %}<a href=\"{{ p.url }}\">{{ p.label }}</a>{% endfor %}{% endfor %}{{ page.content }}{{ page.edit_link }}</body></html>"
+const PV_DOC: str = "<html><body>{% for s in docs_nav %}{% for p in s.pages %}<a href=\"{{ p.url }}\">{{ p.label }}</a>{% endfor %}{% endfor %}{{ page.content }}{{ page.edit_page_url }}</body></html>"
 
 const PV_API: str = """
 openapi: 3.0.3

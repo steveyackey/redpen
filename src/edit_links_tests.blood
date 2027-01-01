@@ -23,6 +23,7 @@ test "edit links: every docs page leads to its file, in each version and languag
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         elk_site("/s", "edit_url: $ELK_BASE/\ndocs_versions: [\"2.0\", \"1.0\"]\nlanguages: [en, de]")?
         pv_write("/s", "docs-versions/1.0/guide/old.md", "title: Old", "Old.")?
+        pv_write("/s", "docs/guide/two.md", "title: Two\nedit_url: false\nedit_page_url: https://x.example", "Text.")?
         pv_write("/s", "translations/de/docs/guide/own.md", "title: Eigene", "Text.")?
         pv_write("/s", "docs/api/index.md", "title: The API\nopenapi: /openapi.yaml", "Calls.")?
         write_text_file("/s", "openapi.yaml", PV_API)?
@@ -33,6 +34,7 @@ test "edit links: every docs page leads to its file, in each version and languag
         // A page has the last word about itself.
         assert elk_link("/s", "docs/guide/own")? == "https://wiki.example/own"
         assert elk_link("/s", "docs/guide/made")? == ""
+        assert elk_link("/s", "docs/guide/two")? == ""
         // The pages of endpoints have no file of their own.
         assert elk_link("/s", "docs/api")? == "$ELK_BASE/content/docs/api/index.md"
         assert std.sys.Fs.exists("/s/public/docs/api/list-things/index.html")? && elk_link("/s", "docs/api/list-things")? == ""
@@ -96,8 +98,9 @@ test "edit links: an address that is none stops the build and `check`, and says 
             pv_write("/s", rel, "title: Odd\ndate: 2026-01-01", "Text.")?
         }
         elk_site("/s", "languages: [en, de]")?
-        write_text_file("/s", "content/translations/de/site.yaml", "edit_url: https://x.example/de")?
-        assert cli_test_run(["build", "/s"]).0 == 1u8
+        write_text_file("/s", "content/translations/de/site.yaml", "edit_url: mine")?
+        let (code, _, err) = cli_test_run(["build", "/s"])
+        assert code == 1u8 && err.contains("translations/de/site.yaml` has `edit_url`") && !err.contains("site.yaml: `edit_url`")
     }
 }
 
@@ -105,14 +108,14 @@ test "edit links: a site from before may use the name for something of its own" 
     provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
         elk_site("/s", "edit_url: mine\nlanguages: [en, de]")?
         write_text_file("/s", "content/translations/de/site.yaml", "edit_url: meine")?
-        pv_write("/s", "docs/odd.md", "title: Odd\nedit_url: docs/index.md\nedit_link: my own", "Text.")?
-        write_text_file("/s", "templates/doc.html", "<h1>{{ page.title }}</h1><a href=\"/cms/{{ page.edit_url }}\">{{ site.edit_url }}</a>{% set p = page %}<i>{{ p.edit_link }}</i>{{ page.content }}")?
+        pv_write("/s", "docs/odd.md", "title: Odd\nedit_url: docs/index.md", "Text.")?
+        write_text_file("/s", "templates/doc.html", "<h1>{{ page.title }}</h1><a href=\"/cms/{{ page.edit_url }}\">{{ site.edit_url }}</a>{{ page.content }}")?
         assert cli_test_run(["build", "/s"]).0 == 0u8 && cli_test_run(["check", "/s"]).0 == 0u8
         let html = std.sys.Fs.read_text("/s/public/docs/odd/index.html")?
-        assert html.contains("<a href=\"/cms/docs/index.md\">mine</a><i>my own</i>")
+        assert html.contains("<a href=\"/cms/docs/index.md\">mine</a>")
         // No way to read it gives another address than one of the web.
-        pv_write("/s", "docs/odd.md", "title: Odd\nedit_url: \"javascript:alert(1)\"", "Text.")?
-        write_text_file("/s", "templates/doc.html", "{% set p = page %}<a href=\"{{ p.edit_link }}\">x</a>")?
+        pv_write("/s", "docs/odd.md", "title: Odd\nedit_url: \"javascript:alert(1)\"\nedit_page_url: \"javascript:alert(2)\"", "Text.")?
+        write_text_file("/s", "templates/doc.html", "{% set p = page %}<a href=\"{{ p.edit_page_url }}\">x</a>")?
         assert cli_test_run(["build", "/s"]).0 == 0u8
         assert !std.sys.Fs.read_text("/s/public/docs/odd/index.html")?.contains("javascript:")
         // With the address of a repository, `check` says that the templates don't show it.

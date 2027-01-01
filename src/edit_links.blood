@@ -1,5 +1,5 @@
 /// "Edit this page": a link from a page to its file in the repository of the site, from `edit_url` in site.yaml.
-/// Templates read it as `page.edit_link`. `page.edit_url` stays what the site wrote, since older sites may have a
+/// Templates read it as `page.edit_page_url`. `page.edit_url` stays what the site wrote, since older sites may have a
 /// field of their own by that name.
 namespace redpen
 
@@ -16,12 +16,8 @@ priv fn edit_link(cfg: SiteConfig, d: Doc) -> str {
     join_url(base, "/${encode_file_path(file)}")
 }
 
-/// `page` with its `edit_link`. Without one, a field of that name stays the site's own.
-priv fn with_edit_link(cfg: SiteConfig, d: Doc, move page: Value) -> Value {
-    let link = edit_link(cfg, d)
-    if link.is_empty() && !(value_get(d.extra, "edit_link") is .Null) { return page }
-    map_value_put(page, "edit_link", Value.Str(link))
-}
+/// `page` with its `edit_page_url`. A field of that name in the frontmatter never gets through, so a link is always checked.
+priv fn with_edit_link(cfg: SiteConfig, d: Doc, move page: Value) -> Value { map_value_put(page, "edit_page_url", Value.Str(edit_link(cfg, d))) }
 
 /// The address in a value of `edit_url`: empty for no link, and nothing for what is no web address.
 priv fn edit_address(v: Value) -> Option<str> {
@@ -38,8 +34,9 @@ priv fn edit_address(v: Value) -> Option<str> {
 /// Addresses that the link can't have. A site whose templates don't show it may use the name for something else.
 priv fn edit_problems(b: SiteBuild) -> Vec<str> {
     let out: Vec<str> = Vec.new()
-    if !b.ts.mentions("page.edit_link") { return out }
-    let base = edit_address(value_get(b.cfg.raw, "edit_url"))
+    if !b.ts.mentions("page.edit_page_url") { return out }
+    // The settings of a language hold those of the main site too, which is looked at for itself.
+    let base = if b.cfg.lang.is_empty() { edit_address(value_get(b.cfg.raw, "edit_url")) } else { Option.Some("") }
     if base is .None || (base ?? "").contains("#") { out.push("site.yaml: `edit_url` has to be the web address where the repository is edited, such as https://github.com/you/site/edit/main/") }
     for l in b.cfg.languages {
         if !(value_get(l.texts, "edit_url") is .Null) { out.push("`${translations_of(l.code)}/site.yaml` has `edit_url`, which holds for the whole site. It belongs in the `site.yaml` at the top") }
@@ -58,6 +55,6 @@ priv fn page_edit_problem(d: Doc) -> Option<str> {
 
 /// Why `edit_url` in site.yaml shows nothing, when the templates are from before there was a link.
 priv fn edit_url_warning(cfg: SiteConfig, ts: TemplateSet) -> Option<str> {
-    if value_str_or(cfg.raw, "edit_url", "").trim().is_empty() || ts.mentions("page.edit_link") || ts.mentions("site.edit_url") { return .None }
-    .Some("`edit_url` does nothing: no template has the link. `redpen update-theme --apply` adds it to the docs pages. In a template that you changed, write `<a href=\"{{ page.edit_link }}\">{{ ui.edit_page }}</a>` yourself")
+    if value_str_or(cfg.raw, "edit_url", "").trim().is_empty() || ts.mentions("page.edit_page_url") || ts.mentions("site.edit_url") { return .None }
+    .Some("`edit_url` does nothing: no template has the link. `redpen update-theme --apply` adds it to the docs pages. In a template that you changed, write `<a href=\"{{ page.edit_page_url }}\">{{ ui.edit_page }}</a>` yourself")
 }

@@ -1110,8 +1110,8 @@ a.card-title:hover, .card-title a:hover { color: var(--accent); text-decoration:
     <nav class="doc-pager" aria-label="{{ ui.docs_navigation }}">
       {% if prev_doc %}<a class="doc-pager-prev" href="{{ prev_doc.url }}" rel="prev"><span>{{ ui.previous }}</span>{% if prev_doc.lang %}<bdi lang="{{ prev_doc.lang }}">{{ prev_doc.title }}</bdi>{% else %}{{ prev_doc.title }}{% endif %}</a>{% endif %}
       {% if next_doc %}<a class="doc-pager-next" href="{{ next_doc.url }}" rel="next"><span>{{ ui.next }}</span>{% if next_doc.lang %}<bdi lang="{{ next_doc.lang }}">{{ next_doc.title }}</bdi>{% else %}{{ next_doc.title }}{% endif %}</a>{% endif %}
-        {% if page.updated or page.edit_link or page.markdown_url %}
-          {% if page.edit_link %}<p><a href="{{ page.edit_link }}">{{ ui.edit_page }}</a></p>{% endif %}
+        {% if page.updated or page.edit_page_url or page.markdown_url %}
+          {% if page.edit_page_url %}<p><a href="{{ page.edit_page_url }}">{{ ui.edit_page }}</a></p>{% endif %}
 {% block title %}{{ page.title | default(site.docs_title) | default("Docs") }} · {{ site.title }}{% endblock %}
 <header class="section-head docs-header">
 <h1>{{ page.title | default(site.docs_title) | default("Docs") }}</h1>

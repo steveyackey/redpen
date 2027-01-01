@@ -618,7 +618,7 @@ const PROMISED: str = r#"
   page.excerpt = "A."
   page.is_post = false
   page.doc_section_title = "Using it"
-  page.edit_link = "https://code.example/edit/main/words/docs/use/a.md"
+  page.edit_page_url = "https://code.example/edit/main/words/docs/use/a.md"
   prev_doc.url = "/manual/use/b/"
   next_doc = null
 /manual/use/a/index.md
