@@ -83,13 +83,13 @@ priv fn with_pictures(move html: str, sources: Map<str, str>, phones: Map<str, P
         let src = tag[from + 6u64..to].clone()
         let phone: Option<PhoneImage> = if phones.is_empty() { .None } else {
             let file = image_file(decode_entities(src).trim().clone(), page.rel, page.at)
-            if ahead.contains(file) { .None } else { phones.lookup(file) }
+            if ahead.contains(file) || !phones.contains(file) || !takes_copies(audit_parse_tag(tag, 0u64)) { .None } else { phones.lookup(file) }
         }
         if sources.get_view(src) is .Some(tags) {
             let first = if phone is .Some(p) && p.pictured { p.source() } else { "" }
             out.push("$before<picture>$first$tags$tag</picture>")
             done = end
-        } else if phone is .Some(p) && !p.pictured && !tag.contains(" sizes=") && to < tag.len() && !src.trim().ends_with(",") {
+        } else if phone is .Some(p) && !p.pictured && to < tag.len() && !src.trim().ends_with(",") {
             out.push("$before${tag[0..to + 1u64]}${p.attributes(src)}${tag[to + 1u64..tag.len()]}")
             done = end
         }

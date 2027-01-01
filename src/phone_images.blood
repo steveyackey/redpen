@@ -176,28 +176,66 @@ struct PhoneCopy {
     bytes: u64
 }
 
-/// The copies of one image in `out_root`, made now unless the last build, which wrote `old`, made them already.
+/// The sizes of all copies that builds made, also of those that were not worth keeping, by path. Without it,
+/// every build would make those again.
+const PHONE_RECORD: str = ".redpen-images.txt"
+
+priv fn parse_size(text: str) -> Option<u64> { try { .Some(std.num.parse_u64(text)?) } catch { std.Overflow { .. } => .None, std.Malformed { .. } => .None } }
+
+priv fn read_phone_record(out_root: str, old: [str]) -> Map<str, u64> needs { std.sys.Fs } {
+    let out: Map<str, u64> = Map.new()
+    if !old.any(|rel| rel == PHONE_RECORD) { return out }
+    for line in (std.sys.Fs.read_text("$out_root/$PHONE_RECORD") ?? "").split("\n") {
+        let space = line.find(" ") ?? 0u64
+        if space > 0u64 && parse_size(line[0u64..space]) is .Some(n) { out.insert(line[space + 1u64..line.len()].clone(), n) }
+    }
+    out
+}
+
+/// What became of one image: the copies to offer, and the sizes of all, for the record.
+struct MadeCopies {
+    copies: Vec<PhoneCopy>
+    sizes: Vec<(str, u64)>
+}
+
+priv fn sized_names(names: [str], sizes: [u64]) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = Vec.new()
+    for i in 0..names.len() { out.push((names[i].clone(), sizes[i])) }
+    out
+}
+
+/// The copies of one image in `out_root`, made now unless they are in `record` and there as it says.
 /// A copy gets its name when it is whole, so one that was cut short is never used.
-priv fn make_copies(static_dir: str, out_root: str, p: PhonePlan, old: Set<str>, part: str) -> Vec<PhoneCopy> needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn make_copies(static_dir: str, out_root: str, p: PhonePlan, record: Map<str, u64>, part: str) -> MadeCopies needs { std.sys.Fs } fails { std.sys.IoError } {
     let widths = p.widths()
-    for ext in copy_extensions(p.file, p.pictured) {
+    let extensions = copy_extensions(p.file, p.pictured)
+    for ext in extensions {
         let names = p.names(ext)
         let sizes: Vec<u64> = Vec.new()
-        for rel in names { if old.contains(rel) && stat_or_none("$out_root/$rel") is .Some(s) && s.kind is .File && s.len > 0u64 { sizes.push(s.len) } }
-        if sizes.len() == names.len() { return kept_copies(p, widths, names, sizes) }
+        for rel in names { if record.lookup(rel) is .Some(n) { sizes.push(n) } }
+        if sizes.len() < names.len() { continue }
+        let copies = kept_copies(p, widths, names, sizes)
+        let whole = true
+        for c in copies { if !(stat_or_none("$out_root/${c.rel}") is .Some(s) && s.kind is .File && s.len == c.bytes) { whole = false } }
+        if whole { return MadeCopies { copies: copies, sizes: sized_names(names, sizes) } }
     }
-    let .Some((files, ext)) = phone_pictures(std.sys.Fs.read("$static_dir/${p.file}")?, widths, copy_extensions(p.file, p.pictured).contains(".webp")) else { return Vec.new() }
+    let .Some((files, ext)) = phone_pictures(std.sys.Fs.read("$static_dir/${p.file}")?, widths, extensions.contains(".webp")) else {
+        // Nor will the next build be able to read it.
+        let none: Vec<(str, u64)> = Vec.new()
+        for rel in p.names(extensions[0]) { none.push((rel.clone(), 0u64)) }
+        return MadeCopies { copies: Vec.new(), sizes: none }
+    }
     let names = p.names(ext)
     let sizes: Vec<u64> = Vec.new()
     for f in files { sizes.push(f.len()) }
-    let out = kept_copies(p, widths, names, sizes)
+    let copies = kept_copies(p, widths, names, sizes)
     for i in 0..names.len() {
-        if !out.any(|c| c.rel == names[i]) { continue }
+        if !copies.any(|c| c.rel == names[i]) { continue }
         errdefer std.sys.Fs.remove("$out_root/$part") ?? ()
         write_file_vec(out_root, part, files[i])?
         std.sys.Fs.rename("$out_root/$part", "$out_root/${names[i]}")?
     }
-    out
+    MadeCopies { copies: copies, sizes: sized_names(names, sizes) }
 }
 
 priv fn kept_copies(p: PhonePlan, widths: [u64], names: [str], sizes: [u64]) -> Vec<PhoneCopy> {
@@ -212,20 +250,22 @@ priv fn write_phone_images(static_dir: str, plans: Vec<PhonePlan>, old: [str], m
     let images: Map<str, PhoneImage> = Map.new()
     if plans.is_empty() { return images }
     let root = out.root.clone()
-    let there: Set<str> = Set.new()
-    for rel in old { let _ = there.insert(rel.clone()) }
+    let record = read_phone_record(root, old)
     let numbered: Vec<(u64, PhonePlan)> = Vec.new()
     for i in 0..plans.len() { numbered.push((i, plans[i].clone())) }
     let made = std.tasks.par_map_dynamic(numbered, 1u64, { one =>
-        let r: Result<Vec<PhoneCopy>, std.sys.IoError> = try make_copies(static_dir, root, one.1, there, "$ASSETS_DIR/.part-${one.0}")
+        let r: Result<MadeCopies, std.sys.IoError> = try make_copies(static_dir, root, one.1, record, "$ASSETS_DIR/.part-${one.0}")
         r
     })
     let i: u64 = 0u64
+    let lines: Vec<str> = Vec.new()
     for r in move made {
         let p = plans[i].clone()
         i += 1u64
         let copies: Vec<(u64, str)> = Vec.new()
-        for c in r? {
+        let done = r?
+        for (rel, n) in done.sizes { lines.push("$n $rel\n") }
+        for c in done.copies {
             copies.push((c.width, "/${c.rel}"))
             // Two files with the same content and name share their copies.
             if !out.paths.insert(c.rel.clone()) { continue }
@@ -237,6 +277,11 @@ priv fn write_phone_images(static_dir: str, plans: Vec<PhonePlan>, old: [str], m
         copies.reverse()
         images.insert(p.file.clone(), PhoneImage { width: p.width, copies: copies, pictured: p.pictured })
     }
+    let text = std.text.join(lines, "")
+    write_text_file(root, PHONE_RECORD, text)?
+    manifest_record(mut out.written, PHONE_RECORD)
+    out.files += 1u64
+    out.bytes += text.len()
     images
 }
 
@@ -258,14 +303,29 @@ fn PhoneImage.attributes(p: PhoneImage, src: str) -> str {
     " srcset=\"${p.srcset()}, ${src.trim().replace(" ", "%20")} ${p.width}w\" sizes=\"$PHONE_SCREEN 100vw, ${p.width}px\""
 }
 
+/// Whether an image with these attributes may get copies. Like `with_sizes`, this leaves one with a class, id,
+/// style, or data of its own alone: a stylesheet or a script may count on it. One without both sizes would
+/// change its size on phones. The large picture of the default home page fills its place.
+priv fn takes_copies(tag: AuditTag) -> bool {
+    for name in ["id", "style", "srcset", "sizes", "onload", "onclick"] { if audit_find_attr_value(tag.attrs, name).is_some() { return false } }
+    for a in tag.attrs { if ascii_lower(a.0).starts_with("data-") { return false } }
+    if audit_find_attr_value(tag.attrs, "class").is_some() { return attr_text(tag, "class") == "hero-image" }
+    !attr_text(tag, "width").is_empty() && !attr_text(tag, "height").is_empty()
+}
+
 /// The static files that `html` loads ahead by `<link rel="preload" as="image">`. With copies, a phone would load two files.
 priv fn preloaded_images(html: str, page: PhonePage) -> Set<str> {
     let out: Set<str> = Set.new()
     let at: u64 = 0u64
-    while find_from(html, at, "<link ") is .Some(start) {
+    while find_from(html, at, "<") is .Some(start) {
+        at = start + 1u64
+        if start + 5u64 >= html.len() || lower_byte(html.byte(at)) != 'l' || !is_named(html, at, at + 4u64, "link") || !is_html_space(html.byte(at + 4u64)) { continue }
         let tag = audit_parse_tag(html, start)
-        at = std.num.max(tag.next, start + 1u64)
-        if audit_str_eq_ci(attr_text(tag, "as"), "image") { out.insert(image_file(attr_text(tag, "href"), page.rel, page.at)) }
+        at = std.num.max(tag.next, at)
+        if !audit_str_eq_ci(attr_text(tag, "as"), "image") { continue }
+        out.insert(image_file(attr_text(tag, "href"), page.rel, page.at))
+        let set = attr_text(tag, "imagesrcset")
+        for (from, to) in srcset_spots(set) { out.insert(image_file(set[from..to].clone(), page.rel, page.at)) }
     }
     out
 }

@@ -31,7 +31,7 @@
 | `page_script` | `false` | One deferred script: search panel on every page and copy buttons |
 | `allowed_scripts` | `[]` | Script files that `redpen audit` accepts besides redpen's own: `/js/tabs.js` or full `https://` addresses. Never inline code |
 | `fingerprint` | not set | Pages load CSS, JS, icons, and images with a version that follows the content (`/style.css?v=HASH`), so a changed file with the same name reaches readers; never write such versions by hand. Not covered: files that a stylesheet names, modules, fonts, and videos: rename those when they change. `false` turns it off. `true`: from `/_assets/` under content-hashed names, cached for a year via `_headers` |
-| `phone_images` | `true` | Builds make copies of wide images for phones (828 and 1320 pixels) in `/_assets/` of the output, never in `static/`. `false` turns it off |
+| `phone_images` | `true` | Builds make copies of wide images for phones (828 and 1320 pixels) in `/_assets/` of the output, never in `static/`. Images with a class, id, style, or `data-` attribute of their own get none; a script that changes `src` of another image must remove its `srcset`. `false` turns it off |
 | `sitemap`, `robots`, `llms`, `markdown_mirrors`, `headers_file` | `true` | Toggle generated outputs |
 | `allow_ai_crawlers` | `true` | `false` disallows AI crawlers in `robots.txt`; `allow_ai_training` and `allow_ai_search` override it for one kind |
 | `image`, `image_alt` | `""` | Social card for pages without their own |

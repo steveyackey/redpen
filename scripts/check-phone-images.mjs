@@ -23,10 +23,11 @@ try {
   await save("photo.jpg", "image/jpeg", 1600, 900);
   await save("offered.png", "image/png", 1600, 900);
   await save("offered.webp", "image/webp", 1600, 900);
+  await save("wide.jpg", "image/jpeg", 2000, 200);
   await save("narrow.jpg", "image/jpeg", 800, 450);
   // As an owner's own, this one is larger than the copies, so that they are worth it.
   fs.writeFileSync(path.join(site, "static/offered.webp"), Buffer.from(await run(`const i = new Image(); i.src = "data:image/png;base64,${fs.readFileSync(path.join(site, "static/offered.png")).toString("base64")}"; await i.decode(); const c = document.createElement("canvas"); c.width = 1600; c.height = 900; c.getContext("2d").drawImage(i, 0, 0); return c.toDataURL("image/webp", 1).split(",")[1]`), "base64"));
-  fs.writeFileSync(path.join(site, "content/pages/pic.md"), '---\ntitle: Pic\n---\n\n![Photo](/photo.jpg)\n\n![Offered](/offered.png)\n\n![Narrow](/narrow.jpg)\n\n{{< figure src="/photo.jpg?small" alt="Small" width="300" loading="eager" >}}\n');
+  fs.writeFileSync(path.join(site, "content/pages/pic.md"), '---\ntitle: Pic\nraw_html: true\n---\n\n![Photo](/photo.jpg)\n\n![Offered](/offered.png)\n\n![Narrow](/narrow.jpg)\n\n{{< figure src="/photo.jpg?small" alt="Small" width="300" loading="eager" >}}\n\n<div style="overflow-x:auto"><img class="own" style="max-width:none" src="/wide.jpg" alt="Own"></div>\n');
   const yaml = fs.readFileSync(path.join(site, "site.yaml"), "utf8");
   execFileSync(redpen, ["build", site, "-o", path.join(work, "with")], { stdio: "ignore" });
   fs.writeFileSync(path.join(site, "site.yaml"), yaml + "\nphone_images: false\n");
@@ -55,7 +56,7 @@ try {
     await send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/${build}/pic/` });
     const boxes = await (async () => {
       for (let i = 0; i < 60; i++) {
-        const found = await run(`if (!location.pathname.startsWith("/${build}/") || document.readyState !== "complete") return null; const all = [...document.querySelectorAll("main img")]; return all.length === 4 && all.every((i) => i.complete && i.naturalWidth) ? all.map((i) => { const r = i.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((n) => Math.round(n)).join() }) : null`);
+        const found = await run(`if (!location.pathname.startsWith("/${build}/") || document.readyState !== "complete") return null; const all = [...document.querySelectorAll("main img")]; return all.length === 5 && all.every((i) => i.complete && i.naturalWidth) ? all.map((i) => { const r = i.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((n) => Math.round(n)).join() }) : null`);
         if (found) return found;
         await new Promise((done) => setTimeout(done, 50));
       }
@@ -63,8 +64,8 @@ try {
     })();
     return { boxes, files: [...new Set(asked)].sort() };
   };
-  const full = ["narrow.jpg", "offered.webp", "photo.jpg"];
-  const copies = (size) => ["narrow.jpg", `offered-${size}.jpg`, `photo-${size}.jpg`];
+  const full = ["narrow.jpg", "offered.webp", "photo.jpg", "wide.jpg"];
+  const copies = (size) => ["narrow.jpg", `offered-${size}.jpg`, `photo-${size}.jpg`, "wide.jpg"];
   for (const [what, width, scale, files] of [
     ["a phone with two pixels per point", 375, 2, copies(828)], ["the phone that Lighthouse measures with", 412, 1.75, copies(828)],
     ["a phone with three", 393, 3, copies(1320)], ["an Android phone", 412, 2.625, copies(1320)], ["the widest phone", 440, 3, copies(1320)],

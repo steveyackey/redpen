@@ -138,13 +138,15 @@ The `figure` shortcode loads images lazily by default. See the [CLI reference](.
 
 A phone doesn't need the file that a large screen needs. So `redpen build` makes two smaller copies of each wide image, 828 and 1320 pixels wide, and phones load the one that fits their screen. A photo of 1600 pixels and 124 KB becomes 42 KB or 93 KB. There is nothing to set up, and you keep writing `![Alt](/images/hero.jpg)`.
 
-- The copies are only in the output, in `/_assets/`. Your `static/` folder, and so your Git repository, doesn't grow.
-- Screens wider than 640 pixels load the same file as before.
+- The copies are only in the output, in `/_assets/`, and never in your `static/` folder. Git stays as small as it is, as long as you don't commit the output folder (`public/`).
+- Screens wider than 640 pixels load the original, as before. Only a browser that is zoomed out may take a copy, where it shows as many details.
 - A build into the same output folder uses the copies that are there, so only new images take time: about a hundredth of a second each.
 - This covers JPEG, PNG, and WebP files wider than 828 pixels in your content, and the `hero` image of a home page. A PNG with a `.webp` or `.avif` file next to it gets copies from 1320 pixels on.
 - A copy that isn't at least a tenth smaller than the file it stands in for is left out.
 
-These images stay as you wrote them: those with a `srcset` or `sizes` of their own, those inside a `<picture>`, those that the page also loads with `<link rel="preload">`, animations, and files in print colors (CMYK). `redpen serve` and `redpen edit` show the original files.
+These images stay as you wrote them: those with a `class`, `id`, `style`, `data-` attribute, `srcset`, or `sizes` of their own, those inside a `<picture>`, those that the page also loads with `<link rel="preload">`, animations, and files in print colors (CMYK). `redpen serve` and `redpen edit` show the original files.
+
+A script of yours that puts another picture into an image by its `src` has to remove `srcset` too: `image.removeAttribute("srcset")`. Or give the image an `id` or a `data-` attribute, and it gets no copies.
 
 To turn the copies off, set `phone_images: false` in `site.yaml`.
 

@@ -169,14 +169,13 @@ priv fn write_site(root: str, output_override: Option<str>, force_drafts: bool, 
         planned.append_move(move copied)
         for hashed in b.fingerprints.values() { if is_copy(hashed) { planned.push(hashed[1u64..hashed.len()].clone()) } }
         for p in phone_plans { planned.append_move(p.all_names()) }
+        if !phone_plans.is_empty() { planned.push(PHONE_RECORD.clone()) }
         added = missing_paths(out_root, old_manifest, planned)?
     }
     errdefer record_added(out_root, old_manifest, added)
     let out = empty_output(out_root)
 
-    // An `after_build` hook may have changed the copies that are there, and would do so again.
-    let again: Vec<str> = if b.cfg.hooks.after.is_empty() { old_manifest.clone() } else { Vec.new() }
-    b.phones = write_phone_images("$root/${b.cfg.static_dir}", phone_plans, again, mut out)?
+    b.phones = write_phone_images("$root/${b.cfg.static_dir}", phone_plans, old_manifest, mut out)?
     for i in 0..b.languages.len() { b.languages[i].phones = b.phones.clone() }
     run_jobs(b, jobs, mut out)?
     write_fingerprinted(b, "$root/${b.cfg.static_dir}", mut out)?
