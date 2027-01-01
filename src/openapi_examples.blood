@@ -1,0 +1,302 @@
+/// Examples of requests and answers: those of the file, and where it has none, ones made from its types.
+namespace redpen
+
+/// What an example is for. A request has no fields that only the API sets, and an answer none that only a
+/// request has.
+@derive(Copy, Eq)
+enum ExampleFor { Request, Answer }
+
+/// Objects inside each other in a made example.
+const EXAMPLE_LEVELS: u64 = 4
+/// Fields of one object in a made example of an answer, and of a request when none is required.
+const EXAMPLE_FIELDS: u64 = 40
+const REQUEST_FIELDS: u64 = 6
+
+/// The example that somebody wrote for a parameter, a body, or an answer, as a node.
+fn Spec.written_example(s: Spec, id: yaml.NodeId, mut r: ApiReader) -> Option<yaml.NodeId> {
+    if s.mixes(id) { return .None }
+    if s.at(id, "example") is .Some(one) { return .Some(one) }
+    for (_, entry) in s.pairs_at(id, "examples") {
+        let (real, _) = s.follow(entry, mut r.problems)
+        if s.at(real, "value") is .Some(value) { return .Some(value) }
+        if s.at(real, "dataValue") is .Some(value) { return .Some(value) }
+    }
+    .None
+}
+
+/// JSON for the schema `id`.
+fn Spec.schema_example(s: Spec, id: yaml.NodeId, goal: ExampleFor, mut r: ApiReader) -> str {
+    let out = ""
+    let open: Vec<str> = Vec.new()
+    s.push_example(mut out, id, "", goal, mut r, mut open)
+    out
+}
+
+/// The value that the schema itself gives as an example, or that it can only have.
+fn Spec.given_value(s: Spec, shape: Shape) -> Option<yaml.NodeId> {
+    if s.part_node(shape, "example") is .Some(one) && !s.tells(s.scalar(one)) { return .Some(one) }
+    if s.part_node(shape, "examples") is .Some(list) { for one in s.items(list) { if !s.tells(s.scalar(one)) { return .Some(one) } } }
+    if s.part_node(shape, "const") is .Some(one) { return .Some(one) }
+    if s.part_node(shape, "default") is .Some(one) && !s.tells(s.scalar(one)) && !s.doc.is_null(one) && !(s.doc.kind(one) is .Seq) && !(s.doc.kind(one) is .Map) { return .Some(one) }
+    if s.part_node(shape, "enum") is .Some(list) { for one in s.items(list) { if !(s.doc.kind(one) is .Scalar && s.doc.is_null(one)) && !s.scalar(one).is_empty() { return .Some(one) } } }
+    .None
+}
+
+fn Spec.push_example(s: Spec, mut out: str, id: yaml.NodeId, indent: str, goal: ExampleFor, mut r: ApiReader, mut open: Vec<str>) {
+    let (shape, name) = s.shape(id, mut r)
+    if s.given_value(shape) is .Some(value) {
+        // A text such as 1.0 is often written without quotes.
+        if shape.kinds == ["string"] && s.doc.kind(value) is .Scalar { push_json_text(mut out, s.scalar(value)) } else { s.push_json(mut out, value, indent, 0u64) }
+        return
+    }
+    let again = !name.is_empty() && open.contains(name)
+    let object = !shape.props.is_empty() || shape.extra is .Some(_) || shape.kinds.contains("object")
+    if object {
+        if again || open.len() >= EXAMPLE_LEVELS || out.len() > 100_000u64 {
+            out.push("{}")
+            return
+        }
+        open.push(name.clone())
+        s.push_example_object(mut out, shape, indent, goal, mut r, mut open)
+        let _ = try open.pop()
+        return
+    }
+    if shape.item is .Some(item) {
+        let inner = ""
+        let (entry, entry_name) = s.shape(item, mut r)
+        let empty = open.len() >= EXAMPLE_LEVELS || (!entry_name.is_empty() && open.contains(entry_name)) || out.len() > 100_000u64
+        if !empty {
+            // A list is a level too, so that lists of lists end.
+            open.push("")
+            s.push_example(mut inner, item, "$indent  ", goal, mut r, mut open)
+            let _ = try open.pop()
+        }
+        out.push(if inner.is_empty() || inner == "{}" && entry.props.len() > 0u64 { "[]" } else { "[\n$indent  $inner\n$indent]" })
+        return
+    }
+    if !shape.choices.is_empty() {
+        if open.len() >= EXAMPLE_LEVELS * 2u64 {
+            out.push("null")
+            return
+        }
+        open.push("")
+        s.push_example(mut out, shape.choices[0], indent, goal, mut r, mut open)
+        let _ = try open.pop()
+        return
+    }
+    let kind = if shape.kinds.is_empty() { if shape.format.is_empty() { "" } else { "string" } } else { shape.kinds[0].clone() }
+    match kind {
+        "integer" | "number" => out.push(s.plain_number(shape)),
+        "boolean" => out.push("true"),
+        "string" => push_json_text(mut out, plain_string(shape.format)),
+        "array" => out.push("[]"),
+        "" => out.push(if shape.nullable { "null" } else { "{}" }),
+        _ => out.push("null"),
+    }
+}
+
+fn Spec.plain_number(s: Spec, shape: Shape) -> str {
+    for key in ["minimum", "maximum"] {
+        let limit = s.part_text(shape, key)
+        if is_json_number(limit) && (key == "maximum" || !limit.starts_with("-") && limit != "0") { return if limit.len() < 12u64 && key == "minimum" { limit } else { "1" } }
+    }
+    "1"
+}
+
+priv fn plain_string(format: str) -> str {
+    match format {
+        "date-time" => "2030-01-31T12:00:00Z",
+        "date" => "2030-01-31",
+        "time" => "12:00:00Z",
+        "duration" => "PT1H",
+        "email" => "name@example.com",
+        "uri" | "url" | "uri-reference" => "https://example.com/",
+        "uuid" => "123e4567-e89b-12d3-a456-426614174000",
+        "hostname" => "example.com",
+        "ipv4" => "192.0.2.1",
+        "ipv6" => "2001:db8::1",
+        "byte" => "dGV4dA==",
+        _ => "text",
+    }.clone()
+}
+
+fn Spec.push_example_object(s: Spec, mut out: str, shape: Shape, indent: str, goal: ExampleFor, mut r: ApiReader, mut open: Vec<str>) {
+    let chosen: Vec<(str, yaml.NodeId)> = Vec.new()
+    let needed: Vec<(str, yaml.NodeId)> = Vec.new()
+    for (name, node) in shape.props {
+        let (field, _) = s.shape(node, mut r)
+        if is_true(s.part_text(field, if goal == .Request { "readOnly" } else { "writeOnly" })) { continue }
+        if goal == .Request && is_true(s.part_text(field, "deprecated")) && !shape.required.contains(name) { continue }
+        let most = if goal == .Request { REQUEST_FIELDS } else { EXAMPLE_FIELDS }
+        if chosen.len() < most { chosen.push((name.clone(), node)) }
+        if shape.required.contains(name) || s.part_node(field, "example") is .Some(_) { needed.push((name.clone(), node)) }
+    }
+    let has_required = needed.any(|p| shape.required.contains(p.0))
+    let fields = if goal == .Request && has_required { needed } else { chosen }
+    if fields.is_empty() && shape.extra is .Some(more) && shape.props.is_empty() { fields.push(("name", more)) }
+    if fields.is_empty() {
+        out.push("{}")
+        return
+    }
+    out.push("{\n")
+    for i in 0..fields.len() {
+        out.push("$indent  ")
+        push_json_text(mut out, fields[i].0)
+        out.push(": ")
+        s.push_example(mut out, fields[i].1, "$indent  ", goal, mut r, mut open)
+        out.push(if i + 1u64 < fields.len() { ",\n" } else { "\n" })
+    }
+    out.push("$indent}")
+}
+
+// ---- Requests in code ------------------------------------------------------
+
+/// A request, with example values in place of the parameters.
+struct ApiCall {
+    method: str
+    url: str
+    headers: Vec<(str, str)>
+    /// Name and password instead of a header.
+    basic: bool
+    /// The body, unless it is a form.
+    body: str
+    json: bool
+    /// The fields of a form. A file has the value `@`.
+    form: Vec<(str, str)>
+    /// The form can have files.
+    multipart: bool
+    /// The answer is JSON.
+    answers_json: bool
+}
+
+/// `(title of the tab, language for the colors, code)`
+struct ApiSample {
+    title: str
+    lang: str
+    code: str
+}
+
+priv fn call_samples(c: ApiCall) -> Vec<ApiSample> {
+    [ApiSample { title: "curl", lang: "sh", code: curl_code(c) }, ApiSample { title: "JavaScript", lang: "js", code: js_code(c) }, ApiSample { title: "Python", lang: "python", code: python_code(c) }]
+}
+
+/// `text` in single quotes for a shell.
+priv fn shell_quote(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
+
+priv fn code_string(text: str) -> str {
+    let out = ""
+    push_json_text(mut out, text)
+    out
+}
+
+priv fn curl_code(c: ApiCall) -> str {
+    let has_body = !c.body.is_empty() || !c.form.is_empty()
+    let parts: Vec<str> = Vec.new()
+    let method = if c.method == "HEAD" { " -I" } else if c.method == "GET" && !has_body || c.method == "POST" && has_body { "" } else { " -X ${c.method}" }
+    parts.push("curl$method ${shell_quote(c.url)}")
+    if c.basic { parts.push("-u 'USER:PASSWORD'") }
+    for (name, value) in c.headers { parts.push("-H ${shell_quote("$name: $value")}") }
+    if !c.body.is_empty() { parts.push("-d ${shell_quote(c.body)}") }
+    for (name, value) in c.form {
+        parts.push(if c.multipart { "-F ${shell_quote("$name=${if value == "@" { "@file.bin" } else { value }}")}" } else { "--data-urlencode ${shell_quote("$name=$value")}" })
+    }
+    std.text.join(parts, " \\\n  ")
+}
+
+/// `text`, which starts in the middle of a line, with each further line behind `indent`.
+priv fn indented(text: str, indent: str) -> str { text.replace("\n", "\n$indent") }
+
+priv fn js_code(c: ApiCall) -> str {
+    let out = ""
+    if c.multipart && !c.form.is_empty() {
+        out.push("const form = new FormData();\n")
+        for (name, value) in c.form { out.push("form.append(${code_string(name)}, ${if value == "@" { "file" } else { code_string(value) }});\n") }
+        out.push("\n")
+    }
+    let options: Vec<str> = Vec.new()
+    if c.method != "GET" { options.push("method: ${code_string(c.method)}") }
+    let headers: Vec<str> = Vec.new()
+    if c.basic { headers.push("\"Authorization\": \"Basic \" + btoa(\"USER:PASSWORD\")") }
+    for (name, value) in c.headers { headers.push("${code_string(name)}: ${code_string(value)}") }
+    if !headers.is_empty() { options.push("headers: {\n    ${std.text.join(headers, ",\n    ")},\n  }") }
+    if !c.body.is_empty() { options.push(if c.json { "body: JSON.stringify(${indented(c.body, "  ")})" } else { "body: ${code_string(c.body)}" }) }
+    if !c.form.is_empty() {
+        if c.multipart { options.push("body: form") } else {
+            let fields: Vec<str> = Vec.new()
+            for (name, value) in c.form { fields.push("${code_string(name)}: ${code_string(value)}") }
+            options.push("body: new URLSearchParams({\n    ${std.text.join(fields, ",\n    ")},\n  })")
+        }
+    }
+    out.push("const response = await fetch(${code_string(c.url)}")
+    if !options.is_empty() { out.push(", {\n  ${std.text.join(options, ",\n  ")},\n}") }
+    out.push(");\n")
+    out.push(if c.answers_json { "const data = await response.json();" } else { "console.log(response.status);" })
+    out
+}
+
+priv fn python_code(c: ApiCall) -> str {
+    let args: Vec<str> = [code_string(c.url)]
+    let known = "GET POST PUT PATCH DELETE HEAD OPTIONS".split(" ").contains(c.method)
+    if !known { args = [code_string(c.method), code_string(c.url)] }
+    if c.basic { args.push("auth=(\"USER\", \"PASSWORD\")") }
+    let headers: Vec<str> = Vec.new()
+    // `json=` sets this one itself.
+    for (name, value) in c.headers { if !(c.json && !c.body.is_empty() && ascii_lower(name) == "content-type" && value == "application/json") { headers.push("${code_string(name)}: ${code_string(value)}") } }
+    if headers.len() == 1u64 { args.push("headers={${headers[0]}}") } else if !headers.is_empty() { args.push("headers={\n        ${std.text.join(headers, ",\n        ")},\n    }") }
+    if !c.body.is_empty() { args.push(if c.json { "json=${indented(python_value(c.body), "    ")}" } else { "data=${code_string(c.body)}" }) }
+    let fields: Vec<str> = Vec.new()
+    let files: Vec<str> = Vec.new()
+    for (name, value) in c.form { if value == "@" { files.push("${code_string(name)}: open(\"file.bin\", \"rb\")") } else { fields.push("${code_string(name)}: ${code_string(value)}") } }
+    if !fields.is_empty() { args.push("data={\n        ${std.text.join(fields, ",\n        ")},\n    }") }
+    if !files.is_empty() { args.push("files={${std.text.join(files, ", ")}}") }
+    let call = "requests.${if known { ascii_lower(c.method) } else { "request" }}"
+    let list = if args.len() == 1u64 { args[0].clone() } else { "\n    ${std.text.join(args, ",\n    ")},\n" }
+    "import requests\n\nresponse = $call($list)\nprint(${if c.answers_json { "response.json()" } else { "response.status_code" }})"
+}
+
+/// JSON as Python has it.
+priv fn python_value(json: str) -> str {
+    let out = std.text.with_capacity(json.len())
+    let i: u64 = 0u64
+    while i < json.len() {
+        if json.byte(i) == '"' {
+            let end = i + 1u64
+            while end < json.len() && json.byte(end) != '"' { end += if json.byte(end) == '\\' { 2u64 } else { 1u64 } }
+            end = std.num.min(end + 1u64, json.len())
+            out.push(json[i..end])
+            i = end
+            continue
+        }
+        let word = if json.matches_at(i, "true") { ("true", "True") } else if json.matches_at(i, "false") { ("false", "False") } else if json.matches_at(i, "null") { ("null", "None") } else { ("", "") }
+        if word.0.is_empty() {
+            // Up to where a word or a text can start. A text of the file can be anything, not only JSON.
+            let end = i + 1u64
+            while end < json.len() && !(json.byte(end) == '"' || json.byte(end) == 't' || json.byte(end) == 'f' || json.byte(end) == 'n') { end += 1u64 }
+            out.push(json[i..end])
+            i = end
+        } else {
+            out.push(word.1)
+            i += word.0.len()
+        }
+    }
+    out
+}
+
+/// The fields of a form from the JSON of its body: `address[city]`, `tags[]`.
+priv fn form_fields(json: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = Vec.new()
+    let doc = try { yaml.parse(json)? } catch { yaml.Error { .. } => return out }
+    let .Some(root) = doc.root_id() else { return out }
+    let s = bare_spec(doc, root)
+    for (name, node) in s.pairs(root) { s.push_form_field(mut out, name, node) }
+    out
+}
+
+fn Spec.push_form_field(s: Spec, mut out: Vec<(str, str)>, name: str, id: yaml.NodeId) {
+    if out.len() > 60u64 { return }
+    match s.doc.kind(id) {
+        .Map => for (key, node) in s.pairs(id) { s.push_form_field(mut out, "$name[$key]", node) },
+        .Seq => for node in s.items(id) { s.push_form_field(mut out, "$name[]", node) },
+        _ => if !(s.doc.scalar_style(id) is .Plain && s.doc.is_null(id)) { out.push((name.clone(), s.scalar(id))) },
+    }
+}

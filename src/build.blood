@@ -65,6 +65,10 @@ struct SiteBuild {
     peers: Vec<LanguageSite>
     /// The fields of pages that took their order from the original, as they were.
     inherited: Map<str, Value>
+    /// The OpenAPI files that pages of the docs name. Only the main language has them.
+    apis: Map<str, ApiFile>
+    /// Whether there are pages of an API, in any language.
+    has_api: bool
 }
 
 /// Files written so far, plus the URL lists later outputs need.
@@ -306,6 +310,7 @@ priv fn site_problems(b: SiteBuild) -> Vec<str> {
         problems.append_move(version_problems(b.cfg, docs, others, b.unlisted))
     }
     for why in setting_problems(b.cfg) { problems.push(why.clone()) }
+    problems.append_move(site_api_problems(b))
     if b.ts.components.len() > 0u64 {
         for docs in [b.posts.view_of(), b.pages.view_of()] { component_problems(docs, mut problems) }
         for s in b.sets {
@@ -382,6 +387,9 @@ priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>, si
     ts.copy_top = written_path(cfg.base_url)
     if !cfg.languages.is_empty() { ts.ui = cfg.ui.clone() }
     let Loaded { posts, pages, docs, translations } = load_folders(root, cfg, ts, drafts, ahead)?
+    let none: Map<str, ApiFile> = Map.new()
+    let apis = load_apis(root, cfg, docs, mut none)
+    add_api_pages(cfg, apis, mut docs, false)
     link_collections(cfg, ts, mut posts, mut pages, mut docs)
     let at = site_path(cfg.base_url)
     if !at.is_empty() {
@@ -410,6 +418,7 @@ priv fn load_site_with(root: str, force_drafts: bool, templates: Option<str>, si
         }
     }
     let b = derive_site(cfg, ts, posts, pages, docs)
+    b.apis = apis
     b.sized = sized
     b.unlisted = unlisted_versions(root, b.cfg)
     b.unlisted_languages = unlisted_languages(root, b.cfg)
@@ -447,6 +456,7 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
         }
     }
     for d in move others { pages.push(d) }
+    let has_api = all_docs.any(|d| d.api is .Some(_))
     let sets = docs_sets(cfg, ts, all_docs)
     let blog_pages = paginate(normalize_url(cfg.blog_path), posts.len(), cfg.posts_per_page)
     let has_docs = sets[0].landing is .Some(_) || sets[0].docs.len() > 0u64
@@ -505,6 +515,8 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
         unlisted_languages: Vec.new(),
         peers: Vec.new(),
         inherited: Map.new(),
+        apis: Map.new(),
+        has_api: has_api,
     }
 }
 
@@ -732,7 +744,7 @@ priv fn empty_output(root: str) -> SiteOutput {
 @derive(Copy)
 priv enum Job {
     Scripts, Feed, Sitemap, Headers, Redirects, SearchIndex(u64), LlmsIndex, LlmsFull, LlmsSmall, Bundles, Robots, NotFound, Search(u64), Home,
-    TopicIndex, Topic(u64), TagIndex, Tag(u64), Category(u64), Blog(u64), Post(u64), Page(u64), DocsLanding(u64), Doc(u64, u64)
+    TopicIndex, Topic(u64), TagIndex, Tag(u64), Category(u64), Blog(u64), Post(u64), Page(u64), DocsLanding(u64), Doc(u64, u64), ApiFile(u64)
 }
 
 /// A job of the main language, or of `languages[at - 1]`.
@@ -806,6 +818,7 @@ priv fn output_jobs(b: SiteBuild) -> Vec<Job> {
         jobs.push(.DocsLanding(s))
         for i in 0..b.sets[s].docs.len() { jobs.push(.Doc(s, i)) }
     }
+    for i in 0..api_outputs(b).len() { jobs.push(.ApiFile(i)) }
     if main && b.cfg.sitemap { jobs.push(.Sitemap) }
     if main && b.cfg.headers_file { jobs.push(.Headers) }
     jobs
@@ -844,6 +857,10 @@ priv fn run_job(b: SiteBuild, job: Job, mut out: SiteOutput) needs { std.sys.Fs 
         .Page(i) => render_page(b, b.pages[i], mut out)?,
         .DocsLanding(s) => render_docs_landing(b, s, mut out)?,
         .Doc(s, i) => render_doc(b, s, b.sets[s].docs[i], mut out)?,
+        .ApiFile(i) => {
+            let (rel, path) = api_outputs(b)[i].clone()
+            if !skips(out, rel) { emit(b, mut out, rel, api_file_text(b, path)?)? }
+        },
     }
 }
 
@@ -899,6 +916,7 @@ priv fn job_paths(b: SiteBuild, job: Job) -> Vec<str> {
         .Page(i) => page_paths(b, b.pages[i].output_path, b.pages[i].markdown_path, .None),
         .DocsLanding(s) => if docs_landing_template(b.ts, b.sets[s]).is_empty() { Vec.new() } else if b.sets[s].landing is .Some(d) { page_paths(b, d.output_path, d.markdown_path, .Some(d.clone())) } else { [url_to_output_path(b.sets[s].base, "index.html")] },
         .Doc(s, i) => page_paths(b, b.sets[s].docs[i].output_path, b.sets[s].docs[i].markdown_path, .Some(b.sets[s].docs[i].clone())),
+        .ApiFile(i) => [api_outputs(b)[i].0.clone()],
     }
 }
 
@@ -1050,6 +1068,7 @@ priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) n
     if b.cfg.page_script && !out.as_written { html = with_code_boxes(html) }
     if b.sized.contains(rel) { html = with_image_shape(html) }
     html = with_tabs_style(html)
+    if b.has_api { html = with_api_style(html) }
     // Static files are at the top, above the folder of a language.
     let top = if b.path.language is .Some(l) { l.top.clone() } else { b.path.at.clone() }
     if !b.fingerprints.is_empty() { html = with_fingerprints(html, b.fingerprints, mut out.used, rel, top, b.prefix) }
@@ -1215,7 +1234,9 @@ priv fn render_doc(b: SiteBuild, at: u64, d: Doc, mut out: SiteOutput) needs { s
     let section_url = docs_section_url(set.sections, section, set.base)
     // A folder with only hidden pages is no section, and has an address only with an `index.md`.
     let known = for s in set.sections { if s.slug == section { break true } } else { for one in set.docs { if one.url == section_url { break true } } else { false } }
-    let crumbs = docs_breadcrumbs(b.cfg, set.base, if known { section.clone() } else { "" }, title, section_url, d)
+    let crumbs = if is_made(d) && d.api is .Some(mark) {
+        docs_breadcrumbs(b.cfg, set.base, if mark.base == set.base { "" } else { section.clone() }, mark.start, mark.base, d)
+    } else { docs_breadcrumbs(b.cfg, set.base, if known { section.clone() } else { "" }, title, section_url, d) }
     let ctx = page_ctx(with_versions(b, at, d.source, docs_page(b, d, section, title, crumbs)))
     ctx.insert("breadcrumbs", crumbs)
     let prev: Value = .Null

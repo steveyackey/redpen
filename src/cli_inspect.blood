@@ -83,6 +83,7 @@ priv fn docs_routes(mut routes: Vec<Route>, cfg: SiteConfig, ts: TemplateSet, al
     if !index_found && ts.templates.contains("docs.html") { route_page(mut routes, base, "docs") }
     for d in docs {
         if d.url != base { route_doc(mut routes, cfg, d, "doc") }
+        if d.api is .Some(mark) && !mark.download.is_empty() { route_file(mut routes, mark.download[1u64..mark.download.len()].clone(), "openapi") }
     }
     if !cfg.llms || !version.is_empty() { return }
     let landing: Option<Doc> = .None
@@ -323,7 +324,9 @@ priv fn cmd_inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std
         }
         let tags = collect_tags(published.posts, cfg.tags_path)
         let topics = collect_topics(cfg.raw, published.posts)
-        let routes = site_routes(cfg, ts, published, tags, topics)
+        let shown = published.clone()
+        shown.docs = with_api_pages(root, cfg, shown.docs, true)
+        let routes = site_routes(cfg, ts, shown, tags, topics)
         if cfg.languages.len() > 1u64 { for r in language_routes(load_site(root, false)?) { routes.push(r.clone()) } }
         if json {
             cli_print("${inspect_json(cfg, content, published.posts, tags, topics, routes)}\n")

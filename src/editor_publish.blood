@@ -99,7 +99,7 @@ priv fn publish_reply(p: Preview) -> Map<str, Value> {
     for i in 0u64..p.site.languages.len() + 1u64 {
         for d in site_docs(site_at(p, i)) {
             let path = doc_file(p.cfg, d)
-            if !d.stand_in.is_empty() || !named.contains(path) { continue }
+            if !d.stand_in.is_empty() || is_made(d) || !named.contains(path) { continue }
             let one: Map<str, Value> = Map.new()
             one.insert("title", Value.Str(d.title.clone()))
             one.insert("draft", Value.Bool(d.draft))

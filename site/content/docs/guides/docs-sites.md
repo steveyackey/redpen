@@ -200,6 +200,12 @@ redpen new doc "CLI reference" --section reference --order 2 --description "Ever
 
 `new section` creates `content/docs/<slug>/index.md` with `section_title`, `section_order`, and `order: 1`. `new doc --section SEC --order N` creates `content/docs/<SEC>/<slug>.md` with docs frontmatter.
 
+## API docs
+
+*New in 0.37*
+
+To show the endpoints of an API in the docs, run `redpen new api openapi.yaml`. See [Docs of an API](api-docs.md).
+
 ## Versions
 
 *New in 0.22*

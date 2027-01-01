@@ -107,6 +107,30 @@ partial_for: No page has every word of “{query}”. These have some of them.
 results_for: {n} results for “{query}”.
 best_shown: The best 50 are shown.
 not_translated: This page is not translated yet. Here it is in {language}.
+api_sign_in: Authentication
+api_any_sign_in: One of these is enough.
+api_path: Path parameters
+api_query: Query parameters
+api_headers: Headers
+api_cookies: Cookies
+api_body: Body
+api_responses: Responses
+api_fields: Fields
+api_type_fields: Fields of {name}
+api_required: required
+api_default: Default
+api_values: One of
+api_deprecated: deprecated
+api_deprecated_endpoint: This endpoint is deprecated. Don’t use it in new code.
+api_read_only: read-only
+api_write_only: write-only
+api_webhook_note: The API sends this request to your server.
+api_servers: Servers
+api_types: Types
+api_example: Example
+api_request: Request
+api_response: Response
+api_download: Download {file}
 date: {month} {day}, {year}
 months: January | February | March | April | May | June | July | August | September | October | November | December
 """
@@ -213,6 +237,30 @@ partial_for: Keine Seite enthält alle Wörter von „{query}“. Diese enthalte
 results_for: Ergebnisse für „{query}“: {n}.
 best_shown: Die besten 50 werden gezeigt.
 not_translated: Diese Seite ist noch nicht übersetzt. Sprache des Originals: {language}.
+api_sign_in: Authentifizierung
+api_any_sign_in: Eine davon genügt.
+api_path: Pfadparameter
+api_query: Abfrageparameter
+api_headers: Header
+api_cookies: Cookies
+api_body: Body
+api_responses: Antworten
+api_fields: Felder
+api_type_fields: Felder von {name}
+api_required: erforderlich
+api_default: Standard
+api_values: Mögliche Werte
+api_deprecated: veraltet
+api_deprecated_endpoint: Dieser Endpunkt ist veraltet. Verwende ihn nicht in neuem Code.
+api_read_only: nur lesbar
+api_write_only: nur schreibbar
+api_webhook_note: Die API schickt diese Anfrage an deinen Server.
+api_servers: Server
+api_types: Typen
+api_example: Beispiel
+api_request: Anfrage
+api_response: Antwort
+api_download: {file} herunterladen
 date: {day}. {month} {year}
 months: Januar | Februar | März | April | Mai | Juni | Juli | August | September | Oktober | November | Dezember
 """
@@ -319,6 +367,30 @@ partial_for: Ninguna página tiene todas las palabras de «{query}». Estas tien
 results_for: Resultados para «{query}»: {n}.
 best_shown: Se muestran los 50 mejores.
 not_translated: Esta página todavía no está traducida. Idioma del original: {language}.
+api_sign_in: Autenticación
+api_any_sign_in: Basta con una de estas.
+api_path: Parámetros de ruta
+api_query: Parámetros de consulta
+api_headers: Cabeceras
+api_cookies: Cookies
+api_body: Cuerpo
+api_responses: Respuestas
+api_fields: Campos
+api_type_fields: Campos de {name}
+api_required: obligatorio
+api_default: Valor por defecto
+api_values: Valores posibles
+api_deprecated: obsoleto
+api_deprecated_endpoint: Este endpoint está obsoleto. No lo uses en código nuevo.
+api_read_only: solo lectura
+api_write_only: solo escritura
+api_webhook_note: La API envía esta solicitud a tu servidor.
+api_servers: Servidores
+api_types: Tipos
+api_example: Ejemplo
+api_request: Solicitud
+api_response: Respuesta
+api_download: Descargar {file}
 date: {day} de {month} de {year}
 months: enero | febrero | marzo | abril | mayo | junio | julio | agosto | septiembre | octubre | noviembre | diciembre
 """
@@ -425,6 +497,30 @@ partial_for: Aucune page ne contient tous les mots de « {query} ». Celles-ci e
 results_for: Résultats pour « {query} » : {n}.
 best_shown: Les 50 meilleurs sont affichés.
 not_translated: Cette page n’est pas encore traduite. Langue de l’original : {language}.
+api_sign_in: Authentification
+api_any_sign_in: Une seule suffit.
+api_path: Paramètres de chemin
+api_query: Paramètres de requête
+api_headers: En-têtes
+api_cookies: Cookies
+api_body: Corps
+api_responses: Réponses
+api_fields: Champs
+api_type_fields: Champs de {name}
+api_required: obligatoire
+api_default: Par défaut
+api_values: Valeurs possibles
+api_deprecated: obsolète
+api_deprecated_endpoint: Ce point d’accès est obsolète. Ne l’utilisez pas dans du nouveau code.
+api_read_only: lecture seule
+api_write_only: écriture seule
+api_webhook_note: L’API envoie cette requête à votre serveur.
+api_servers: Serveurs
+api_types: Types
+api_example: Exemple
+api_request: Requête
+api_response: Réponse
+api_download: Télécharger {file}
 date: {day} {month} {year}
 months: janvier | février | mars | avril | mai | juin | juillet | août | septembre | octobre | novembre | décembre
 """
@@ -531,6 +627,30 @@ partial_for: Nessuna pagina ha tutte le parole di «{query}». Queste ne hanno a
 results_for: Risultati per «{query}»: {n}.
 best_shown: Sono mostrati i 50 migliori.
 not_translated: Questa pagina non è ancora tradotta. Lingua dell’originale: {language}.
+api_sign_in: Autenticazione
+api_any_sign_in: Ne basta una.
+api_path: Parametri del percorso
+api_query: Parametri della query
+api_headers: Intestazioni
+api_cookies: Cookie
+api_body: Corpo
+api_responses: Risposte
+api_fields: Campi
+api_type_fields: Campi di {name}
+api_required: obbligatorio
+api_default: Predefinito
+api_values: Valori possibili
+api_deprecated: deprecato
+api_deprecated_endpoint: Questo endpoint è deprecato. Non usarlo in nuovo codice.
+api_read_only: sola lettura
+api_write_only: sola scrittura
+api_webhook_note: L’API invia questa richiesta al tuo server.
+api_servers: Server
+api_types: Tipi
+api_example: Esempio
+api_request: Richiesta
+api_response: Risposta
+api_download: Scarica {file}
 date: {day} {month} {year}
 months: gennaio | febbraio | marzo | aprile | maggio | giugno | luglio | agosto | settembre | ottobre | novembre | dicembre
 """
@@ -637,6 +757,30 @@ partial_for: Geen pagina bevat alle woorden van ‘{query}’. Deze bevatten er 
 results_for: Resultaten voor ‘{query}’: {n}.
 best_shown: De beste 50 worden getoond.
 not_translated: Deze pagina is nog niet vertaald. Taal van het origineel: {language}.
+api_sign_in: Authenticatie
+api_any_sign_in: Een van deze is genoeg.
+api_path: Padparameters
+api_query: Queryparameters
+api_headers: Headers
+api_cookies: Cookies
+api_body: Body
+api_responses: Antwoorden
+api_fields: Velden
+api_type_fields: Velden van {name}
+api_required: verplicht
+api_default: Standaard
+api_values: Mogelijke waarden
+api_deprecated: verouderd
+api_deprecated_endpoint: Dit endpoint is verouderd. Gebruik het niet in nieuwe code.
+api_read_only: alleen lezen
+api_write_only: alleen schrijven
+api_webhook_note: De API stuurt dit verzoek naar je server.
+api_servers: Servers
+api_types: Typen
+api_example: Voorbeeld
+api_request: Verzoek
+api_response: Antwoord
+api_download: {file} downloaden
 date: {day} {month} {year}
 months: januari | februari | maart | april | mei | juni | juli | augustus | september | oktober | november | december
 """
@@ -743,6 +887,30 @@ partial_for: Żadna strona nie zawiera wszystkich słów „{query}”. Te zawie
 results_for: Wyniki dla „{query}”: {n}.
 best_shown: Pokazano 50 najlepszych.
 not_translated: Ta strona nie jest jeszcze przetłumaczona. Język oryginału: {language}.
+api_sign_in: Uwierzytelnianie
+api_any_sign_in: Wystarczy jeden z tych sposobów.
+api_path: Parametry ścieżki
+api_query: Parametry zapytania
+api_headers: Nagłówki
+api_cookies: Pliki cookie
+api_body: Treść
+api_responses: Odpowiedzi
+api_fields: Pola
+api_type_fields: Pola typu {name}
+api_required: wymagane
+api_default: Domyślnie
+api_values: Możliwe wartości
+api_deprecated: przestarzałe
+api_deprecated_endpoint: Ten punkt końcowy jest przestarzały. Nie używaj go w nowym kodzie.
+api_read_only: tylko do odczytu
+api_write_only: tylko do zapisu
+api_webhook_note: API wysyła to żądanie na twój serwer.
+api_servers: Serwery
+api_types: Typy
+api_example: Przykład
+api_request: Żądanie
+api_response: Odpowiedź
+api_download: Pobierz {file}
 date: {day} {month} {year}
 months: stycznia | lutego | marca | kwietnia | maja | czerwca | lipca | sierpnia | września | października | listopada | grudnia
 """
@@ -849,6 +1017,30 @@ partial_for: Nenhuma página tem todas as palavras de “{query}”. Estas têm 
 results_for: Resultados para “{query}”: {n}.
 best_shown: São mostrados os 50 melhores.
 not_translated: Esta página ainda não foi traduzida. Idioma do original: {language}.
+api_sign_in: Autenticação
+api_any_sign_in: Basta uma destas.
+api_path: Parâmetros de caminho
+api_query: Parâmetros de consulta
+api_headers: Cabeçalhos
+api_cookies: Cookies
+api_body: Corpo
+api_responses: Respostas
+api_fields: Campos
+api_type_fields: Campos de {name}
+api_required: obrigatório
+api_default: Padrão
+api_values: Valores possíveis
+api_deprecated: obsoleto
+api_deprecated_endpoint: Este endpoint está obsoleto. Não o use em código novo.
+api_read_only: somente leitura
+api_write_only: somente escrita
+api_webhook_note: A API envia esta requisição ao seu servidor.
+api_servers: Servidores
+api_types: Tipos
+api_example: Exemplo
+api_request: Requisição
+api_response: Resposta
+api_download: Baixar {file}
 date: {day} de {month} de {year}
 months: janeiro | fevereiro | março | abril | maio | junho | julho | agosto | setembro | outubro | novembro | dezembro
 """
@@ -955,6 +1147,30 @@ partial_for: Ни на одной странице нет всех слов за
 results_for: Результатов по запросу «{query}»: {n}.
 best_shown: Показаны лучшие 50.
 not_translated: Эта страница ещё не переведена. Язык оригинала: {language}.
+api_sign_in: Аутентификация
+api_any_sign_in: Достаточно одного из этих способов.
+api_path: Параметры пути
+api_query: Параметры запроса
+api_headers: Заголовки
+api_cookies: Cookie
+api_body: Тело
+api_responses: Ответы
+api_fields: Поля
+api_type_fields: Поля {name}
+api_required: обязательно
+api_default: По умолчанию
+api_values: Возможные значения
+api_deprecated: устарело
+api_deprecated_endpoint: Эта точка доступа устарела. Не используйте её в новом коде.
+api_read_only: только чтение
+api_write_only: только запись
+api_webhook_note: API отправляет этот запрос на ваш сервер.
+api_servers: Серверы
+api_types: Типы
+api_example: Пример
+api_request: Запрос
+api_response: Ответ
+api_download: Скачать {file}
 date: {day} {month} {year} г.
 months: января | февраля | марта | апреля | мая | июня | июля | августа | сентября | октября | ноября | декабря
 """
@@ -1061,6 +1277,30 @@ partial_for: Hiçbir sayfada “{query}” kelimelerinin tümü yok. Bunlarda ba
 results_for: “{query}” için {n} sonuç.
 best_shown: En iyi 50 tanesi gösteriliyor.
 not_translated: Bu sayfa henüz çevrilmedi. Özgün dili: {language}.
+api_sign_in: Kimlik doğrulama
+api_any_sign_in: Bunlardan biri yeterlidir.
+api_path: Yol parametreleri
+api_query: Sorgu parametreleri
+api_headers: Başlıklar
+api_cookies: Çerezler
+api_body: Gövde
+api_responses: Yanıtlar
+api_fields: Alanlar
+api_type_fields: {name} alanları
+api_required: zorunlu
+api_default: Varsayılan
+api_values: Olası değerler
+api_deprecated: kullanımdan kalktı
+api_deprecated_endpoint: Bu uç nokta kullanımdan kalktı. Yeni kodda kullanmayın.
+api_read_only: salt okunur
+api_write_only: salt yazılır
+api_webhook_note: API bu isteği sunucunuza gönderir.
+api_servers: Sunucular
+api_types: Türler
+api_example: Örnek
+api_request: İstek
+api_response: Yanıt
+api_download: {file} indir
 date: {day} {month} {year}
 months: Ocak | Şubat | Mart | Nisan | Mayıs | Haziran | Temmuz | Ağustos | Eylül | Ekim | Kasım | Aralık
 """
@@ -1167,6 +1407,30 @@ partial_for: لا توجد صفحة تضم كل كلمات «{query}». هذه �
 results_for: نتائج البحث عن «{query}»: {n}.
 best_shown: تظهر أفضل 50 نتيجة.
 not_translated: لم تُترجم هذه الصفحة بعد. لغة الأصل: {language}.
+api_sign_in: المصادقة
+api_any_sign_in: تكفي واحدة من هذه.
+api_path: معاملات المسار
+api_query: معاملات الاستعلام
+api_headers: الترويسات
+api_cookies: ملفات تعريف الارتباط
+api_body: المحتوى
+api_responses: الردود
+api_fields: الحقول
+api_type_fields: حقول {name}
+api_required: مطلوب
+api_default: القيمة الافتراضية
+api_values: القيم الممكنة
+api_deprecated: مهمل
+api_deprecated_endpoint: نقطة الوصول هذه مهملة. لا تستخدمها في شيفرة جديدة.
+api_read_only: للقراءة فقط
+api_write_only: للكتابة فقط
+api_webhook_note: ترسل الواجهة هذا الطلب إلى خادمك.
+api_servers: الخوادم
+api_types: الأنواع
+api_example: مثال
+api_request: الطلب
+api_response: الرد
+api_download: تنزيل {file}
 date: {day} {month} {year}
 months: يناير | فبراير | مارس | أبريل | مايو | يونيو | يوليو | أغسطس | سبتمبر | أكتوبر | نوفمبر | ديسمبر
 """
@@ -1273,6 +1537,30 @@ partial_for: אין עמוד עם כל המילים של ”{query}“. באלה
 results_for: תוצאות עבור ”{query}“: {n}.
 best_shown: מוצגות 50 הטובות ביותר.
 not_translated: העמוד הזה עדיין לא תורגם. שפת המקור: {language}.
+api_sign_in: אימות
+api_any_sign_in: אחת מאלה מספיקה.
+api_path: פרמטרים בנתיב
+api_query: פרמטרים בשאילתה
+api_headers: כותרות
+api_cookies: עוגיות
+api_body: גוף
+api_responses: תשובות
+api_fields: שדות
+api_type_fields: השדות של {name}
+api_required: חובה
+api_default: ברירת מחדל
+api_values: ערכים אפשריים
+api_deprecated: יצא משימוש
+api_deprecated_endpoint: נקודת הקצה הזאת יצאה משימוש. אין להשתמש בה בקוד חדש.
+api_read_only: לקריאה בלבד
+api_write_only: לכתיבה בלבד
+api_webhook_note: ה־API שולח את הבקשה הזאת לשרת שלכם.
+api_servers: שרתים
+api_types: טיפוסים
+api_example: דוגמה
+api_request: בקשה
+api_response: תשובה
+api_download: הורדת {file}
 date: {day} ב{month} {year}
 months: ינואר | פברואר | מרץ | אפריל | מאי | יוני | יולי | אוגוסט | ספטמבר | אוקטובר | נובמבר | דצמבר
 """
@@ -1379,6 +1667,30 @@ partial_for: 「{query}」のすべての語を含むページはありません
 results_for: 「{query}」の検索結果: {n} 件。
 best_shown: 上位 50 件を表示しています。
 not_translated: このページはまだ翻訳されていません。原文の言語: {language}
+api_sign_in: 認証
+api_any_sign_in: このうち1つで足ります。
+api_path: パスパラメーター
+api_query: クエリパラメーター
+api_headers: ヘッダー
+api_cookies: Cookie
+api_body: ボディ
+api_responses: レスポンス
+api_fields: フィールド
+api_type_fields: {name} のフィールド
+api_required: 必須
+api_default: デフォルト
+api_values: 指定できる値
+api_deprecated: 非推奨
+api_deprecated_endpoint: このエンドポイントは非推奨です。新しいコードでは使わないでください。
+api_read_only: 読み取り専用
+api_write_only: 書き込み専用
+api_webhook_note: API がこのリクエストをあなたのサーバーに送ります。
+api_servers: サーバー
+api_types: 型
+api_example: 例
+api_request: リクエスト
+api_response: レスポンス
+api_download: {file} をダウンロード
 date: {year}年{month}月{day}日
 months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
 """
@@ -1485,6 +1797,30 @@ partial_for: ‘{query}’의 모든 단어가 있는 페이지는 없습니다.
 results_for: ‘{query}’ 검색 결과 {n}개.
 best_shown: 상위 50개를 표시합니다.
 not_translated: 이 페이지는 아직 번역되지 않았습니다. 원문 언어: {language}
+api_sign_in: 인증
+api_any_sign_in: 이 중 하나면 충분합니다.
+api_path: 경로 매개변수
+api_query: 쿼리 매개변수
+api_headers: 헤더
+api_cookies: 쿠키
+api_body: 본문
+api_responses: 응답
+api_fields: 필드
+api_type_fields: {name} 필드
+api_required: 필수
+api_default: 기본값
+api_values: 가능한 값
+api_deprecated: 사용 중단
+api_deprecated_endpoint: 이 엔드포인트는 사용이 중단되었습니다. 새 코드에서는 사용하지 마세요.
+api_read_only: 읽기 전용
+api_write_only: 쓰기 전용
+api_webhook_note: API가 이 요청을 사용자의 서버로 보냅니다.
+api_servers: 서버
+api_types: 타입
+api_example: 예시
+api_request: 요청
+api_response: 응답
+api_download: {file} 다운로드
 date: {year}년 {month}월 {day}일
 months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
 """
@@ -1591,6 +1927,30 @@ partial_for: 没有页面包含“{query}”中的所有词。以下页面包含
 results_for: “{query}”有 {n} 个结果。
 best_shown: 显示前 50 个。
 not_translated: 此页面尚未翻译。原文语言:{language}
+api_sign_in: 身份验证
+api_any_sign_in: 满足其中一种即可。
+api_path: 路径参数
+api_query: 查询参数
+api_headers: 请求头
+api_cookies: Cookie
+api_body: 正文
+api_responses: 响应
+api_fields: 字段
+api_type_fields: {name} 的字段
+api_required: 必填
+api_default: 默认值
+api_values: 可选值
+api_deprecated: 已弃用
+api_deprecated_endpoint: 此接口已弃用，请勿在新代码中使用。
+api_read_only: 只读
+api_write_only: 只写
+api_webhook_note: API 会向你的服务器发送此请求。
+api_servers: 服务器
+api_types: 类型
+api_example: 示例
+api_request: 请求
+api_response: 响应
+api_download: 下载 {file}
 date: {year}年{month}月{day}日
 months: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
 """

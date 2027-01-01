@@ -1,0 +1,353 @@
+/// Tests of `src/openapi.blood`: what redpen takes from an OpenAPI file.
+namespace redpen
+
+const PLANETS: str = """
+openapi: 3.1.0
+info:
+  title: Planets
+  version: "2.0"
+  description: All about **planets**.
+servers:
+  - url: https://{place}.planets.example/v1
+    description: The real one
+    variables: {place: {default: api, enum: [api, eu]}}
+  - url: http://localhost:8080
+security:
+  - bearer: []
+tags:
+  - name: planets
+    description: Round things.
+  - name: Star Systems
+  - name: nothing
+paths:
+  /planets:
+    get:
+      tags: [planets]
+      summary: List planets.
+      operationId: listPlanets
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, default: 10, maximum: 100}, description: How many.}
+        - {name: secretKnob, in: query, x-internal: true, schema: {type: string}}
+      responses:
+        "200":
+          description: All of them
+          content:
+            application/json:
+              schema: {type: array, items: {$$ref: "#/components/schemas/Planet"}}
+    post:
+      tags: [planets]
+      operationId: addPlanet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$$ref: "#/components/schemas/Planet"}
+      responses:
+        "201": {description: Added}
+        "400": {$$ref: "#/components/responses/Bad"}
+  /planets/{planetId}:
+    parameters:
+      - {name: planetId, in: path, required: true, schema: {type: integer}, example: 7}
+    get:
+      tags: [planets]
+      summary: Get a planet
+      operationId: getPlanet
+      deprecated: true
+      responses:
+        "200":
+          description: The planet
+          content:
+            application/json:
+              schema: {$$ref: "#/components/schemas/Planet"}
+    delete:
+      tags: [planets]
+      operationId: wipePlanet
+      x-internal: true
+      responses: {"204": {description: Gone}}
+  /systems:
+    get:
+      tags: [Star Systems, planets]
+      security: []
+      responses: {"200": {description: Ok}}
+webhooks:
+  planetFound:
+    post:
+      requestBody: {content: {application/json: {schema: {$$ref: "#/components/schemas/Planet"}}}}
+      responses: {"200": {description: Thanks}}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, description: Ask for a token.}
+  responses:
+    Bad:
+      description: Something is wrong
+      content: {application/json: {schema: {$$ref: "#/components/schemas/Error"}}}
+  schemas:
+    Planet:
+      type: object
+      required: [name]
+      properties:
+        id: {type: integer, readOnly: true}
+        name: {type: string, description: What it is called., example: Mars}
+        kind: {type: string, enum: [rock, gas], default: rock}
+        mass: {type: number, example: 1.50}
+        star: {$$ref: "#/components/schemas/Star"}
+        moons: {type: array, items: {$$ref: "#/components/schemas/Planet"}}
+        code: {type: string, x-internal: true}
+    Star:
+      type: object
+      properties:
+        name: {type: string}
+        galaxy: {$$ref: "#/components/schemas/Galaxy"}
+    Galaxy:
+      type: object
+      properties:
+        name: {type: string}
+        dust: {$$ref: "#/components/schemas/Dust"}
+    Dust: {type: object, properties: {grains: {type: integer}}}
+    Error: {type: object, properties: {message: {type: string}}}
+    Hidden: {type: object, properties: {hush: {type: string}}}
+"""
+
+priv fn spec_of(text: str) -> Spec { match read_spec(text) { .Ok(s) => s, .Err(_) => spec_of("openapi: 3.0.0") } }
+
+priv fn spec_problem(text: str) -> str { match read_spec(text) { .Ok(_) => "", .Err(why) => why } }
+
+priv fn op_line(s: Spec, op: ApiOp) -> str { "${s.groups[op.group].slug}/${op.slug} ${op.method} ${op.path} ${op.title}" }
+
+test "openapi: every operation has a group, a title, and an address" {
+    let s = spec_of(PLANETS)
+    let lines: Vec<str> = Vec.new()
+    for op in s.ops { lines.push(op_line(s, op)) }
+    assert lines == [
+        "planets/list-planets GET /planets List planets",
+        "planets/add-planet POST /planets Add planet",
+        "planets/get-planet GET /planets/{planetId} Get a planet",
+        "star-systems/get-systems GET /systems GET /systems",
+        "webhooks/planet-found HOOK planetFound Planet found",
+    ]
+    let groups: Vec<str> = Vec.new()
+    for g in s.groups { groups.push("${g.title}: ${g.about} ${g.ops.len()}") }
+    assert groups == ["Planets: Round things. 3", "Star Systems:  1", "Webhooks:  1"]
+    assert s.internal
+}
+
+test "openapi: without tags the first part of the path makes the groups" {
+    let s = spec_of("openapi: 3.0.0\npaths:\n  /v1/users/{id}: {get: {}}\n  /{all}: {get: {}}\n  /pets: {get: {}, x-other: {}}\n")
+    let groups: Vec<str> = Vec.new()
+    for g in s.groups { groups.push(g.name.clone()) }
+    assert groups == ["users", "API", "pets"]
+    assert s.ops[0].slug == "get-v1-users-id"
+}
+
+test "openapi: two endpoints never share an address" {
+    let s = spec_of("openapi: 3.0.0\npaths:\n  /a: {get: {operationId: getIt}}\n  /b: {get: {operationId: get_it}}\n  /c: {get: {operationId: types}}\n  /d: {get: {operationId: con}}\n")
+    let slugs: Vec<str> = Vec.new()
+    for op in s.ops { slugs.push(op.slug.clone()) }
+    assert slugs == ["get-it", "get-it-2", "types-2", "con-endpoint"]
+    assert s.clashes.len() == 2u64 && s.clashes[0].contains("`GET /a` and `GET /b`") && s.clashes[0].contains("`get-it-2`")
+}
+
+test "openapi: a file that is something else is named for what it is, without its content" {
+    assert spec_problem("swagger: '2.0'\n").contains("Swagger 2.0") && spec_problem("{\"swagger\": \"2.0\"}").contains("swagger2openapi")
+    assert spec_problem("title: secret\n").contains("not an OpenAPI file")
+    assert spec_problem("- secret\n").contains("not an OpenAPI file") && spec_problem("").contains("not an OpenAPI file")
+    assert spec_problem("openapi: 4.0.0\n").contains("OpenAPI 4.0.0, and redpen reads 3.0")
+    let broken = spec_problem("openapi: 3.0.0\ninfo:\n  secret: [\n")
+    assert broken.contains("line ") && !broken.contains("secret")
+    assert !spec_problem("openapi: secret\n").contains("secret")
+}
+
+test "openapi: references lead to what they name, also with odd names and in circles" {
+    let s = spec_of("openapi: 3.0.0\ncomponents:\n  schemas:\n    a/b~c d: {type: string}\n    one: {$$ref: '#/components/schemas/two'}\n    two: {$$ref: '#/components/schemas/one'}\n    far: {$$ref: 'other.yaml#/x'}\n    gone: {$$ref: '#/components/schemas/nowhere'}\n    ok: {$$ref: '#/components/schemas/a~1b~0c%20d'}\n")
+    let problems: Vec<str> = Vec.new()
+    let ok = s.point("#/components/schemas/ok") ?? s.root
+    let (found, name) = s.follow(ok, mut problems)
+    assert s.text(found, "type") == "string" && name == "a/b~c d" && problems.is_empty()
+    for key in ["one", "far", "gone"] { let _ = s.follow(s.point("#/components/schemas/$key") ?? s.root, mut problems) }
+    assert problems.len() == 3u64
+    assert problems[0].contains("back to itself") && problems[1].contains("`other.yaml#/x` is in another file") && problems[1].contains("bundle") && problems[2].contains("nowhere")
+}
+
+test "openapi: names are read the way people write them" {
+    assert named_title("getPlanetByID") == "Get planet by ID" && named_title("IDToken") == "ID token" && named_title("star_systems") == "Star systems" && named_title("Star Systems") == "Star Systems"
+    assert api_slug("repos/get-content") == "repos-get-content" && api_slug("GetHTTPResponse") == "get-http-response" && api_slug("///") == "endpoint"
+    assert api_slug("Größe") == "größe"
+    assert api_slug(std.text.repeat("ab", 200u64)).len() == API_SLUG_BYTES
+}
+
+test "openapi: only a file name turns a page into the start of an API" {
+    assert is_spec_name("../api.yaml") && is_spec_name("a.JSON") && is_spec_name("b.yml")
+    assert !is_spec_name("GET /planets") && !is_spec_name("https://x.example/openapi.yaml") && !is_spec_name("")
+}
+
+test "openapi: what is internal is nowhere, also behind a reference, in a list, and in examples" {
+    let spec = """
+openapi: 3.1.0
+servers: [{url: https://hush-server.example, x-internal: true}, {url: https://open.example}]
+tags: [{name: hush-tag, x-internal: true}, {name: open}]
+security: [{hushScheme: []}, {key: []}]
+paths:
+  /open:
+    post:
+      tags: [open]
+      parameters: [{$$ref: "#/components/parameters/HushParam"}, {name: q, in: query, schema: {type: string}}]
+      requestBody: {content: {application/json: {schema: {$$ref: "#/components/schemas/Open"}, example: {name: a, hushField: b, deep: [{hushRef: c, fine: 1}]}}}}
+      responses:
+        "200": {description: x, headers: {X-Hush-Header: {x-internal: true, schema: {type: string}}}, content: {application/json: {schema: {$$ref: "#/components/schemas/Open"}, example: "{\\"hushField\\": 1}"}}}
+        "202": {description: y, content: {application/json: {schema: {$$ref: "#/components/schemas/HushType"}, example: {hush: 1}}}}
+        "500": {description: hush answer, x-internal: true}
+  /closed: {get: {tags: [hush-tag], summary: hush endpoint}}
+components:
+  parameters: {HushParam: {name: hushParam, in: query, x-internal: true, schema: {type: string}}}
+  securitySchemes: {hushScheme: {type: apiKey, in: header, name: X-Hush, x-internal: true}, key: {type: apiKey, in: header, name: X-Key}}
+  schemas:
+    Open:
+      allOf: [{$$ref: "#/components/schemas/HushPart"}]
+      properties: {name: {type: string}, hushField: {type: string, x-internal: true}, hushRef: {$$ref: "#/components/schemas/HushType"}, hushList: {type: array, items: {$$ref: "#/components/schemas/HushType"}}, fine: {oneOf: [{$$ref: "#/components/schemas/HushType"}, {type: integer}]}}
+    HushType: {type: object, x-internal: true, properties: {inside: {type: string}}}
+    HushPart: {type: object, x-internal: true, properties: {part_of_hush: {type: string}}}
+"""
+    let s = spec_of(spec)
+    assert s.ops.len() == 1u64 && s.internal
+    let place = api_place(s, "/api/", Map.new())
+    let r = ApiReader.new()
+    let page = s.endpoint_page(s.ops[0], place, mut r)
+    let start = s.start_part(place, false, "", mut r)
+    let all = "${page.html}${page.markdown}${page.words}${start.html}${start.markdown}"
+    assert !ascii_lower(all).contains("hush") && !all.contains("inside")
+    assert all.contains("https://open.example") && all.contains("X-Key") && all.contains("fine") && r.problems.is_empty()
+}
+
+/// Each place where a file can mark something as internal, with `hush` in every word of it. `Open` and the rest stay.
+const HUSHED: Vec<(str, str)> = [
+    ("another way to write true", "get: {operationId: hushOne, x-internal: True}"),
+    ("one of many tags", "get: {operationId: hushOne, tags: [open, hush-tag]}"),
+    ("body", "post: {operationId: open, requestBody: {x-internal: true, description: hush, content: {application/json: {schema: {type: object, properties: {hush: {type: string}}}}}}}"),
+    ("content of a body", "post: {operationId: open, requestBody: {content: {application/json: {x-internal: true, schema: {type: object, properties: {hush: {type: string}}}}}}}"),
+    ("type of a parameter", "get: {operationId: open, parameters: [{name: hush, in: query, required: true, schema: {$$ref: '#/components/schemas/HushType'}}]}"),
+    ("type in the content of a parameter", "get: {operationId: open, parameters: [{name: hush, in: query, required: true, content: {application/json: {schema: {$$ref: '#/components/schemas/HushType'}}}}]}"),
+    ("beside the reference of a parameter", "get: {operationId: open, parameters: [{$$ref: '#/components/parameters/Hush', x-internal: true}]}"),
+    ("beside the reference of an answer", "get: {operationId: open, responses: {'200': {$$ref: '#/components/responses/Hush', x-internal: true}}}"),
+    ("type of a header", "get: {operationId: open, responses: {'200': {description: x, headers: {X-Hush: {schema: {$$ref: '#/components/schemas/HushType'}}}}}}"),
+    ("fields with any name", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: object, additionalProperties: {$$ref: '#/components/schemas/HushType'}}}}}}}"),
+    ("fields with any name, inline", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: object, additionalProperties: {type: object, x-internal: true, properties: {hush: {type: string}}}}}}}}}"),
+    ("beside the reference of a choice", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {oneOf: [{type: integer}, {$$ref: '#/components/schemas/Two', x-internal: true}]}}}}}}"),
+    ("beside the reference of a part", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {allOf: [{type: object}, {$$ref: '#/components/schemas/Two', x-internal: true}]}}}}}}"),
+    ("example as a plain text", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {$$ref: '#/components/schemas/Open'}, example: hushField=1}}}}}"),
+    ("field with the name properties", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {type: {type: string}, properties: {type: object, x-internal: true, description: hush, properties: {hush: {type: string}}}}}}}}}}"),
+    ("type in an allOf of its own", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {hush: {description: hush, allOf: [{$$ref: '#/components/schemas/HushType'}]}}}}}}}}"),
+    ("type or null", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {hush: {anyOf: [{$$ref: '#/components/schemas/HushType'}, {type: 'null'}]}}}}}}}}"),
+    ("field of a type below another key", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {$$ref: '#/x-shared/Planet'}}}}}}"),
+    ("field of a type in an example", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {$$ref: '#/x-shared/example/Moon'}}}}}}"),
+    ("default that names a field", "get: {operationId: open, parameters: [{name: q, in: query, schema: {type: string, default: 'hushField=1'}}]}"),
+    ("list of lists", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: array, items: {type: array, items: {type: array, items: {type: array, items: {type: array, items: {type: array, items: {$$ref: '#/components/schemas/HushType'}}}}}}}, example: [[[[[[{fine: hush}]]]]]]}}}}}"),
+    ("on the way of a reference", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {hush: {$$ref: '#/components/schemas/Way'}}}}}}}}"),
+    ("example of an entry", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {$$ref: '#/components/schemas/Open'}, examples: {a: {x-internal: true, value: hush}}}}}}}"),
+    ("path in another place", "$$ref: '#/components/pathItems/Hush'\n    x-internal: true"),
+]
+
+test "openapi: what is internal stays out wherever a file can mark it" {
+    for (what, path) in HUSHED {
+        let s = spec_of("openapi: 3.1.0\ntags: [{name: hush-tag, x-internal: true}, {name: open}]\npaths:\n  /open:\n    $path\ncomponents:\n  pathItems: {Hush: {get: {operationId: hushItem}}}\n  parameters: {Hush: {name: hush, in: query, required: true, schema: {type: string}}}\n  responses: {Hush: {description: hush}}\n  schemas:\n    HushType: {type: object, x-internal: true, enum: [hush], properties: {hush: {type: string}}}\n    Two: {type: object, properties: {hush: {type: string}}}\n    Way: {$$ref: '#/components/schemas/Two', x-internal: true}\n    Open: {type: object, properties: {fine: {type: string}, hushField: {type: string, x-internal: true}}}\nx-shared:\n  Planet: {type: object, properties: {hush: {type: string, x-internal: true, description: hush}}}\n  example: {Moon: {type: object, properties: {hush: {type: string, x-internal: true}}}}\n")
+        let place = api_place(s, "/api/", Map.new())
+        let r = ApiReader.new()
+        let all = ""
+        for op in s.ops {
+            let page = s.endpoint_page(op, place, mut r)
+            all.push("${page.html}${page.markdown}${page.words}")
+        }
+        let start = s.start_part(place, false, "", mut r)
+        let left: u64 = if path.contains("hushOne") || path.contains("pathItems") { 0 } else { 1 }
+        assert "$what: ${ascii_lower("$all${start.html}${start.markdown}").contains("hush")} ${s.internal} ${r.problems.len()} ${s.ops.len()}" == "$what: false true 0 $left"
+    }
+}
+
+test "openapi: an example never has the fields of an internal type, wherever it is written" {
+    let open = "{$$ref: '#/components/schemas/Pub'}"
+    let hush = "{$$ref: '#/components/schemas/Secret'}"
+    for schema in ["{allOf: [$open, $hush]}", "{oneOf: [$open, $hush]}", "{anyOf: [$hush, $open]}", "{type: object, additionalProperties: $hush}", "{type: object, properties: {p: {type: string}}, patternProperties: {a: $hush}}", "{type: array, items: {allOf: [$open, $hush]}}", "{type: object, properties: {deep: {allOf: [$open, $hush]}}}", "{$$ref: '#/components/schemas/Both'}"] {
+        // `id` is a field of an open type too, and the value of each is a word to look for.
+        let value = "{p: a, id: hush, masterkey: hush, deep: {id: hush, masterkey: hush}, more: {id: hush}}"
+        for (beside, within) in [(", example: $value", ""), (", examples: {a: {value: $value}}", ""), ("", ", example: $value"), ("", ", default: $value"), ("", ", enum: [$value]")] {
+            let s = spec_of("openapi: 3.1.0\npaths:\n  /a:\n    post:\n      requestBody: {content: {application/json: {schema: {allOf: [$schema]$within}$beside}}}\n      parameters: [{name: q, in: query, required: true, schema: {allOf: [$schema]$within}$beside}]\n      responses: {'200': {description: x, content: {application/json: {schema: {allOf: [$schema]$within}$beside}}}}\ncomponents:\n  schemas:\n    Pub: {type: object, properties: {p: {type: string}}}\n    Other: {type: object, properties: {id: {type: string}}}\n    Secret: {type: object, x-internal: true, properties: {id: {type: string}, masterkey: {type: string}}}\n    Both: {allOf: [$open, $hush]}\n")
+            let r = ApiReader.new()
+            let page = s.endpoint_page(s.ops[0], api_place(s, "/api/", Map.new()), mut r)
+            let all = "${page.html}${page.markdown}${page.words}"
+            assert "$schema$beside$within ${all.contains("hush")} ${all.contains("masterkey")} ${all.contains("Secret")}" == "$schema$beside$within false false false"
+        }
+    }
+    // Without an internal part, a written example stays as it is.
+    let s = spec_of("openapi: 3.1.0\npaths: {/a: {get: {responses: {'200': {description: x, content: {application/json: {schema: $open, example: {p: mine}}}}}}}}\ncomponents: {schemas: {Pub: {type: object, properties: {p: {type: string}}}, Secret: {x-internal: true, properties: {p: {type: string}, k: {type: string}}}}}\n")
+    let r = ApiReader.new()
+    assert s.endpoint_page(s.ops[0], api_place(s, "/api/", Map.new()), mut r).markdown.contains("\"p\": \"mine\"")
+    assert s.secrets.contains("k") && !s.secrets.contains("p")
+    // What stands in a hidden endpoint takes nothing from the others.
+    let other = spec_of("openapi: 3.1.0\npaths:\n  /a: {get: {responses: {'200': {description: x, content: {application/json: {schema: {type: object}, example: {status: ok, n: 1}}}}}}}\n  /b: {post: {x-internal: true, requestBody: {content: {application/json: {schema: {type: object, properties: {status: {type: string}}}}}}}}\n")
+    assert other.endpoint_page(other.ops[0], api_place(other, "/api/", Map.new()), mut r).markdown.contains("\"status\": \"ok\"")
+}
+
+test "openapi: a field with the name `items` or `schema` hides only itself" {
+    let s = spec_of("openapi: 3.0.0\npaths: {/a: {get: {responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {items: {$$ref: '#/components/schemas/Hush'}, schema: {$$ref: '#/components/schemas/Hush'}, fine: {type: string}}}}}}}}}}\ncomponents: {schemas: {Hush: {x-internal: true, type: string}}}\n")
+    let r = ApiReader.new()
+    let page = s.endpoint_page(s.ops[0], api_place(s, "/api/", Map.new()), mut r)
+    assert page.html.contains("<code>fine</code>") && !page.html.contains("<code>items</code>") && !page.html.contains("<code>schema</code>")
+}
+
+test "openapi: a path that leads to another file or to nothing is a problem, not a gap" {
+    for (ref, says) in [("./paths/a.yaml", "is in another file"), ("#/components/pathItems/nope", "which is not in it")] {
+        let s = spec_of("openapi: 3.1.0\npaths: {/a: {$$ref: '$ref'}, /b: {get: {}}}\n")
+        let r = ApiReader.new()
+        let _ = s.start_part(api_place(s, "/", Map.new()), false, "", mut r)
+        assert s.ops.len() == 1u64 && r.problems.len() == 1u64 && r.problems[0].contains(ref) && r.problems[0].contains(says)
+    }
+}
+
+test "openapi: a map takes in others with `<<`, and its own values win" {
+    let s = spec_of("openapi: 3.0.0\nx-a: &a {summary: Shared, tags: [one]}\nx-b: &b {summary: Later, deprecated: true}\npaths:\n  /x: {get: {<<: *a}, put: {<<: [*a, *b], summary: Own}}\n  /y: {get: &loop {summary: Loop, <<: *loop}}\n")
+    let lines: Vec<str> = Vec.new()
+    for op in s.ops { lines.push("${op.title} ${s.groups[op.group].name} ${s.flag(op.node, "deprecated")}") }
+    assert lines[0u64..2u64].to_vec() == ["Shared one false", "Own one true"]
+}
+
+test "openapi: names that are also words of OpenAPI hide nothing else" {
+    let s = spec_of("openapi: 3.0.0\npaths:\n  /a:\n    get:\n      parameters: [{$$ref: '#/components/parameters/page'}]\n      responses: {'200': {description: x, headers: {items: {x-internal: true, schema: {type: string}}, X-Pub: {schema: {type: string}}}, content: {application/json: {schema: {type: object, properties: {content: {type: object, properties: {schema: {type: string, x-internal: true}, shown1: {type: string}}}, headers: {type: object, properties: {schema: {type: string, x-internal: true}, shown2: {type: string}}}, parameters: {type: object, properties: {schema: {type: string, x-internal: true}, shown3: {type: string}}}}}}}}}\ncomponents: {parameters: {items: {name: hush, in: query, x-internal: true}, page: {name: page, in: query, schema: {type: integer}}}}\n")
+    let r = ApiReader.new()
+    let page = s.endpoint_page(s.ops[0], api_place(s, "/api/", Map.new()), mut r)
+    for name in ["page", "X-Pub", "content", "headers", "parameters", "shown1", "shown2", "shown3"] { assert page.html.contains("<code>$name</code>") }
+    assert !page.html.contains("<code>schema</code>") && !page.html.contains("hush") && r.problems.is_empty()
+}
+
+test "openapi: an example goes only when it has an internal field in it" {
+    let s = spec_of("openapi: 3.0.0\ncomponents: {schemas: {A: {type: object, properties: {id: {type: string, x-internal: true}}}, B: {type: string, enum: ['id:1']}}}\n")
+    for text in ["Madrid", "valid", "https://example.com/video", "id", "paid: yes", "grid=1", "an id of a thing"] { assert !s.tells(text) }
+    let r = ApiReader.new()
+    assert s.schema_example(s.point("#/components/schemas/B") ?? s.root, .Answer, mut r) == "\"id:1\""
+    for text in ["id=1", "{\"id\": 1}", "{\\\"id\\\": 1}", "<id>1</id>", "a=1&id=2", "id : 3"] { assert s.tells(text) }
+}
+
+test "openapi: maps that take in each other a million times end soon" {
+    let text = "openapi: 3.0.0\nx-a: &a {summary: Deep}\n"
+    let before = "a"
+    for name in ["b", "c", "d", "e", "f", "g", "h"] {
+        text.push("x-$name: &$name {$name: 1, <<: [")
+        for i in 0u64..80u64 { text.push("${if i > 0u64 { ", " } else { "" }}*$before") }
+        text.push("]}\n")
+        before = name.clone()
+    }
+    text.push("paths: {/a: {get: {<<: *h}}}\n")
+    assert spec_of(text).ops[0].title == "Deep"
+}
+
+test "openapi: internal types inside each other a million times end soon" {
+    let text = "openapi: 3.0.0\npaths: {/a: {get: {}}}\ncomponents:\n  schemas:\n    a: &a {x-internal: true, type: string}\n"
+    let before = "a"
+    for name in ["b", "c", "d", "e", "f", "g", "h"] {
+        text.push("    $name: &$name {allOf: [")
+        for i in 0u64..40u64 { text.push("${if i > 0u64 { ", " } else { "" }}{type: array, items: *$before}") }
+        text.push("]}\n")
+        before = name.clone()
+    }
+    assert spec_of(text).types.is_empty()
+    // One open part at the bottom opens them all.
+    assert spec_of(text.replace("x-internal: true, ", "").replace("paths:", "x-internal: false\npaths:")).types.len() == 8u64
+}

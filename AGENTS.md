@@ -44,6 +44,7 @@ Never edit what is on the right. Edit the source, run the script, and commit bot
 - **Escaping holds.** Raw HTML in Markdown stays escaped unless the site opts in. JSON-LD values use `{{ value | json | replace("<", "\\u003c") | safe }}`. Every write route of the editor goes through its Host, Origin, and header check.
 - **People's files are safe.** Builds prune only what the manifest says redpen wrote. Keep unknown frontmatter fields. Never delete posts, images, or originals to make a build pass, and ask before `redpen remove` or a `--force` cleanup.
 - **Sites keep working until 1.0.** What works in one 0.x release works in every later one: settings, fields, template values, commands, and addresses. Renaming something means that the old name stays. Don't mark a commit as breaking. `docs/releasing.md` says more.
+- **Problems are loud,** even if that is not convenient. What can't be done as asked stops the build and `check` with a message that says what to correct; it never leaves something out without a word. Where that would stop a site that builds today, the user decides.
 - **Drafts** are in no output unless `--drafts` or `drafts: true` says so.
 - **Git:** Conventional Commits. The title of a pull request is one too: with squash merging it becomes the commit on `main`, and decides the version and the release notes. Commit, force-push, rewrite history, or delete branches only when the user asks.
 - `docs/roadmap.md` is the plan. `docs/roadmap-v2.md`, `docs/roadmap-v3.md`, and `research_notes/` are history: don't work from them.

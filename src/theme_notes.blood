@@ -70,6 +70,7 @@ const THEME_NOTES: str = r#"
 0.33.0 templates/post.html | Links to the categories of the post, on sites with `categories_path`.
 0.33.0 templates/tag.html templates/partials/nav-links.html | The link to all tags follows `tags_path`.
 0.35.0 static/style.css templates/partials/styles.html | Footnotes have small numbers, and the notes stand below a line at the end of the page.
+- templates/partials/docs-sidebar.html | The menu shows the method of each endpoint, such as GET, when a docs page shows an API.
 "#
 
 /// The notes about `path` in `release`.

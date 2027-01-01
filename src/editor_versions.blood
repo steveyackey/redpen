@@ -99,7 +99,7 @@ priv fn open_at(p: Preview) -> u64 { set_index(open_site(p), p.docs_version) ?? 
 /// lacks are not among them, though the site shows the originals there. A change leaves all other docs alone.
 priv fn open_docs(p: Preview, i: u64) -> Vec<Doc> {
     let b = site_at(p, i)
-    docs_beside(b, set_index(b, p.docs_version) ?? 0u64).filter(|d| d.stand_in.is_empty())
+    docs_beside(b, set_index(b, p.docs_version) ?? 0u64).filter(|d| d.stand_in.is_empty() && !is_made(d))
 }
 
 /// What the menu of versions shows: each name with its folder, the current one first. Empty without versions.

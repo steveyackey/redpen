@@ -1,0 +1,89 @@
+/// `redpen new api openapi.yaml`: a page in the docs that shows an API.
+namespace redpen
+
+struct NewApi {
+    /// The page, from the top of the site.
+    file: str
+    /// The OpenAPI file, as the page names it.
+    openapi: str
+    title: str
+    url: str
+    endpoints: u64
+}
+
+/// `path` as seen from the folder `root`, both as they were typed. Nothing when the two can't be compared.
+priv fn path_from_root(root: str, path: str) -> Option<str> {
+    let (top, file) = (normal_path(root), normal_path(path))
+    if top.starts_with("/") != file.starts_with("/") || top.starts_with("..") || top.contains(":") || file.contains(":") { return .None }
+    let a: Vec<str> = Vec.new()
+    for part in top.split("/") { if !part.is_empty() { a.push(part.clone()) } }
+    let b: Vec<str> = Vec.new()
+    for part in file.split("/") { if !part.is_empty() { b.push(part.clone()) } }
+    let same: u64 = 0u64
+    while same < a.len() && same < b.len() && a[same] == b[same] { same += 1u64 }
+    .Some("${std.text.repeat("../", a.len() - same)}${std.text.join(b.slice(same, b.len()), "/")}")
+}
+
+/// `path` with `/` between its parts, and without `.` and `..` where that is possible.
+priv fn normal_path(path: str) -> str {
+    let plain = path.replace("\\", "/")
+    let whole = path_beyond("", plain)
+    if plain.starts_with("/") { "/$whole" } else { whole }
+}
+
+priv fn new_api(root: str, path: str) -> Result<NewApi, str> needs { std.sys.Fs, std.tasks.Tasks } {
+    if path.starts_with("https://") || path.starts_with("http://") { return .Err("redpen reads the OpenAPI file from disk. Download $path first, and name the file") }
+    if !is_spec_name(normal_path(path)) { return .Err("`$path` is no OpenAPI file: its name has to end in .yaml, .yml, or .json") }
+    try {
+        let cfg = load_config(root)?
+        let given = path_from_root(root, path)
+        // From another folder, people name the file as the site sees it.
+        let rel = if given is .Some(r) && std.sys.Fs.exists("$root/$r")? { r.clone() } else if !path.starts_with("/") && std.sys.Fs.exists("$root/$path")? { path_beyond("", path) } else if std.sys.Fs.exists(path)? {
+            return .Err("redpen can't tell how to get from the site to `$path`. Go to the folder of the site, and name the file with a path from there")
+        } else { return .Err("there is no file `$path`") }
+        let api = read_api(root, rel, .None)
+        if !api.problems.is_empty() { return .Err("`$rel` has a mistake to correct first: ${api.problems[0]}") }
+        let .Some(s) = api.spec else { return .Err("`$rel` can't be read") }
+        for d in load_all_docs(root, cfg, TemplateSet.new())? { if api_path(cfg, d) is .Some(there) && there == rel { return .Err("`${doc_file(cfg, d)}` shows `$rel` already") } }
+        let info = s.at(s.root, "info") ?? s.root
+        let title = plain_line(s.text(info, "title"), false)
+        if title.is_empty() { title = "API" }
+        let slug = "api"
+        if std.sys.Fs.exists("$root/${cfg.docs_dir}/api")? || std.sys.Fs.exists("$root/${cfg.docs_dir}/api.md")? { slug = slugify(title) }
+        if slug.is_empty() || safe_rel_path(slug) is .None { return .Err("there is a page about an API in `${cfg.docs_dir}/api` already") }
+        let file = "${cfg.docs_dir}/$slug/index.md"
+        if std.sys.Fs.exists("$root/$file")? || std.sys.Fs.exists("$root/${cfg.docs_dir}/$slug.md")? { return .Err("`${cfg.docs_dir}/$slug` is there already") }
+        let named = if rel.starts_with("../") { "${std.text.repeat("../", std.text.count(file, "/"))}$rel" } else { "/$rel" }
+        let about = excerpt_from_markdown(api_markdown(s.text(info, "summary")), LEAD_LEN)
+        if about.is_empty() { about = excerpt_from_markdown(api_markdown(s.text(info, "description")), LEAD_LEN) }
+        std.sys.Fs.make_dir_all("$root/${cfg.docs_dir}/$slug")?
+        std.sys.write_text("$root/$file", "---\ntitle: ${scaffold_yaml_quote(title)}\ndescription: ${scaffold_yaml_quote(about)}\nsection_title: ${scaffold_yaml_quote(title)}\nsidebar_label: Overview\norder: 1\nopenapi: ${scaffold_yaml_quote(named)}\n---\n")?
+        .Ok(NewApi { file: file, openapi: named, title: title, url: "/${place_prefix(cfg, DocPlace { kind: .Doc, version: "", lang: "" })}/$slug/", endpoints: s.ops.len() })
+    } catch {
+        std.sys.IoError { kind, path: at } => .Err(cli_io_message(kind, at)),
+        std.Malformed { at } => .Err("malformed input at byte $at"),
+        yaml.Error { line, col, msg, .. } => .Err(yaml_error_text(line, col, msg)),
+    }
+}
+
+priv fn cmd_new_api(names: Vec<str>, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    if names.is_empty() { return cli_usage_error("missing the OpenAPI file for `new api`, such as `redpen new api openapi.yaml`. For a site in a folder of that name, run `redpen new ./api`") }
+    if names.len() > 2u64 { return cli_usage_error("unexpected argument `${names[2]}` for `new api`") }
+    let done = match new_api(if names.len() == 2u64 { names[1].clone() } else { "." }, names[0]) {
+        .Ok(made) => made,
+        .Err(why) => return cli_fail(json, why),
+    }
+    if json {
+        let m: Map<str, Value> = Map.new()
+        m.insert("ok", Value.Bool(true))
+        m.insert("file", Value.Str(done.file.clone()))
+        m.insert("openapi", Value.Str(done.openapi.clone()))
+        m.insert("title", Value.Str(done.title.clone()))
+        m.insert("url", Value.Str(done.url.clone()))
+        m.insert("endpoints", Value.UInt(done.endpoints))
+        cli_print("${value_json(Value.Map(m))}\n")
+        return 0u8
+    }
+    cli_print("created ${done.file}\nIt shows the ${done.endpoints} endpoints in ${done.openapi} at ${done.url}. Write an introduction in it if you like: until then, readers see the description from the OpenAPI file.\n")
+    0u8
+}

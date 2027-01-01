@@ -79,7 +79,7 @@ priv fn find_text(p: Preview, query: str, most: u64) -> Reply needs { std.sys.Fs
                 if best.len() >= most { break }
                 if i % TEXTS_AT_ONCE == 0u64 { texts = texts_with(p, docs[i..std.num.min(i + TEXTS_AT_ONCE, docs.len())], words) }
                 let d = docs[i]
-                if is_html_doc(d) || !d.stand_in.is_empty() { continue }
+                if is_html_doc(d) || is_made(d) || !d.stand_in.is_empty() { continue }
                 let (text, readable) = texts[i % TEXTS_AT_ONCE].clone()
                 if !readable { unread.push(Value.Str(doc_file(p.cfg, d))) }
                 let .Some(body) = text else { continue }

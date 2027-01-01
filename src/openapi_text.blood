@@ -1,0 +1,268 @@
+/// The descriptions in an OpenAPI file, which are Markdown that somebody else wrote.
+///
+/// Some have simple HTML in them, as those of Stripe do. That becomes the Markdown for the same thing, so
+/// that no tag of the file ever reaches a page: what is left of the HTML shows as text. Shortcodes are text too.
+namespace redpen
+
+/// Longer descriptions show their HTML as text: finding the end of each tag would take too long.
+const HTML_TEXT_BYTES: u64 = 262_144
+
+/// `text` with simple HTML as Markdown. All other tags stay as they are written.
+priv fn api_markdown(text: str) -> str {
+    let source = without_raw_marks(source_text(text.clone()))
+    if !source.contains("<") || source.len() > HTML_TEXT_BYTES { return source.trim().clone() }
+    let out = std.text.with_capacity(source.len())
+    // One entry for each open list: whether it has numbers.
+    let lists: Vec<bool> = Vec.new()
+    let i: u64 = 0u64
+    while i < source.len() {
+        if i == 0u64 || source.byte(i - 1u64) == '\n' {
+            if sc_skip_fence(source, i) is .Some(end) {
+                out.push(source[i..end])
+                i = end
+                continue
+            }
+        }
+        let b = source.byte(i)
+        if b == '`' {
+            let end = sc_skip_code_span(source, i)
+            out.push(source[i..end])
+            i = end
+            continue
+        }
+        if b != '<' {
+            let next = i + 1u64
+            while next < source.len() && source.byte(next) != '<' && source.byte(next) != '`' && source.byte(next - 1u64) != '\n' { next += 1u64 }
+            out.push(source[i..next])
+            i = next
+            continue
+        }
+        if source.matches_at(i, "<!--") {
+            i = (find_from(source, i, "-->") ?? source.len() - 3u64) + 3u64
+            continue
+        }
+        let (name, close, end) = simple_tag(source, i)
+        if name.is_empty() {
+            out.push("<")
+            i += 1u64
+            continue
+        }
+        i = push_simple_tag(source, name, close, i, end, mut lists, mut out)
+    }
+    // Paragraphs that held nothing.
+    while out.contains("\n\n\n") { out = out.replace("\n\n\n", "\n\n") }
+    out.trim().clone()
+}
+
+/// The name of the tag at `at` when it is a simple one, whether it closes, and where it ends.
+priv fn simple_tag(s: str, at: u64) -> (str, bool, u64) {
+    let i = at + 1u64
+    let close = i < s.len() && s.byte(i) == '/'
+    if close { i += 1u64 }
+    let from = i
+    while i < s.len() && i - from < 11u64 && (is_ascii_alpha(s.byte(i)) || is_ascii_digit(s.byte(i))) { i += 1u64 }
+    let name = ascii_lower(s[from..i])
+    let known = "p br strong b em i code pre a ul ol li h1 h2 h3 h4 h5 h6 div span sup sub u small"
+    if name.is_empty() || !known.split(" ").contains(name) || i >= s.len() || !(s.byte(i) == '>' || s.byte(i) == '/' || is_ws(s.byte(i))) { return ("", false, at) }
+    let end = raw_tag_end(s, from)
+    if end > s.len() || s.byte(end - 1u64) != '>' { return ("", false, at) }
+    (name, close, end)
+}
+
+/// Write what the tag from `at` to `end` means, and return where to go on.
+priv fn push_simple_tag(s: str, name: str, close: bool, at: u64, end: u64, mut lists: Vec<bool>, mut out: str) -> u64 {
+    let line = if name == "p" || name == "div" || name == "br" { out[line_from(out)..out.len()].clone() } else { "" }
+    // A row of a table is one line.
+    let row = line.trim().starts_with("|")
+    match name {
+        "p" | "div" => {
+            if row || (!lists.is_empty() && line.trim_end().ends_with(if close { " " } else { "-" })) { out.push(" ") } else if lists.is_empty() { out.push("\n\n") } else if close { out.push(" ") }
+            if row { end } else { std.text.skip_bytes(s, end, { b => is_ws(b) }) }
+        },
+        "br" => {
+            out.push(if row { " " } else { "\\\n" })
+            if row { end } else { std.text.skip_bytes(s, end, { b => b == ' ' || b == '\n' }) }
+        },
+        "strong" | "b" => {
+            out.push("**")
+            end
+        },
+        "em" | "i" => {
+            out.push("*")
+            end
+        },
+        "ul" | "ol" => {
+            if close {
+                let _ = try lists.pop()
+                if lists.is_empty() { out.push("\n\n") }
+            } else {
+                if lists.is_empty() { out.push("\n\n") }
+                lists.push(name == "ol")
+            }
+            std.text.skip_bytes(s, end, { b => is_ws(b) })
+        },
+        "li" => {
+            if !close {
+                let depth = std.num.min(std.num.max(lists.len(), 1u64), 6u64)
+                if !out.is_empty() && !out.ends_with("\n") { out.push("\n") }
+                out.push(std.text.repeat("   ", depth - 1u64))
+                out.push(if !lists.is_empty() && lists[lists.len() - 1u64] { "1. " } else { "-  " })
+            }
+            std.text.skip_bytes(s, end, { b => is_ws(b) })
+        },
+        "code" => {
+            let .Some(stop) = tag_close(s, end, close, "</code>") else { return end }
+            let code = decode_entities(toc_strip_tags(s[end..stop].clone())).replace("\n", " ")
+            if !code.trim().is_empty() { out.push(code_text(code)) }
+            stop + 7u64
+        },
+        "pre" => {
+            let .Some(stop) = tag_close(s, end, close, "</pre>") else { return end }
+            let code = decode_entities(toc_strip_tags(s[end..stop].clone()))
+            let fence = code_fence(code, 3u64)
+            out.push("\n\n$fence\n${trim_newlines(code)}\n$fence\n\n")
+            stop + 6u64
+        },
+        "a" => {
+            let .Some(stop) = tag_close(s, end, close, "</a>") else { return end }
+            let href = decode_entities(toc_attr_value(s[at + 2u64..end - 1u64], "href") ?? "").trim().clone()
+            let label = api_markdown(s[end..stop].clone()).replace("\n", " ")
+            if href.is_empty() || href.contains("<") || href.contains(">") || href.contains("\n") { out.push(label) } else { out.push("[$label](<$href>)") }
+            stop + 4u64
+        },
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+            out.push("\n\n")
+            if !close { out.push("${std.text.repeat("#", (name.byte(1u64) - '0').to_u64())} ") }
+            std.text.skip_bytes(s, end, { b => is_ws(b) })
+        },
+        _ => end,
+    }
+}
+
+priv fn line_from(s: str) -> u64 {
+    let at = s.len()
+    while at > 0u64 && s.byte(at - 1u64) != '\n' { at -= 1u64 }
+    at
+}
+
+priv fn trim_newlines(s: str) -> str { s.trim_bytes({ b => b == '\n' }) }
+
+/// Where the tag that opened before `from` closes. `None` for one that only closes.
+priv fn tag_close(s: str, from: u64, close: bool, wanted: str) -> Option<u64> { if close { .None } else { find_from(s, from, wanted) } }
+
+/// Render a description. `level` is that of its first headings, or 0 where there is no place for headings.
+/// `links` has the addresses for the ways in which descriptions name other parts of the file.
+priv fn api_html(markdown: str, level: u64, links: Map<str, str>) -> str {
+    if markdown.is_empty() { return "" }
+    let opts = md.Options.gfm()
+    opts.heading_ids = level > 0u64
+    opts.unsafe_html = false
+    settle_api_html(highlight_code_blocks(md.to_html_with(markdown, opts)), level, links)
+}
+
+/// Move the headings to `level`, and take out links and images that lead nowhere from this page.
+priv fn settle_api_html(html: str, level: u64, links: Map<str, str>) -> str {
+    let first: u64 = 6u64
+    for n in 1u64..7u64 {
+        if html.contains("<h$n ") || html.contains("<h$n>") {
+            first = n
+            break
+        }
+    }
+    let shift = if level > first { level - first } else { 0u64 }
+    let out = std.text.with_capacity(html.len() + 64u64)
+    let done: u64 = 0u64
+    let dropped = false
+    while find_from(html, done, "<") is .Some(at) {
+        let end = (find_from(html, at, ">") ?? break) + 1u64
+        out.push(html[done..at])
+        done = end
+        let tag = html[at..end].clone()
+        let close = tag.starts_with("</")
+        let name_at: u64 = if close { 2u64 } else { 1u64 }
+        if tag.len() > name_at + 1u64 && tag.byte(name_at) == 'h' && tag.byte(name_at + 1u64) >= '1' && tag.byte(name_at + 1u64) <= '6' {
+            if level == 0u64 {
+                out.push(if close { "</strong></p>" } else { "<p><strong>" })
+                continue
+            }
+            let to = std.num.min(6u64, (tag.byte(name_at + 1u64) - '0').to_u64() + shift)
+            out.push("${tag[0u64..name_at + 1u64]}$to${tag[name_at + 2u64..tag.len()]}")
+        } else if tag.starts_with("<a ") {
+            let href = decode_entities(toc_attr_value(tag[2u64..tag.len() - 1u64], "href") ?? "")
+            let there = api_href(href, links)
+            dropped = there.is_empty()
+            if !dropped { out.push(if there == href { tag } else { "<a href=\"${escape_html(there)}\">" }) }
+        } else if tag == "</a>" {
+            if !dropped { out.push(tag) }
+            dropped = false
+        } else if tag.starts_with("<img ") {
+            let src = decode_entities(toc_attr_value(tag[4u64..tag.len() - 1u64], "src") ?? "")
+            if api_href(src, Map.new()).is_empty() { out.push(escape_html(decode_entities(toc_attr_value(tag[4u64..tag.len() - 1u64], "alt") ?? ""))) } else { out.push(tag) }
+        } else { out.push(tag) }
+    }
+    out.push(html[done..html.len()])
+    out
+}
+
+/// The same for the Markdown of a page: links lead where those of the page do.
+priv fn settle_api_markdown(text: str, links: Map<str, str>) -> str {
+    // What to put in place of which bytes. A picture can stand in the label of a link.
+    let edits: Vec<(u64, u64, str)> = Vec.new()
+    for (from, to) in link_spots(text) {
+        let href = decode_entities(text[from..to].clone())
+        let there = api_href(href, links)
+        if there == href { continue }
+        if there.is_empty() && inline_link(text, from, to) is .Some((start, label_end, end)) {
+            edits.push((start, start + (if text.byte(start) == '!' { 2u64 } else { 1u64 }), ""))
+            edits.push((label_end, end, ""))
+        } else if !there.is_empty() { edits.push((from, to, there)) } else if text[0u64..from].ends_with(": ") {
+            // A definition, such as `[name]: address`.
+            edits.push((from, to, "#"))
+        }
+    }
+    edits.sort_by { a, b => a.0.cmp(b.0) }
+    let out = std.text.with_capacity(text.len() + 64u64)
+    let done: u64 = 0u64
+    for (from, to, put) in edits {
+        if from < done { continue }
+        out.push(text[done..from])
+        out.push(put)
+        done = to
+    }
+    out.push(text[done..text.len()])
+    out
+}
+
+/// Where the link `[label](href "title")` or image with its address from `from` to `to` starts, where its
+/// label ends, and where it ends.
+priv fn inline_link(s: str, from: u64, to: u64) -> Option<(u64, u64, u64)> {
+    let framed = from > 0u64 && s.byte(from - 1u64) == '<'
+    let open = if framed { from - 1u64 } else { from }
+    if open < 3u64 || s.byte(open - 1u64) != '(' || s.byte(open - 2u64) != ']' { return .None }
+    let end = s.skip_bytes(if framed { to + 1u64 } else { to }, { b => is_ws(b) })
+    if end < s.len() && (s.byte(end) == '"' || s.byte(end) == '\'' || s.byte(end) == '(') {
+        let mark = if s.byte(end) == '(' { ')' } else { s.byte(end) }
+        end += 1u64
+        while end < s.len() && s.byte(end) != mark { end += if s.byte(end) == '\\' { 2u64 } else { 1u64 } }
+        end = s.skip_bytes(std.num.min(end + 1u64, s.len()), { b => is_ws(b) })
+    }
+    if end >= s.len() || s.byte(end) != ')' { return .None }
+    let deep: u64 = 1u64
+    let at = open - 2u64
+    while at > 0u64 && deep > 0u64 {
+        at -= 1u64
+        if at > 0u64 && s.byte(at - 1u64) == '\\' { continue }
+        if s.byte(at) == ']' { deep += 1u64 } else if s.byte(at) == '[' { deep -= 1u64 }
+    }
+    if deep > 0u64 { return .None }
+    .Some((if at > 0u64 && s.byte(at - 1u64) == '!' { at - 1u64 } else { at }, open - 2u64, end + 1u64))
+}
+
+/// Where a link in a description leads, or nothing: a path without a `/` in front is meant from a page that
+/// is not ours, and a part of the file has a page only when it is an endpoint or a group.
+priv fn api_href(href: str, links: Map<str, str>) -> str {
+    if href.starts_with("#") { return links.lookup(percent_decode(href)) ?? "" }
+    let low = ascii_lower(href)
+    for scheme in ["https://", "http://", "mailto:", "tel:"] { if low.starts_with(scheme) { return href.clone() } }
+    if href.starts_with("/") && !href.starts_with("//") { href.clone() } else { "" }
+}

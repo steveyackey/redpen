@@ -150,13 +150,14 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     }
     let sections: Vec<Value> = Vec.new()
     for s in b.sets[at].sections {
+        if s.rank > 0u64 { continue }
         let m: Map<str, Value> = Map.new()
         m.insert("slug", Value.Str(s.slug.clone()))
         m.insert("title", Value.Str(s.title.clone()))
         sections.push(Value.Map(m))
-        for d in s.pages { if seen.insert(d.source.clone()) { docs.push(doc_entry(p, d, originals)) } }
+        for d in s.pages { if !is_made(d) && seen.insert(d.source.clone()) { docs.push(doc_entry(p, d, originals)) } }
     }
-    for d in b.sets[at].docs { if seen.insert(d.source.clone()) { docs.push(doc_entry(p, d, originals)) } }
+    for d in b.sets[at].docs { if !is_made(d) && seen.insert(d.source.clone()) { docs.push(doc_entry(p, d, originals)) } }
     let m: Map<str, Value> = Map.new()
     m.insert("title", Value.Str(p.cfg.title.clone()))
     m.insert("at", Value.Str(p.site.path.at.clone()))

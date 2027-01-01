@@ -21,6 +21,7 @@ These guides cover the work after your first build: writing Markdown, editing te
 | [Your own components](components.md) | Templates as shortcodes, fields, editor forms |
 | [Templates](templates.md) | Template syntax, inheritance, includes, default theme layout, JSON-LD escaping |
 | [Docs sites](docs-sites.md) | Folders as sections, ordering, sidebar, breadcrumbs, TOC, prev/next pager |
+| [API docs](api-docs.md) | Pages for each endpoint of an API, from its OpenAPI file |
 | [Docs versions](versions.md) | The docs of older releases beside the current ones |
 | [Translations](translations.md) | A site in several languages, one page at a time |
 | [Blogs](blogs.md) | Posts, pagination, tags, topics, archives, related posts, series |

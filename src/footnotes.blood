@@ -505,7 +505,7 @@ priv fn note_problems(body: str, unsafe_html: bool, ts: TemplateSet) -> Vec<str>
 priv fn footnote_warnings(b: SiteBuild) -> Vec<AuditWarning> {
     let out: Vec<AuditWarning> = Vec.new()
     for d in site_docs(b) {
-        if !d.stand_in.is_empty() || is_html_doc(d) { continue }
+        if !d.stand_in.is_empty() || is_html_doc(d) || is_made(d) { continue }
         for why in note_problems(d.body, b.cfg.allow_raw_html || value_bool_or(d.extra, "raw_html", false), b.ts) { warn_once(mut out, why, doc_file(b.cfg, d)) }
     }
     for i in 0..b.languages.len() { out.append_move(footnote_warnings(b.languages[i])) }

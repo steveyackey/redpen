@@ -1,0 +1,396 @@
+/// The fields of requests, answers, and types, as readers see them.
+///
+/// A type inside a type inside a type would make pages of thousands of fields: some of Stripe's have 10,000 at
+/// the fourth level. So a named type that lies deeper than two levels is a link to its own page.
+namespace redpen
+
+struct ApiField {
+    name: str
+    /// `string, date-time`, `Planet[]`, or `integer | null`.
+    kind: str
+    /// The named type whose page has the fields, when they are not here.
+    link: str
+    required: bool
+    /// Keys of `ui` words: `api_deprecated`, `api_read_only`, `api_write_only`.
+    marks: Vec<str>
+    about: str
+    /// What it is when it is left out, as JSON or plain text.
+    default: str
+    values: Vec<str>
+    /// `minimum: 1` and the like, in the words of the file.
+    limits: Vec<str>
+    children: Vec<ApiField>
+    /// The children are the types that it can have, not its fields.
+    choice: bool
+}
+
+/// What a page takes from the file while it is made.
+struct ApiReader {
+    problems: Vec<str>
+    /// The named types that the page has links to.
+    linked: Vec<str>
+    /// How many more fields the page may have.
+    room: u64
+    /// The named types around the field that is read, so that none is shown inside itself.
+    open: Vec<str>
+    /// Named types from this level on are links.
+    levels: u64
+    /// How many more types may be looked at. A small file can name one part many times inside itself.
+    steps: u64
+    /// Whether something is missing for lack of room.
+    cut: bool
+}
+
+const PAGE_FIELDS: u64 = 4000
+const PAGE_TYPES: u64 = 200_000
+const FIELD_LEVELS: u64 = 2
+/// Of values that a field can have, such as all currencies.
+const FIELD_VALUES: u64 = 200
+/// For types without a name inside each other.
+const DEEPEST_FIELD: u64 = 12
+
+fn ApiReader.new(levels: u64 = FIELD_LEVELS) -> ApiReader { ApiReader { problems: Vec.new(), linked: Vec.new(), room: PAGE_FIELDS, open: Vec.new(), levels: levels, steps: PAGE_TYPES, cut: false } }
+
+/// A schema with all parts of its `allOf` in one.
+struct Shape {
+    kinds: Vec<str>
+    format: str
+    props: Vec<(str, yaml.NodeId)>
+    required: Set<str>
+    /// The type of the entries of a list.
+    item: Option<yaml.NodeId>
+    /// The type of fields with any name.
+    extra: Option<yaml.NodeId>
+    choices: Vec<yaml.NodeId>
+    nullable: bool
+    /// The node with each other key, the outermost first.
+    parts: Vec<yaml.NodeId>
+}
+
+/// What the schema `id` is, and its name when it has one.
+fn Spec.shape(s: Spec, id: yaml.NodeId, mut r: ApiReader) -> (Shape, str) {
+    let out = Shape { kinds: Vec.new(), format: "", props: Vec.new(), required: Set.new(), item: .None, extra: .None, choices: Vec.new(), nullable: false, parts: Vec.new() }
+    if r.steps == 0u64 {
+        r.cut = true
+        return (out, "")
+    }
+    let (at, name) = s.follow(id, mut r.problems)
+    if at != s.real(id) { out.parts.push(s.real(id)) }
+    s.add_part(at, mut out, mut r, 0u64)
+    // A type is often put in an `allOf` alone, to give it another description.
+    if name.is_empty() && s.at(at, "properties") is .None {
+        let parts = s.items_at(at, "allOf")
+        if parts.len() == 1u64 { name = s.follow(parts[0], mut r.problems).1 }
+    }
+    (out, name)
+}
+
+fn Spec.add_part(s: Spec, id: yaml.NodeId, mut out: Shape, mut r: ApiReader, depth: u64) {
+    if out.parts.contains(id) || depth > REF_HOPS || out.parts.len() > 200u64 { return }
+    out.parts.push(id)
+    if r.steps == 0u64 {
+        r.cut = true
+        return
+    }
+    r.steps -= 1u64
+    let types = s.items_at(id, "type")
+    if types.is_empty() && s.at(id, "type") is .Some(one) { types.push(one) }
+    for t in types {
+        let kind = s.scalar(t)
+        if kind == "null" { out.nullable = true } else if !kind.is_empty() && !out.kinds.contains(kind) { out.kinds.push(kind) }
+    }
+    if s.flag(id, "nullable") { out.nullable = true }
+    if out.format.is_empty() { out.format = s.text(id, "format") }
+    let before = out.props.len()
+    for (name, node) in s.pairs_at(id, "properties") {
+        let known: Option<u64> = .None
+        for i in 0..before { if out.props[i].0 == name { known = .Some(i) } }
+        if known is .Some(i) { out.props[i] = (name.clone(), node) } else { out.props.push((name.clone(), node)) }
+    }
+    for name in s.items_at(id, "required") { out.required.insert(s.scalar(name)) }
+    if out.item is .None { out.item = s.at(id, "items") }
+    if out.extra is .None && s.at(id, "additionalProperties") is .Some(more) && s.is_map(more) && s.doc.pair_count(more) > 0u64 { out.extra = .Some(more) }
+    for key in ["oneOf", "anyOf"] {
+        for one in s.items_at(id, key) {
+            if r.steps == 0u64 {
+                r.cut = true
+                break
+            }
+            r.steps -= 1u64
+            let (real, _) = s.follow(one, mut r.problems)
+            if s.text(real, "type") == "null" { out.nullable = true } else { out.choices.push(one) }
+        }
+    }
+    for part in s.items_at(id, "allOf") {
+        let (real, _) = s.follow(part, mut r.problems)
+        s.add_part(real, mut out, mut r, depth + 1u64)
+    }
+}
+
+/// The first text of `key` in the parts of a schema.
+fn Spec.part_text(s: Spec, shape: Shape, key: str) -> str {
+    for id in shape.parts {
+        let text = s.text(id, key)
+        if !text.is_empty() { return text }
+    }
+    ""
+}
+
+fn Spec.part_node(s: Spec, shape: Shape, key: str) -> Option<yaml.NodeId> {
+    let value = key == "example" || key == "examples" || key == "default" || key == "enum" || key == "const"
+    for id in shape.parts { if s.at(id, key) is .Some(found) && !(value && s.mixes(id)) { return .Some(found) } }
+    .None
+}
+
+/// How the type of a schema is written.
+fn Spec.kind_of(s: Spec, id: yaml.NodeId, mut r: ApiReader, depth: u64 = 0u64) -> str {
+    let (shape, name) = s.shape(id, mut r)
+    let kind = if !name.is_empty() { name.clone() } else { s.plain_kind(shape, mut r, depth) }
+    if shape.nullable && kind != "any" { "$kind | null" } else { kind }
+}
+
+fn Spec.plain_kind(s: Spec, shape: Shape, mut r: ApiReader, depth: u64) -> str {
+    if depth > 6u64 || r.steps == 0u64 { return "object" }
+    if shape.item is .Some(item) && (shape.kinds.is_empty() || shape.kinds.contains("array")) {
+        let inner = s.kind_of(item, mut r, depth + 1u64)
+        return if inner.contains(" | ") { "($inner)[]" } else { "$inner[]" }
+    }
+    if !shape.kinds.is_empty() {
+        let kind = std.text.join(shape.kinds, " | ")
+        return if shape.format.is_empty() || kind == "object" { kind } else { "$kind, ${shape.format}" }
+    }
+    if !shape.choices.is_empty() && shape.props.is_empty() {
+        let kinds: Vec<str> = Vec.new()
+        for one in shape.choices {
+            let kind = s.kind_of(one, mut r, depth + 1u64)
+            if kinds.contains(kind) { continue }
+            if kinds.len() == 6u64 {
+                kinds.push("…")
+                break
+            }
+            kinds.push(kind)
+        }
+        return std.text.join(kinds, " | ")
+    }
+    if !shape.props.is_empty() || shape.extra is .Some(_) { return "object" }
+    if s.part_node(shape, "enum") is .Some(_) || s.part_node(shape, "const") is .Some(_) { return "string" }
+    if shape.format.is_empty() { "any" } else { shape.format.clone() }
+}
+
+/// The field `name` with the schema `id`, and what is inside it.
+fn Spec.field(s: Spec, name: str, id: yaml.NodeId, required: bool, mut r: ApiReader, level: u64) -> ApiField {
+    let (shape, type_of) = s.shape(id, mut r)
+    let out = ApiField { name: name.clone(), kind: s.kind_of(id, mut r), link: "", required: required, marks: Vec.new(), about: api_markdown(s.part_text(shape, "description")), default: "", values: Vec.new(), limits: Vec.new(), children: Vec.new(), choice: false }
+    if is_true(s.part_text(shape, "deprecated")) { out.marks.push("api_deprecated") }
+    if is_true(s.part_text(shape, "readOnly")) { out.marks.push("api_read_only") }
+    if is_true(s.part_text(shape, "writeOnly")) { out.marks.push("api_write_only") }
+    if s.part_node(shape, "default") is .Some(value) && !s.tells(s.scalar(value)) { out.default = s.shown_value(value) }
+    let holder = s.values_of(shape, mut r)
+    for value in holder {
+        if out.values.len() == FIELD_VALUES {
+            out.values.push("…")
+            break
+        }
+        out.values.push(s.shown_value(value))
+    }
+    for key in ["minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength", "pattern", "minItems", "maxItems", "minProperties", "maxProperties"] {
+        let value = s.part_text(shape, key)
+        if !value.is_empty() { out.limits.push("$key: ${truncate_text(value, 200u64)}") }
+    }
+    if is_true(s.part_text(shape, "uniqueItems")) { out.limits.push("uniqueItems") }
+    s.add_inside(mut out, shape, type_of, mut r, level)
+    out
+}
+
+/// The values that a schema, or the entries of its list, can have.
+fn Spec.values_of(s: Spec, shape: Shape, mut r: ApiReader) -> Vec<yaml.NodeId> {
+    if s.part_node(shape, "enum") is .Some(list) { return s.items(list) }
+    if s.part_node(shape, "const") is .Some(one) { return [one] }
+    if shape.item is .Some(item) {
+        let (inner, _) = s.shape(item, mut r)
+        if s.part_node(inner, "enum") is .Some(list) { return s.items(list) }
+    }
+    Vec.new()
+}
+
+/// A value as readers see it: texts without quotes.
+fn Spec.shown_value(s: Spec, id: yaml.NodeId) -> str {
+    if s.doc.kind(id) is .Scalar && !(s.doc.scalar_style(id) is .Plain) {
+        let text = s.scalar(id)
+        return if text.is_empty() { "\"\"" } else { text }
+    }
+    let out = ""
+    s.push_json(mut out, id, "", 0u64)
+    out = out.replace("\n", " ")
+    if s.doc.kind(id) is .Scalar && out.starts_with("\"") { s.scalar(id) } else { out }
+}
+
+/// Put what is inside a type into `out`: its fields, the types it can be, or a link to its own page.
+fn Spec.add_inside(s: Spec, mut out: ApiField, shape: Shape, name: str, mut r: ApiReader, level: u64) {
+    // For a list, that is what its entries have.
+    if shape.item is .Some(item) && shape.props.is_empty() && shape.choices.is_empty() {
+        let around = !name.is_empty()
+        if around {
+            if r.open.contains(name) { return }
+            r.open.push(name.clone())
+        }
+        let (inner, inner_name) = s.shape(item, mut r)
+        if r.open.len() < REF_HOPS { s.add_inside(mut out, inner, inner_name, mut r, level) }
+        if around { let _ = try r.open.pop() }
+        return
+    }
+    let has_more = !shape.props.is_empty() || shape.extra is .Some(_) || shape.choices.len() > 0u64
+    if !has_more { return }
+    if !name.is_empty() && (level >= r.levels || r.open.contains(name)) {
+        if !r.linked.contains(name) { r.linked.push(name.clone()) }
+        out.link = name.clone()
+        return
+    }
+    if level >= DEEPEST_FIELD { return }
+    if !name.is_empty() { r.open.push(name.clone()) }
+    out.children = s.fields_in(shape, mut r, level + 1u64)
+    if shape.props.is_empty() && !shape.choices.is_empty() {
+        // Types without fields say all in their names.
+        let options: Vec<ApiField> = Vec.new()
+        for one in shape.choices {
+            if r.room == 0u64 {
+                r.cut = true
+                break
+            }
+            r.room -= 1u64
+            options.push(s.field("", one, false, mut r, level + 1u64))
+        }
+        if options.len() == 1u64 {
+            let only = options[0].clone()
+            out.children = only.children.clone()
+            out.link = only.link.clone()
+            out.choice = only.choice
+        } else if options.any(|f| !f.children.is_empty() || !f.link.is_empty() || !f.about.is_empty() || !f.values.is_empty()) {
+            out.children = options
+            out.choice = true
+        }
+    }
+    if !name.is_empty() { let _ = try r.open.pop() }
+}
+
+/// The fields of an object.
+fn Spec.fields_in(s: Spec, shape: Shape, mut r: ApiReader, level: u64) -> Vec<ApiField> {
+    let out: Vec<ApiField> = Vec.new()
+    for (name, node) in shape.props {
+        if r.room == 0u64 {
+            r.cut = true
+            break
+        }
+        r.room -= 1u64
+        out.push(s.field(name, node, shape.required.contains(name), mut r, level))
+    }
+    if shape.extra is .Some(more) {
+        if r.room == 0u64 { r.cut = true } else {
+            r.room -= 1u64
+            out.push(s.field("*", more, false, mut r, level))
+        }
+    }
+    out
+}
+
+// ---- JSON ------------------------------------------------------------------
+
+/// Nesting of an example. Deeper parts are left out.
+const JSON_DEPTH: u64 = 40
+
+/// Write the node `id` as JSON. Numbers keep their digits.
+fn Spec.push_json(s: Spec, mut out: str, id: yaml.NodeId, indent: str, depth: u64) {
+    let at = s.real(id)
+    // A file can name one large part many times inside itself.
+    if depth > JSON_DEPTH || out.len() > 1_000_000u64 {
+        out.push("null")
+        return
+    }
+    match s.doc.kind(at) {
+        .Map => {
+            let pairs = s.pairs(at)
+            if s.internal { pairs = pairs.filter(|p| !s.secrets.contains(p.0)) }
+            if pairs.is_empty() {
+                out.push("{}")
+                return
+            }
+            out.push("{\n")
+            for i in 0..pairs.len() {
+                out.push("$indent  ")
+                push_json_text(mut out, pairs[i].0)
+                out.push(": ")
+                s.push_json(mut out, pairs[i].1, "$indent  ", depth + 1u64)
+                out.push(if i + 1u64 < pairs.len() { ",\n" } else { "\n" })
+            }
+            out.push("$indent}")
+        },
+        .Seq => {
+            let items = s.items(at)
+            if items.is_empty() {
+                out.push("[]")
+                return
+            }
+            out.push("[\n")
+            for i in 0..items.len() {
+                out.push("$indent  ")
+                s.push_json(mut out, items[i], "$indent  ", depth + 1u64)
+                out.push(if i + 1u64 < items.len() { ",\n" } else { "\n" })
+            }
+            out.push("$indent]")
+        },
+        .Scalar => {
+            let text = s.doc.as_str(at) ?? ""
+            if !(s.doc.scalar_style(at) is .Plain) { push_json_text(mut out, text) } else if s.doc.is_null(at) { out.push("null") } else if s.doc.as_bool(at) is .Some(b) { out.push(if b { "true" } else { "false" }) } else if is_json_number(text) { out.push(text) } else { push_json_text(mut out, text) }
+        },
+        _ => out.push("null"),
+    }
+}
+
+/// `text` as a JSON string, as people write it: `<` stays, because it is escaped for HTML later.
+priv fn push_json_text(mut out: str, text: str) {
+    out.push("\"")
+    let from: u64 = 0u64
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b != '"' && b != '\\' && b >= 0x20u8 { continue }
+        out.push(text[from..i])
+        from = i + 1u64
+        match b {
+            '"' => out.push("\\\""),
+            '\\' => out.push("\\\\"),
+            '\n' => out.push("\\n"),
+            '\r' => out.push("\\r"),
+            '\t' => out.push("\\t"),
+            _ => {
+                out.push("\\u00")
+                out.push(hex_char(b >> 4))
+                out.push(hex_char(b))
+            },
+        }
+    }
+    out.push(text[from..text.len()])
+    out.push("\"")
+}
+
+priv fn digits_end(text: str, from: u64) -> u64 { text.skip_bytes(from, { b => is_ascii_digit(b) }) }
+
+/// YAML also has numbers such as `0x1F`, `+1`, and `.5`, which JSON does not.
+priv fn is_json_number(text: str) -> bool {
+    let i: u64 = if text.starts_with("-") { 1 } else { 0 }
+    let whole = digits_end(text, i)
+    if whole == i || (whole > i + 1u64 && text.byte(i) == '0') { return false }
+    let at = whole
+    if at < text.len() && text.byte(at) == '.' {
+        let end = digits_end(text, at + 1u64)
+        if end == at + 1u64 { return false }
+        at = end
+    }
+    if at < text.len() && (text.byte(at) == 'e' || text.byte(at) == 'E') {
+        at += 1u64
+        if at < text.len() && (text.byte(at) == '+' || text.byte(at) == '-') { at += 1u64 }
+        let end = digits_end(text, at)
+        if end == at { return false }
+        at = end
+    }
+    at == text.len()
+}

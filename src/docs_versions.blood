@@ -81,11 +81,12 @@ priv fn place_prefix(cfg: SiteConfig, place: DocPlace) -> str {
     }
 }
 
-/// The Markdown file of `d`, from the top of the site.
-priv fn doc_file(cfg: SiteConfig, d: Doc) -> str { "${place_dir(cfg, doc_place(d))}/${d.source}" }
+/// The Markdown file of `d`, from the top of the site. For the page of an endpoint, the OpenAPI file.
+priv fn doc_file(cfg: SiteConfig, d: Doc) -> str { if is_made(d) && d.api is .Some(mark) { mark.file.clone() } else { "${place_dir(cfg, doc_place(d))}/${d.source}" } }
 
 /// How messages name a page.
 priv fn doc_label(d: Doc) -> str {
+    if d.api is .Some(mark) && is_made(d) { return "the page `${d.title}` of the API in `${mark.file}`" }
     let name = if d.version.is_empty() { "${kind_label(d.kind)} `${d.source}`" } else { "${kind_label(d.kind)} `${d.source}` of version ${d.version}" }
     if d.lang.is_empty() { name } else { "$name in `${d.lang}`" }
 }
