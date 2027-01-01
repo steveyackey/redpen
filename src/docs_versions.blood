@@ -108,7 +108,7 @@ priv fn version_address(url: str, prefix: str, version: str) -> Option<str> {
 /// `docs_versions` of the file `text`, with each name as it is written: `1.10` is not 1.1.
 priv fn read_versions(text: str, mut problems: Vec<str>) -> Vec<str> fails { yaml.Error } {
     let out: Vec<str> = Vec.new()
-    let doc = yaml.parse(text)?
+    let (doc, _) = read_yaml(text)?
     let .Some(root) = doc.root_id() else { return out }
     let found = root
     let known = false
