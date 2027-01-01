@@ -243,6 +243,8 @@ test "phone images: only what redpen adds is new in a page, across seeds (N1, N7
     for i in 3..parts.len() { if i != 6u64 && i != 8u64 { assert with_pictures(parts[i].clone(), offered, phones, page) == with_pictures(parts[i].clone(), offered) } }
     // Words in a description are no tag.
     for before in ["<img src=\"/z.png\" alt=\"a <picture> here\">", "<picture><img src=\"/z.png\"></picture>"] { assert with_pictures("$before<img src=\"/i/b.png\">", offered) == "$before${with_pictures("<img src=\"/i/b.png\">", offered)}" }
+    let own = "<img src=\"/z.png\" alt=Bob's><picture><!-- it's --><img src=\"/i/b.png\"></picture>"
+    assert with_pictures(own.clone(), offered) == own
     // And it is there for a plain one.
     assert with_pictures("<img alt=\"\" src=\"../i/a.jpg\" width=\"9\" height=\"9\">", offered, phones, page).contains("../i/a.jpg 1600w")
 }
@@ -250,14 +252,14 @@ test "phone images: only what redpen adds is new in a page, across seeds (N1, N7
 test "phone images: only images that offer copies get them made (A1, A3)" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let files: Vec<(str, Vec<u8>)> = Vec.new()
-        for i in 0..7 { files.push(("p$i.jpg", ph_jpeg(1600u32, 40u32 + i.to_u32())?)) }
-        ph_site("/s", "", "![0](/p0.jpg)\n\n{{< figure src=\"/p1.jpg\" alt=\"1\" width=\"50%\" >}}\n\n<img class=\"x\" src=\"/p2.jpg\" alt=\"2\"><img src=\"/p3.jpg\" style=\"border:0\" alt=\"3\"><img src=\"/p4.jpg\" srcset=\"/p4.jpg 1x\" alt=\"4\"><picture><img src=\"/p5.jpg\" alt=\"5\"></picture>\n\n`/p6.jpg` [6](/p6.jpg)", files)?
+        for i in 0..8 { files.push(("p$i.jpg", ph_jpeg(1600u32, 40u32 + i.to_u32())?)) }
+        ph_site("/s", "", "![0](/p0.jpg)\n\n{{< figure src=\"/p1.jpg\" alt=\"1\" width=\"50%\" >}}\n\n<img class=\"x\" src=\"/p2.jpg\" alt=\"2\"><img src=\"/p3.jpg\" style=\"border:0\" alt=\"3\"><img src=\"/p4.jpg\" srcset=\"/p4.jpg 1x\" alt=\"4\"><picture><img src=\"/p5.jpg\" alt=\"5\"></picture>\n\n`/p6.jpg` [6](/p6.jpg)\n\n<div><img class=\"x\" src=\"/p2.jpg\" alt=\"a <picture> here\"><img src=\"/p7.jpg\" alt=\"7\"></div>", files)?
         let _ = build_site("/s", .None, false)?
         let html = ph_page("/s")?
         let copies = ph_copies("/s")
-        assert copies.len() == 4u64
+        assert copies.len() == 6u64
         for rel in copies { assert html.contains("/$rel ") }
-        assert std.text.count(std.sys.Fs.read_text("/s/public/$PHONE_RECORD")?, "\n") == 4u64
+        assert std.text.count(std.sys.Fs.read_text("/s/public/$PHONE_RECORD")?, "\n") == 6u64
     }
 }
 

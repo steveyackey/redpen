@@ -83,10 +83,12 @@ priv fn with_pictures(move html: str, sources: Map<str, str>, phones: Map<str, P
         let tag = html[start..end].clone()
         at = end
         inside = picture_open(html[read..start], inside)
-        read = end
+        // Where browsers end it: with an apostrophe in a value without quotes, `tag_end` goes on past it.
+        let parsed = audit_parse_tag(tag, 0u64)
+        read = std.num.min(end, start + parsed.next)
         if inside || tag.contains(" srcset=") { continue }
         let phone: Option<PhoneImage> = if phones.is_empty() { .None } else {
-            let file = copied_file(audit_parse_tag(tag, 0u64), page.rel, page.at)
+            let file = copied_file(parsed, page.rel, page.at)
             if file.is_empty() || ahead.contains(file) { .None } else { phones.lookup(file) }
         }
         let from = find_from(tag, 0u64, " src=\"") ?? tag.len()
