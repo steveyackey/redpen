@@ -467,15 +467,15 @@ fn Spec.internal_node(s: Spec, id: yaml.NodeId, mut known: Map<u32, bool>, depth
 
 fn Spec.internal_inside(s: Spec, id: yaml.NodeId, mut known: Map<u32, bool>, depth: u64) -> bool {
     if s.flag(id, "x-internal") { return true }
-    let ignored: Vec<str> = Vec.new()
-    let (at, _) = s.follow(id, mut ignored)
-    if s.flag(at, "x-internal") { return true }
     if depth >= 100u64 { return false }
-    if s.at(at, "items") is .Some(item) && s.is_map(item) { return s.internal_node(item, mut known, depth + 1u64) }
-    if s.at(at, "properties") is .Some(_) { return false }
+    // Each step of a reference counts, not only its end.
+    let ref = s.text(id, "$$ref")
+    if !ref.is_empty() { return if s.point(ref) is .Some(there) { s.internal_node(there, mut known, depth + 1u64) } else { false } }
+    if s.at(id, "items") is .Some(item) && s.is_map(item) { return s.internal_node(item, mut known, depth + 1u64) }
+    if s.at(id, "properties") is .Some(_) { return false }
     // A type is often put in one of these alone, to say more about it.
     for key in ["allOf", "oneOf", "anyOf"] {
-        let parts = s.items_at(at, key).filter(|one| s.text(one, "type") != "null")
+        let parts = s.items_at(id, key).filter(|one| s.text(one, "type") != "null")
         if parts.is_empty() { continue }
         return for one in parts { if !s.internal_node(one, mut known, depth + 1u64) { break false } } else { true }
     }

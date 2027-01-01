@@ -241,13 +241,14 @@ const HUSHED: Vec<(str, str)> = [
     ("field of a type in an example", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {$$ref: '#/x-shared/example/Moon'}}}}}}"),
     ("default that names a field", "get: {operationId: open, parameters: [{name: q, in: query, schema: {type: string, default: 'hushField=1'}}]}"),
     ("list of lists", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: array, items: {type: array, items: {type: array, items: {type: array, items: {type: array, items: {type: array, items: {$$ref: '#/components/schemas/HushType'}}}}}}}, example: [[[[[[{fine: hush}]]]]]]}}}}}"),
+    ("on the way of a reference", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {type: object, properties: {hush: {$$ref: '#/components/schemas/Way'}}}}}}}}"),
     ("example of an entry", "get: {operationId: open, responses: {'200': {description: x, content: {application/json: {schema: {$$ref: '#/components/schemas/Open'}, examples: {a: {x-internal: true, value: hush}}}}}}}"),
     ("path in another place", "$$ref: '#/components/pathItems/Hush'\n    x-internal: true"),
 ]
 
 test "openapi: what is internal stays out wherever a file can mark it" {
     for (what, path) in HUSHED {
-        let s = spec_of("openapi: 3.1.0\ntags: [{name: hush-tag, x-internal: true}, {name: open}]\npaths:\n  /open:\n    $path\ncomponents:\n  pathItems: {Hush: {get: {operationId: hushItem}}}\n  parameters: {Hush: {name: hush, in: query, required: true, schema: {type: string}}}\n  responses: {Hush: {description: hush}}\n  schemas:\n    HushType: {type: object, x-internal: true, enum: [hush], properties: {hush: {type: string}}}\n    Two: {type: object, properties: {hush: {type: string}}}\n    Open: {type: object, properties: {fine: {type: string}, hushField: {type: string, x-internal: true}}}\nx-shared:\n  Planet: {type: object, properties: {hush: {type: string, x-internal: true, description: hush}}}\n  example: {Moon: {type: object, properties: {hush: {type: string, x-internal: true}}}}\n")
+        let s = spec_of("openapi: 3.1.0\ntags: [{name: hush-tag, x-internal: true}, {name: open}]\npaths:\n  /open:\n    $path\ncomponents:\n  pathItems: {Hush: {get: {operationId: hushItem}}}\n  parameters: {Hush: {name: hush, in: query, required: true, schema: {type: string}}}\n  responses: {Hush: {description: hush}}\n  schemas:\n    HushType: {type: object, x-internal: true, enum: [hush], properties: {hush: {type: string}}}\n    Two: {type: object, properties: {hush: {type: string}}}\n    Way: {$$ref: '#/components/schemas/Two', x-internal: true}\n    Open: {type: object, properties: {fine: {type: string}, hushField: {type: string, x-internal: true}}}\nx-shared:\n  Planet: {type: object, properties: {hush: {type: string, x-internal: true, description: hush}}}\n  example: {Moon: {type: object, properties: {hush: {type: string, x-internal: true}}}}\n")
         let place = api_place(s, "/api/", Map.new())
         let r = ApiReader.new()
         let all = ""
