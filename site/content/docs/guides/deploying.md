@@ -161,6 +161,28 @@ nix run github:steveyackey/redpen -- audit site
 
 Inside a clone, `nix develop` gives you the pinned toolchain and `scripts/check.sh` runs sync checks, type checks, tests, lint, and fresh builds plus audits of the example sites.
 
+## The GitHub action
+
+*New in 0.39*
+
+In a GitHub workflow, one step installs redpen and builds your site:
+
+```yaml
+- uses: actions/checkout@v7
+- uses: steveyackey/redpen@v0.39.0
+- run: redpen audit
+```
+
+It installs the release that [`redpen:` in `site.yaml`](updating.md#the-version-in-siteyaml) names and checks the download. So after `redpen update`, your workflow follows when you push. The version after the `@` is the one of the action itself: you don't have to change it. The steps after it can use `redpen` too.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `site` | `.` | The folder with `site.yaml` in it |
+| `hooks` | `false` | `true` runs the [hooks](hooks.md) of the site, which nobody can allow by hand there |
+| `build` | `true` | `false` only installs redpen, for your own commands |
+
+Settings go under `with:`, as in the example for GitHub Pages below. The action runs on GitHub's Linux, Windows, and Apple silicon Mac machines. When `site.yaml` names no version or one that doesn't exist, the run fails and says so at the top.
+
 ## GitHub Pages
 
 GitHub Pages serves static files from a branch or a Pages artifact. A typical workflow builds the site and uploads the output directory:
@@ -185,10 +207,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-      - run: |
-          curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - run: redpen build site && redpen audit site
+      - uses: steveyackey/redpen@v0.39.0
+        with:
+          site: site
+      - run: redpen audit site
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site/public
@@ -196,7 +218,7 @@ jobs:
         uses: actions/deploy-pages@v5
 ```
 
-The workflow expects the site in the directory `site/`. When `site.yaml` is at the top of the repository, leave `site` out of both commands and set `path: public`. In the repository settings, under Pages, choose **GitHub Actions** as the source.
+The workflow expects the site in the directory `site/`. When `site.yaml` is at the top of the repository, leave out `with:` and `site: site`, run `redpen audit`, and set `path: public`. In the repository settings, under Pages, choose **GitHub Actions** as the source.
 
 Notes for GitHub Pages:
 
