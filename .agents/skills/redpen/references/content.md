@@ -87,6 +87,7 @@ Any other key is there for templates as `page.<key>`, lists and maps too. Text t
 - The introduction is the text of the page with `openapi`. More about one endpoint goes on a page of its own, linked from the `description`.
 - `x-internal: true` in the file keeps an endpoint, a field, a parameter, or a type out of all pages. Names of internal fields are left out of examples too, but not out of descriptions and `x-codeSamples`: read those.
 - `playground: true` beside `openapi` gives each endpoint a "Try it" button, which sends requests from the reader's browser. Ask before you put it on docs of an API where a request can cost money or delete something. "No answer" there nearly always means that the API has to allow the address of the docs (CORS): that is a setting of the API, not of the site.
+- `code_languages: [python, go, curl]` beside `openapi` decides which languages the example requests are in, and which is first. Without it, all show: `curl`, `javascript`, `python`, `go`, `rust`, `csharp`, `blood`. For another language, put `x-codeSamples` into the file; they take the place of all examples of that endpoint.
 - Swagger 2.0 and files split over several are refused, with the command that converts them.
 - `redpen list` shows only the page with `openapi`. `redpen search` and `redpen inspect` know the endpoints, and `redpen edit` shows them to look at.
 - The editor keeps a copy of the file next to its page. When one is there, and the code has the file too, ask which one counts before you name the other.

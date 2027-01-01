@@ -1,0 +1,372 @@
+/// Example requests in Go, Rust, C#, and Blood, and which languages the pages of an API show.
+/// Each example is a whole program, ready to compile. `scripts/check-examples.mjs` runs them all.
+namespace redpen
+
+// ---- Which languages -------------------------------------------------------
+
+/// The languages of example requests as `(name, title of the tab)`, in the order of their tabs.
+priv fn example_languages() -> Vec<(str, str)> {
+    [("curl", "curl"), ("javascript", "JavaScript"), ("python", "Python"), ("go", "Go"), ("rust", "Rust"), ("csharp", "C#"), ("blood", "Blood")]
+}
+
+/// The language that `name` stands for: by its name, its title, or a name that code blocks have for it.
+priv fn example_language(name: str) -> Option<str> {
+    let low = ascii_lower(name.trim())
+    for (known, _) in example_languages() {
+        if low == known || " ${code_names_of(known)} ".contains(" $low ") && !low.contains(" ") && !low.is_empty() { return .Some(known.clone()) }
+    }
+    .None
+}
+
+/// The languages that `code_languages` in the frontmatter of a start page names, in its order. Without it, all of them.
+priv fn api_languages(fields: Value) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    if value_get(fields, "code_languages") is .List(names) {
+        for one in names { if one is .Str(name) && example_language(name) is .Some(known) && !out.contains(known) { out.push(known) } }
+    }
+    if out.is_empty() { example_languages().map(|l| l.0.clone()) } else { out }
+}
+
+/// What is wrong with `code_languages`, or nothing.
+priv fn api_languages_problem(fields: Value) -> str {
+    let all = std.text.join(example_languages().map(|l| l.0.clone()), ", ")
+    let value = value_get(fields, "code_languages")
+    if value is .Null { return if fields is .Map(given) && given.lookup("code_languages") is .Some(_) { "`code_languages` is empty: name at least one of $all, or delete the line" } else { "" } }
+    let .List(names) = value else { return "write `code_languages` as a list, such as `[curl, python]`. It can have $all" }
+    if names.is_empty() { return "`code_languages` is empty: name at least one of $all, or delete the line" }
+    let seen: Vec<str> = Vec.new()
+    for one in names {
+        let .Str(name) = one else { return "`code_languages` has something that is not a name. It can have $all" }
+        let .Some(known) = example_language(name) else { return "`code_languages` has `$name`, which redpen can't write examples in. It can have $all" }
+        if seen.contains(known) { return "`code_languages` has `$name` twice" }
+        seen.push(known)
+    }
+    ""
+}
+
+/// Example requests in the `languages`, in their order.
+priv fn call_samples(c: ApiCall, languages: Vec<str>) -> Vec<ApiSample> {
+    let out: Vec<ApiSample> = Vec.new()
+    for name in languages {
+        let (lang, code) = match name {
+            "curl" => ("sh", curl_code(c)),
+            "javascript" => ("js", js_code(c)),
+            "python" => ("python", python_code(c)),
+            "go" => ("go", go_code(c)),
+            "rust" => ("rust", rust_code(c)),
+            "csharp" => ("csharp", csharp_code(c)),
+            _ => ("blood", blood_code(c)),
+        }
+        let title = example_languages().find(|l| l.0 == name) ?? ("", "")
+        out.push(ApiSample { title: title.1.clone(), lang: lang, code: code })
+    }
+    out
+}
+
+// ---- Parts -----------------------------------------------------------------
+
+/// Characters that end a line in C#, are refused in Go or Rust, or turn the text around them: as they are, and their numbers.
+priv const HIDDEN_CHARS: str = "\u{85} 0085 \u{feff} feff \u{2028} 2028 \u{2029} 2029 \u{202a} 202a \u{202b} 202b \u{202c} 202c \u{202d} 202d \u{202e} 202e \u{2066} 2066 \u{2067} 2067 \u{2068} 2068 \u{2069} 2069"
+
+/// `text` with those characters as numbers, in braces for Rust and Blood.
+priv fn without_hidden(move text: str, braces: bool) -> str {
+    let parts = HIDDEN_CHARS.split(" ")
+    for i in 0u64..parts.len() / 2u64 {
+        let mark = parts[i * 2u64]
+        if text.contains(mark) { text = text.replace(mark, if braces { "\\u{${parts[i * 2u64 + 1u64]}}" } else { "\\u${parts[i * 2u64 + 1u64]}" }) }
+    }
+    text
+}
+
+/// Whether `text` is easier to read as it is than with escapes, and has nothing that only escapes can show.
+priv fn reads_raw(text: str) -> bool {
+    (text.contains("\"") || text.contains("\n") || text.contains("\\")) && !std.bytes.of_str(text).any(|b| b < 0x20u8 && b != '\n' && b != '\t' || b == 0x7fu8) && without_hidden(text.clone(), false) == text
+}
+
+/// As many of `mark` as no run in `text` has.
+priv fn longer_run(text: str, mark: str, least: u64) -> str {
+    let most = least - 1u64
+    let now: u64 = 0u64
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        now = if b == mark.byte(0u64) { now + 1u64 } else { 0u64 }
+        most = std.num.max(most, now)
+    }
+    let out = ""
+    for _ in 0u64..most + 1u64 { out.push(mark) }
+    out
+}
+
+/// `text` for Rust and Blood: `r#"…"#`, with enough `#`, or in quotes.
+priv fn hash_string(text: str, quoted: str) -> str {
+    if !reads_raw(text) { return quoted.clone() }
+    let hashes = if text.contains("\"") { longer_run(text, "#", 1u64) } else { "" }
+    "r$hashes\"$text\"$hashes"
+}
+
+/// `text` in quotes for Rust and Blood, which write the number of a character in braces. In Blood, `$` starts a value.
+priv fn brace_quoted(text: str, blood: bool) -> str {
+    let out = "\""
+    let from: u64 = 0u64
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let plain = b >= 0x20u8 && b != '"' && b != '\\' && b != 0x7fu8 && !(blood && b == '$')
+        if plain { continue }
+        out.push(text[from..i])
+        from = i + 1u64
+        match b {
+            '"' => out.push("\\\""),
+            '\\' => out.push("\\\\"),
+            '\n' => out.push("\\n"),
+            '\r' => out.push("\\r"),
+            '\t' => out.push("\\t"),
+            '$' => out.push("$$$$"),
+            _ => out.push("\\u{${hex_char(b >> 4)}${hex_char(b)}}"),
+        }
+    }
+    out.push(text[from..text.len()])
+    out.push("\"")
+    without_hidden(out, true)
+}
+
+priv fn rust_string(text: str) -> str { hash_string(text, brace_quoted(text, false)) }
+
+priv fn blood_string(text: str) -> str { hash_string(text, brace_quoted(text, true)) }
+
+priv fn go_string(text: str) -> str { if reads_raw(text) && !text.contains("`") { "`$text`" } else { without_hidden(code_string(text), false) } }
+
+/// Three quotes or more on lines of their own. What is in front of the last ones is taken off every line.
+priv fn csharp_string(text: str) -> str {
+    if !reads_raw(text) { return without_hidden(code_string(text), false) }
+    let marks = longer_run(text, "\"", 3u64)
+    "$marks\n    ${indented(text, "    ")}\n    $marks"
+}
+
+priv fn title_method(method: str) -> str { "${method[0..1]}${ascii_lower(method[1u64..method.len()])}" }
+
+priv fn is_usual_method(method: str) -> bool { "GET POST PUT PATCH DELETE HEAD OPTIONS".split(" ").contains(method) }
+
+/// The value of a header for `USER:PASSWORD`.
+priv const SOME_LOGIN: str = "Basic VVNFUjpQQVNTV09SRA=="
+
+/// Parts of a form with files, as the text around them.
+priv const FORM_EDGE: str = "redpen-form"
+
+// ---- Programs --------------------------------------------------------------
+
+priv fn go_code(c: ApiCall) -> str {
+    let uses: Set<str> = Set.new()
+    for name in ["fmt", "log", "net/http"] { let _ = uses.insert(name.clone()) }
+    let stop = "\tif err != nil {\n\t\tlog.Fatal(err)\n\t}\n"
+    let out = ""
+    let body = "nil"
+    let form_type = ""
+    if !c.body.is_empty() {
+        let _ = uses.insert("strings")
+        out.push("\tbody := strings.NewReader(${go_string(c.body)})\n")
+        body = "body"
+    } else if c.file {
+        // With an open file, Go would not say how long the body is, and some servers want to know.
+        for name in ["bytes", "os"] { let _ = uses.insert(name.clone()) }
+        out.push("\tfile, err := os.ReadFile(\"file.bin\")\n$stop")
+        body = "bytes.NewReader(file)"
+    } else if c.multipart && !c.form.is_empty() {
+        for name in ["bytes", "mime/multipart"] { let _ = uses.insert(name.clone()) }
+        out.push("\tvar body bytes.Buffer\n\tform := multipart.NewWriter(&body)\n")
+        for (name, value) in c.form {
+            if value != "@" {
+                out.push("\tform.WriteField(${go_string(name)}, ${go_string(value)})\n")
+                continue
+            }
+            let _ = uses.insert("os")
+            let part = "{\n\t\tfile, err := os.ReadFile(\"file.bin\")\n\t\tif err != nil {\n\t\t\tlog.Fatal(err)\n\t\t}\n\t\tpart, err := form.CreateFormFile(${go_string(name)}, \"file.bin\")\n\t\tif err != nil {\n\t\t\tlog.Fatal(err)\n\t\t}\n\t\tpart.Write(file)\n\t}\n"
+            out.push("\t$part")
+        }
+        out.push("\tform.Close()\n")
+        body = "&body"
+        form_type = "form.FormDataContentType()"
+    } else if !c.form.is_empty() {
+        for name in ["net/url", "strings"] { let _ = uses.insert(name.clone()) }
+        out.push("\tform := url.Values{}\n")
+        for (name, value) in c.form { out.push("\tform.Add(${go_string(name)}, ${go_string(value)})\n") }
+        body = "strings.NewReader(form.Encode())"
+        form_type = "\"application/x-www-form-urlencoded\""
+    }
+    if c.method == "GET" && body == "nil" && c.headers.is_empty() && !c.basic {
+        out.push("\tres, err := http.Get(${go_string(c.url)})\n$stop")
+    } else {
+        out.push("\treq, err := http.NewRequest(${go_string(c.method)}, ${go_string(c.url)}, $body)\n$stop")
+        if c.basic { out.push("\treq.SetBasicAuth(\"USER\", \"PASSWORD\")\n") }
+        if !form_type.is_empty() { out.push("\treq.Header.Set(\"Content-Type\", $form_type)\n") }
+        for (name, value) in c.headers { out.push(if ascii_lower(name) == "host" { "\treq.Host = ${go_string(value)}\n" } else { "\treq.Header.Set(${go_string(name)}, ${go_string(value)})\n" }) }
+        out.push("\n\tres, err := http.DefaultClient.Do(req)\n$stop")
+    }
+    out.push("\tdefer res.Body.Close()\n")
+    if c.answers_json {
+        let _ = uses.insert("io")
+        out.push("\tanswer, err := io.ReadAll(res.Body)\n$stop\tfmt.Println(string(answer))\n")
+    } else { out.push("\tfmt.Println(res.Status)\n") }
+    let names: Vec<str> = Vec.new()
+    for name in ["bytes", "fmt", "io", "log", "mime/multipart", "net/http", "net/url", "os", "strings"] { if uses.contains(name) { names.push("\t\"$name\"\n") } }
+    "package main\n\nimport (\n${std.text.join(names, "")})\n\nfunc main() {\n$out}"
+}
+
+priv fn rust_code(c: ApiCall) -> str {
+    let steps: Vec<str> = Vec.new()
+    let features: Vec<str> = ["blocking"]
+    let usual = "GET POST PUT PATCH DELETE HEAD".split(" ").contains(c.method)
+    steps.push(if usual { ".${ascii_lower(c.method)}(${rust_string(c.url)})" } else { ".request(${if c.method == "OPTIONS" { "reqwest::Method::OPTIONS" } else { "${rust_string(c.method)}.parse()?" }}, ${rust_string(c.url)})" })
+    if c.basic { steps.push(".basic_auth(\"USER\", Some(\"PASSWORD\"))") }
+    for (name, value) in c.headers { steps.push(".header(${rust_string(name)}, ${rust_string(value)}${if std.text.is_ascii(value) { "" } else { ".as_bytes()" }})") }
+    if !c.body.is_empty() { steps.push(".body(${rust_string(c.body)})") }
+    if c.file { steps.push(".body(std::fs::read(\"file.bin\")?)") }
+    let form = ""
+    if c.multipart && !c.form.is_empty() {
+        features.push("multipart")
+        form = "    let form = reqwest::blocking::multipart::Form::new()"
+        // Else it writes such names in a way that few servers read.
+        if c.form.any(|f| url_encode(f.0) != f.0) { form.push("\n        .percent_encode_noop()") }
+        for (name, value) in c.form { form.push(if value == "@" { "\n        .file(${rust_string(name)}, \"file.bin\")?" } else { "\n        .text(${rust_string(name)}, ${rust_string(value)})" }) }
+        form.push(";\n")
+        steps.push(".multipart(form)")
+    } else if !c.form.is_empty() {
+        features.push("form")
+        let fields: Vec<str> = c.form.map(|f| "            (${rust_string(f.0)}, ${rust_string(f.1)}),\n")
+        steps.push(".form(&[\n${std.text.join(fields, "")}        ])")
+    }
+    steps.push(".send()?;")
+    let end = if c.answers_json { "    println!(\"{}\", response.text()?);\n" } else { "    println!(\"{}\", response.status());\n" }
+    "// cargo add reqwest --features ${std.text.join(features, ",")}\nfn main() -> Result<(), Box<dyn std::error::Error>> {\n$form    let response = reqwest::blocking::Client::new()\n        ${std.text.join(steps, "\n        ")}\n$end    Ok(())\n}"
+}
+
+/// Headers that .NET has on the body, besides those that start with `content-`.
+priv const NET_BODY_HEADERS: str = " allow expires last-modified "
+/// Headers whose values .NET reads, so that `Add` refuses an example that is not a real one.
+priv const NET_READ_HEADERS: str = " accept accept-charset accept-encoding accept-language cache-control connection date expect from host if-match if-modified-since if-none-match if-range if-unmodified-since max-forwards pragma proxy-authorization range referer te trailer transfer-encoding upgrade user-agent via warning "
+
+/// Whether `text` is a name as headers have them, which .NET reads without a complaint.
+priv fn is_header_word(text: str) -> bool {
+    if text.is_empty() { return false }
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if !(is_ascii_alpha(b) || is_ascii_digit(b) || b == '-' || b == '_' || b == '.' || b == '+' || b == '*') { return false }
+    }
+    true
+}
+
+/// Whether `kind` is a content type that .NET can surely read: `type/name`, with nothing else or with simple parameters.
+priv fn is_plain_type(kind: str) -> bool {
+    let parts = kind.split(";")
+    let name = parts[0].trim().split("/")
+    if name.len() != 2u64 || name.any(|p| !is_header_word(p)) { return false }
+    for i in 1..parts.len() {
+        let pair = parts[i].trim().split("=")
+        if pair.len() != 2u64 || pair.any(|p| !is_header_word(p)) { return false }
+    }
+    true
+}
+
+/// Whether .NET may refuse to `Add` this header, because it reads the value. Of `Authorization` it wants a word and a token.
+priv fn net_reads(low: str, value: str) -> bool {
+    if low == "authorization" { return value.split(" ").len() != 2u64 || value.contains(",") }
+    NET_READ_HEADERS.contains(" $low ")
+}
+
+priv fn csharp_code(c: ApiCall) -> str {
+    let uses: Vec<str> = Vec.new()
+    let ascii = !c.headers.any(|h| !std.text.is_ascii(h.1))
+    let out = if ascii { "using var client = new HttpClient();\n" } else { "using var client = new HttpClient(new SocketsHttpHandler { RequestHeaderEncodingSelector = (_, _) => Encoding.UTF8 });\n" }
+    if !ascii { uses.push("System.Text") }
+    let content = ""
+    let kind = ""
+    let more = ""
+    let heads = ""
+    for (name, value) in c.headers {
+        let low = ascii_lower(name)
+        // .NET has the headers of a body on the body.
+        if low == "content-type" { kind = value.clone() } else if low.starts_with("content-") || NET_BODY_HEADERS.contains(" $low ") {
+            more.push("request.Content.Headers.TryAddWithoutValidation(${csharp_string(name)}, ${csharp_string(value)});\n")
+        } else {
+            heads.push("request.Headers.${if net_reads(low, value) { "TryAddWithoutValidation" } else { "Add" }}(${csharp_string(name)}, ${csharp_string(value)});\n")
+        }
+    }
+    if !c.body.is_empty() { content = "new StringContent(${csharp_string(c.body)})" }
+    if c.file { content = "new ByteArrayContent(File.ReadAllBytes(\"file.bin\"))" }
+    if c.multipart && !c.form.is_empty() {
+        let parts: Vec<str> = c.form.map(|f| if f.1 == "@" { "    { new ByteArrayContent(File.ReadAllBytes(\"file.bin\")), ${csharp_string(f.0.replace("\"", "%22"))}, \"file.bin\" },\n" } else { "    { new StringContent(${csharp_string(f.1)}), ${csharp_string(f.0.replace("\"", "%22"))} },\n" })
+        content = "new MultipartFormDataContent\n{\n${std.text.join(parts, "")}}"
+    } else if !c.form.is_empty() {
+        let fields: Vec<str> = c.form.map(|f| "    new(${csharp_string(f.0)}, ${csharp_string(f.1)}),\n")
+        content = "new FormUrlEncodedContent([\n${std.text.join(fields, "")}])"
+    }
+    if content.is_empty() && (!kind.is_empty() || !more.is_empty()) { content = "new ByteArrayContent([])" }
+    let usual = is_usual_method(c.method)
+    let method = if usual { "HttpMethod.${title_method(c.method)}" } else { "new HttpMethod(${csharp_string(c.method)})" }
+    if c.method == "GET" && content.is_empty() && heads.is_empty() && !c.basic {
+        out.push("using var response = await client.GetAsync(${csharp_string(c.url)});\n")
+    } else {
+        out.push("using var request = new HttpRequestMessage($method, ${csharp_string(c.url)});\n$heads")
+        if c.basic {
+            for name in ["System.Net.Http.Headers", "System.Text"] { if !uses.contains(name) { uses.push(name.clone()) } }
+            out.push("request.Headers.Authorization = new AuthenticationHeaderValue(\"Basic\", Convert.ToBase64String(Encoding.UTF8.GetBytes(\"USER:PASSWORD\")));\n")
+        }
+        if !content.is_empty() {
+            out.push("request.Content = $content;\n")
+            if !kind.is_empty() {
+                if is_plain_type(kind) {
+                    if !uses.contains("System.Net.Http.Headers") { uses.push("System.Net.Http.Headers") }
+                    out.push("request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(${csharp_string(kind)});\n")
+                } else { out.push("request.Content.Headers.Remove(\"Content-Type\");\nrequest.Content.Headers.TryAddWithoutValidation(\"Content-Type\", ${csharp_string(kind)});\n") }
+            }
+            out.push(more)
+        }
+        out.push("\nusing var response = await client.SendAsync(request);\n")
+    }
+    out.push(if c.answers_json { "Console.WriteLine(await response.Content.ReadAsStringAsync());" } else { "Console.WriteLine((int)response.StatusCode);" })
+    uses.sort()
+    let top = std.text.join(uses.map(|u| "using $u;\n"), "")
+    "$top${if top.is_empty() { "" } else { "\n" }}$out"
+}
+
+priv fn blood_code(c: ApiCall) -> str {
+    let known = is_usual_method(c.method) || c.method == "QUERY" || c.method == "TRACE"
+    if !known { return "// The http package of Blood can't send ${c.method} yet." }
+    let errors: Vec<str> = ["http.ClientError"]
+    let steps: Vec<str> = Vec.new()
+    let before = ""
+    let form_type = ""
+    // This sets the header itself.
+    let as_json = c.json && c.headers.any(|h| h == ("Content-Type", "application/json"))
+    let short = "GET POST PUT PATCH DELETE HEAD".split(" ").contains(c.method)
+    let start = if short { "http.ClientRequest.${ascii_lower(c.method)}(${blood_string(c.url)})" } else { "http.ClientRequest.new(.${title_method(c.method)}, ${blood_string(c.url)})" }
+    if c.multipart && !c.form.is_empty() {
+        form_type = "multipart/form-data; boundary=$FORM_EDGE"
+        before.push("        let form: Vec<u8> = Vec.new()\n")
+        for (name, value) in c.form {
+            let named = name.replace("\"", "%22").replace("\r", "%0D").replace("\n", "%0A")
+            if value == "@" {
+                before.push("        form.push_bytes(${brace_quoted("--$FORM_EDGE\r\nContent-Disposition: form-data; name=\"$named\"; filename=\"file.bin\"\r\n\r\n", true)})\n        form.push_bytes(std.sys.Fs.read(\"file.bin\")?)\n        form.push_bytes(\"\\r\\n\")\n")
+            } else { before.push("        form.push_bytes(${brace_quoted("--$FORM_EDGE\r\nContent-Disposition: form-data; name=\"$named\"\r\n\r\n$value\r\n", true)})\n") }
+        }
+        before.push("        form.push_bytes(\"--$FORM_EDGE--\\r\\n\")\n")
+        steps.push(".with_bytes_body(form)")
+    } else if !c.form.is_empty() {
+        form_type = "application/x-www-form-urlencoded"
+        let fields = c.form.map(|f| "${url_encode(f.0)}=${url_encode(f.1)}")
+        steps.push(".with_text_body(${blood_string(std.text.join(fields, "&"))})")
+    }
+    if !c.body.is_empty() { steps.push("${if as_json { ".with_json_body" } else { ".with_text_body" }}(${blood_string(c.body)})") }
+    if c.file { steps.push(".with_bytes_body(std.sys.Fs.read(\"file.bin\")?)") }
+    if !form_type.is_empty() { steps.push(".with_header(\"Content-Type\", \"$form_type\")?") }
+    if c.basic { steps.push(".with_header(\"Authorization\", \"$SOME_LOGIN\")? // USER:PASSWORD in Base64") }
+    for (name, value) in c.headers { if !(as_json && name == "Content-Type") { steps.push(".with_header(${blood_string(name)}, ${blood_string(value)})?") } }
+    if steps.any(|s| s.starts_with(".with_header")) { errors.push("http.InvalidHeader") }
+    errors.push("std.sys.IoError")
+    let send = if steps.is_empty() { start } else { "$start\n            ${std.text.join(steps, "\n            ")}" }
+    // Without this, the package refuses an address that is not encrypted or not public.
+    let plain = c.url.starts_with("http://")
+    let layers = if plain { "std.sys.Host, http.DnsLookup, http.ClientFetch(config), tls.Unaudited" } else { "http.Client.Host, tls.Unaudited" }
+    let config = if plain { "    let config = http.ClientFetchConfig { allow_http: true, allow_private_ips: true, ..http.ClientFetchConfig.default() }\n" } else { "" }
+    let end = if c.answers_json { "\"${"$$"}{response.text()?}\\n\"" } else { "\"${"$$"}{response.status}\\n\"" }
+    "// blood pkg add http; blood pkg add tls\nnamespace app\n\npub fn main() fails { ${std.text.join(errors, ", ")} } {\n$config    provide { $layers } {\n$before        let request = $send\n        let response = http.Client.execute(request)?\n        std.sys.Stdio.write_out($end)?\n    }\n}"
+}
