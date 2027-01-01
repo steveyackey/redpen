@@ -11,8 +11,14 @@ test "branch: what the file HEAD says, and never a wrong name" {
 
 test "branch: the same as Git says, in folders, worktrees, and submodules, after every switch (A1, N1)" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        let path = std.sys.Env.var("PATH") ?? ""
-        assert !path.is_empty()
+        let .Some(path) = pb_path() else {
+            // Where a package is built there is no Git to compare with. The editor doesn't need it.
+            let bare = std.r#test.TempDir.with_prefix("redpen-branch")?
+            defer std.r#test.TempDir.close_quiet(move bare)
+            for (name, text) in [("HEAD", "ref: refs/heads/main\n"), ("objects/a", ""), ("refs/a", "")] { write_text_file("${bare.path()}/.git", name, text)? }
+            assert git_branch(bare.path()) == no_branch("main", "")
+            return
+        }
         let tmp = std.r#test.TempDir.with_prefix("redpen-branch")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let at = std.sys.Fs.resolve(tmp.path())?
@@ -45,6 +51,9 @@ test "branch: the same as Git says, in folders, worktrees, and submodules, after
         let _ = pb_git(d, "work", "commit --quiet --allow-empty --message two")
         let _ = pb_git(d, "work", "rebase --quiet --exec false --root")
         assert pb_git(d, "work", "branch --show-current") == "" && git_branch("$at/work").name == "fix-1 (rebasing)"
+        // Somebody leaves it halfway.
+        let _ = pb_git(d, "work", "checkout --quiet --force main")
+        assert git_branch("$at/work").name == pb_git(d, "work", "branch --show-current")
         let _ = pb_git(d, "work", "rebase --abort")
         assert git_branch("$at/work") == no_branch("fix-1", "")
         if !std.os.windows() {

@@ -8032,17 +8032,22 @@ const app = {
 
   /** The Git branch that the site is on, as the server last told, or null before that. */
   branch: null,
+  /** How many questions about it in a row got no answer. */
+  lostBranch: 0,
 
   /** Ask which branch the site is on. Another one than before is said, and so is what is unusual at the start. */
-  async findBranch(tries = 5) {
+  async findBranch() {
     const turn = this.askingBranch = {};
     let found;
     try { found = await request('branch'); } catch (error) {
       if (this.askingBranch !== turn) return;
-      if (tries) return void setTimeout(() => { if (this.askingBranch === turn) this.findBranch(tries - 1); }, 1000);
+      this.lostBranch++;
+      setTimeout(() => { if (this.askingBranch === turn) this.findBranch(); }, this.lostBranch < 5 ? 1000 : 5000);
+      if (this.lostBranch < 5) return;
       // The old name may be wrong by now.
-      found = { name: 'Branch unknown', about: error.message };
+      found = { name: 'Branch unknown', about: error.message, lost: true };
     }
+    if (!found.lost) this.lostBranch = 0;
     if (this.askingBranch !== turn || JSON.stringify(found) === JSON.stringify(this.branch)) return;
     const first = !this.branch;
     const same = this.branch?.name === found.name;

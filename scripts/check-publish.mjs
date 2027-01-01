@@ -74,6 +74,14 @@ try {
   await run('window.kept = fetch; window.fetch = (url, ...more) => { if (!String(url).includes("/api/branch")) return kept(url, ...more); window.fetch = kept; return Promise.reject(new Error("lost")); }');
   git(site, "switch", "--quiet", "main");
   await branch("main");
+  // Every question gets lost for a while.
+  await run('window.fetch = (url, ...more) => String(url).includes("/api/branch") ? Promise.reject(new Error("lost")) : kept(url, ...more)');
+  git(site, "switch", "--quiet", long);
+  await until("the old name is taken back", 'return document.querySelector("#branch").textContent === "Branch unknown"', 12000);
+  await run("window.fetch = kept");
+  await until("the new name comes by itself", `return document.querySelector("#branch").textContent === ${JSON.stringify(long)}`, 10000);
+  git(site, "switch", "--quiet", "main");
+  await branch("main");
   fs.renameSync(path.join(site, ".git"), path.join(work, "moved"));
   await until("nothing outside of a repository", 'return !document.querySelector("#branch").checkVisibility()');
   fs.renameSync(path.join(work, "moved"), path.join(site, ".git"));
