@@ -1,5 +1,5 @@
 // Runs the files that the guide on scheduled posts tells people to copy: the timer and the build
-// script for Cloudflare, and the look of the GitHub workflow.
+// script for Cloudflare, and the look of the GitHub workflow. Also the build script in the guide on deploying.
 //
 //   node scripts/check-timer.mjs path/to/redpen
 import { execFileSync } from "node:child_process";
@@ -10,14 +10,16 @@ import { pathToFileURL } from "node:url";
 
 const redpen = resolve(process.argv[2] ?? "redpen");
 const guide = readFileSync(new URL("../site/content/docs/guides/scheduling.md", import.meta.url), "utf8");
+// The build script stands in a list there, indented by three spaces.
+const deploying = readFileSync(new URL("../site/content/docs/guides/deploying.md", import.meta.url), "utf8").replace(/^ {3}/gm, "");
 const problems = [];
 const expect = (what, got, want) => {
   if (JSON.stringify(got) !== JSON.stringify(want)) {
     problems.push(`${what}\n    is:     ${JSON.stringify(got)}\n    should: ${JSON.stringify(want)}`);
   }
 };
-const file = (title) => {
-  const found = guide.match(new RegExp("```\\w+ title=\"" + title.replaceAll(".", "\\.") + "\"\\n([\\s\\S]*?)\\n```\\n"));
+const file = (title, text = guide) => {
+  const found = text.match(new RegExp("```\\w+ title=\"" + title.replaceAll(".", "\\.") + "\"\\n([\\s\\S]*?)\\n```\\n"));
   if (!found) throw new Error(`the guide has no file ${title}`);
   return found[1] + "\n";
 };
@@ -90,7 +92,7 @@ try {
   writeFileSync(join(site, "build.sh"), file("build.sh"));
   const version = execFileSync(redpen, ["--version"], { encoding: "utf8" }).match(/\d+\.\d+\.\d+/)[0];
   const yaml = readFileSync(join(site, "site.yaml"), "utf8").replace(/^redpen:.*\n/m, "");
-  for (const [line, want] of [["", ""], [`redpen: ${version}\n`, `v${version}`], [`redpen: "${version}" # note\n`, `v${version}`], [`redpen: '${version}'\n`, `v${version}`]]) {
+  for (const [line, want] of [["", ""], [`redpen: ${version}\n`, `${version}`], [`redpen: "${version}" # note\n`, `${version}`], [`redpen: '${version}'\n`, `${version}`]]) {
     writeFileSync(join(site, "site.yaml"), line + yaml);
     sh("sh", ["build.sh"]);
     expect(`the version for ${JSON.stringify(line)}`, readFileSync(join(home, "version"), "utf8"), want);
@@ -111,6 +113,19 @@ try {
   expect("N2: an inexact time stops the build script", stopped, true);
   rmSync(join(site, "content/posts/bad.md"));
 
+  // The build script in the guide on deploying: the same version, a built site, and a stop at a broken link.
+  rmSync(join(site, "public"), { recursive: true });
+  rmSync(join(home, "version"));
+  writeFileSync(join(site, "build.sh"), file("build.sh", deploying));
+  sh("sh", ["build.sh"]);
+  expect("deploying: the version", readFileSync(join(home, "version"), "utf8"), version);
+  expect("deploying: the site is built", readdirSync(join(site, "public")).includes("index.html"), true);
+  write("broken.md", "---\ntitle: Broken\ndescription: A link to nothing.\n---\n[Gone](/gone/)\n");
+  stopped = false;
+  try { sh("sh", ["build.sh"]); } catch { stopped = true; }
+  expect("deploying: a broken link stops the build script", stopped, true);
+  rmSync(join(site, "content/posts/broken.md"));
+
   // The look of the GitHub workflow: the same step in both jobs.
   const steps = [...file(".github/workflows/site.yml").matchAll(/- id: list\n\s+run: \|\n((?: {10}.*\n)+)/g)].map((m) => m[1]);
   expect("both jobs of the workflow have the same look", [steps.length, steps[0] === steps[1]], [2, true]);
@@ -128,7 +143,7 @@ try {
 }
 
 if (problems.length > 0) {
-  console.error(`The files in the guide on scheduled posts have ${problems.length} problem(s):\n  ${problems.join("\n  ")}`);
+  console.error(`The files in the guides on deploying and scheduled posts have ${problems.length} problem(s):\n  ${problems.join("\n  ")}`);
   process.exit(1);
 }
-console.log("The files in the guide on scheduled posts work.");
+console.log("The files in the guides on deploying and scheduled posts work.");

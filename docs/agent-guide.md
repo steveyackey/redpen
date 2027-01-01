@@ -6,7 +6,7 @@ redpen v3 is designed to be driven by software agents without a browser or build
 
 | Path | Format | Use |
 | --- | --- | --- |
-| `/llms.txt` | Markdown | Index of everything: `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (home page included when `content/pages/index.md` exists), `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`) |
+| `/llms.txt` | Markdown | Index of everything: `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (home page included when `content/pages/index.md` exists), `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`). A section with nothing in it is left out |
 | `/llms-full.txt` | Markdown | All post/page (including home)/doc bodies for full-context reading |
 | `/llms-small.txt` | Markdown | Abridged digest (H1, blockquote summary, heading + canonical URL + description/excerpt per item) for tight context budgets |
 | `/_llms-txt/docs*.txt` | Markdown | Per-section docs bundles: root docs is `/_llms-txt/docs.txt`; nested `guides/advanced` becomes `/_llms-txt/docs-guides-advanced.txt` |

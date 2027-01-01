@@ -138,6 +138,24 @@ check("the other server never got the key", seen.every((it) => !JSON.stringify(i
 check("the form keeps its values", await get('[data-name="id"]') === "a/b c?d");
 await set(".play-server", `http://127.0.0.1:${own}/v1`);
 check("the key is back with its server", await get(TOKEN) === "secret-1");
+
+// ---- The prompt for an agent -----------------------------------------------
+const copied = async (works = true) => {
+  await browser.run(`window.copied = ""; navigator.clipboard.writeText = async (text) => { if (!${works}) throw new Error("no"); window.copied = text; }; document.querySelector(".api-ask").click()`);
+  await sleep(50);
+  return browser.run(`const ask = document.querySelector(".api-ask"); const text = document.querySelector(".api-prompt"); return { text: window.copied, says: ask.textContent, shown: !ask.hidden, open: !text.hidden && text.open }`);
+};
+const prompt = await copied();
+check("the button copies the prompt and says so", prompt.shown && prompt.says === "Copied" && !prompt.open && prompt.text.startsWith("I want to use ") && prompt.text.endsWith("in Git."), prompt);
+const addresses = prompt.text.match(/https?:\/\/[^\s`]+/g) ?? [];
+check("its addresses are those that the reader sees, and work", addresses.length === 2 && addresses.every((url) => url.startsWith(home)) && (await Promise.all(addresses.map((url) => fetch(url)))).every((answer) => answer.ok), addresses);
+check("it says where the key goes, and has no key in it", prompt.text.includes("Authorization: Bearer TOKEN") && !prompt.text.includes("secret-1"), prompt.text);
+await sleep(2100);
+check("the button has its name back", (await browser.run(`return document.querySelector(".api-ask").textContent`)) === "Copy prompt for an AI agent");
+const refusedCopy = await copied(false);
+check("a browser that refuses to copy gets the text to select", refusedCopy.open && refusedCopy.says !== "Copied", refusedCopy);
+await visit("plain");
+await open();
 await visit("lists");
 await open();
 check("the next endpoint has the key", await get(TOKEN) === "secret-1");

@@ -39,6 +39,7 @@ updated: "2026-12-30"
 | `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 60 visible docs, then `section` if the templates use `section.collapsed` |
 | `docs_versions` | none | Versions of the docs, the current one first, such as `["2.0", "1.0"]`. Older ones are in `<docs_dir>-versions/<name>/`. `redpen new version` writes it. See [Versions of your docs](../guides/versions.md). New in 0.22 |
 | `docs_description` | `Documentation` | Fallback description for a synthetic docs landing page |
+| `edit_url` | none | Where the files of the site are edited, such as `https://github.com/you/site/edit/main/`. Each docs page then links to its own file. See [Edit links](../guides/docs-sites.md#edit-links). New in 0.39 |
 | `feed_path` | `feed.xml` | RSS output path relative to the output root; `""` disables the feed and empties `site.feed_url` |
 | `excerpt_length` | `240` | Auto-excerpt maximum length in bytes; truncation happens on a word boundary |
 
@@ -67,6 +68,7 @@ updated: "2026-12-30"
 | `page_script` | `false` | Add the page script: instant search in a panel and copy buttons. See [Search on every page](../guides/search.md#search-on-every-page) |
 | `allowed_scripts` | `[]` | Scripts of your own that `redpen audit` accepts: files as `/js/tabs.js`, or full `https://` addresses. See [Allow your own scripts](audit.md#allow-your-own-scripts) |
 | `fingerprint` | not set | By default, pages load static files with a version, such as `/style.css?v=726a6ec954`. `true` loads them under content-hashed names in `/_assets/`, `false` by their plain addresses, as sites without this setting did before 0.27. See [Caching](../guides/performance.md#caching) |
+| `phone_images` | `true` | Make smaller copies of wide images for phones. See [Smaller images for phones](../guides/performance.md#smaller-images-for-phones). New in 0.39 |
 | `sitemap` | `true` | Write `sitemap.xml` |
 | `robots` | `true` | Write `robots.txt` |
 | `llms` | `true` | Write `llms.txt`, `llms-full.txt`, `llms-small.txt`, and per-section docs bundles |
@@ -220,7 +222,7 @@ allow_ai_crawlers: true
 allow_raw_html: false
 ```
 
-`blog_path: ""` turns off the blog index and publishes any posts at `/<slug>/`. Without posts, the site then has no `/tags/` page (unless something links to it) and no list of posts in `llms.txt`. `feed_path: ""` disables RSS even if posts exist.
+`blog_path: ""` turns off the blog index and publishes any posts at `/<slug>/`. Without posts, the site then has no `/tags/` page (unless something links to it). `feed_path: ""` disables RSS even if posts exist.
 
 ## Example: blog
 

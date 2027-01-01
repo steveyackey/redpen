@@ -1,0 +1,357 @@
+namespace redpen
+
+/// A JPEG of this size, as a camera would save it.
+priv fn ph_jpeg(w: u32, h: u32) -> Vec<u8> fails { image.Error } { image.jpeg_encode_420(ph_photo(w, h, 5u64), 95u32)? }
+
+/// A site with a page `pic` that has `body`, and `files` in `static`.
+priv fn ph_site(root: str, config: str, body: str, files: [(str, Vec<u8>)]) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, TemplateError, yaml.Error } {
+    let _ = scaffold_site(root)?
+    std.sys.write_text("$root/site.yaml", "title: T\nbase_url: https://x.y\nallow_raw_html: true\nsearch_ui: true\n$config")?
+    write_text_file(root, "content/pages/pic.md", "---\ntitle: Pic\ndescription: P.\n---\n$body\n")?
+    for f in files { write_file_vec("$root/static", f.0, f.1)? }
+}
+
+priv fn ph_page(root: str, rel: str = "pic/index.html") -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { without_versions(std.sys.Fs.read_text("$root/public/$rel")?) }
+
+/// The copies in the output, in order.
+priv fn ph_copies(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = Vec.new()
+    list_tree("$root/public", "", mut all)
+    let out: Vec<str> = Vec.new()
+    for rel in all { if rel.starts_with("_assets/") { out.push(rel.clone()) } }
+    out.sort()
+    out
+}
+
+/// Every file of the output with a hash of it.
+priv fn ph_output(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<str> = Vec.new()
+    list_tree(dir, "", mut all)
+    if std.sys.Fs.exists("$dir/$MANIFEST_FILE")? { all.push(MANIFEST_FILE.clone()) }
+    all.sort()
+    let out: Vec<str> = Vec.new()
+    for rel in all { out.push("$rel ${std.enc.hex_32(std.hash.blake3(std.sys.Fs.read("$dir/$rel")?))}") }
+    out
+}
+
+test "phone images: a wide JPEG gets two copies, and wider screens keep the file they had (A1, N1, N4, N5)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let photo = ph_jpeg(1600u32, 48u32)?
+        ph_site("/s", "", "![A cat](/images/My%20Cat.jpg)\n\n![Small](/images/small.jpg)", [("images/My Cat.jpg", photo.clone()), ("images/small.jpg", ph_jpeg(800u32, 48u32)?)])?
+        let before = ph_output("/s/static")?
+        let _ = build_site("/s", .None, false)?
+        let copies = ph_copies("/s")
+        assert copies.len() == 2u64
+        let (large, small) = (copies[0].clone(), copies[1].clone())
+        assert large.starts_with("_assets/my-cat-1320.") && small.starts_with("_assets/my-cat-828.")
+        assert ph_page("/s")?.contains("<img src=\"/images/My%20Cat.jpg\" alt=\"A cat\" width=\"1600\" height=\"48\" srcset=\"/$small 828w, /$large 1320w, /images/My%20Cat.jpg 1600w\" sizes=\"(max-width: 640px) 100vw, 1600px\" />")
+        assert ph_page("/s")?.contains("<img src=\"/images/small.jpg\" alt=\"Small\" width=\"800\" height=\"48\" />")
+        for (rel, w, h) in [(small.clone(), 828u32, 25u32), (large.clone(), 1320u32, 40u32)] {
+            let d = std.sys.Fs.read("/s/public/$rel")?
+            let header = image.inspect(d, IMAGE_CAPS)?
+            assert header.w == w && header.h == h && d.len() * 10u64 < photo.len() * 9u64
+        }
+        // The site's own files, the feed, and what programs read know nothing of it.
+        assert ph_output("/s/static")? == before
+        for rel in ["pic/index.md", "feed.xml", "llms-full.txt", "search-index.json", "sitemap.xml"] { assert !std.sys.Fs.read_text("/s/public/$rel")?.contains("-828.") }
+        assert audit_site("/s/public", true, false, "", "https://x.y")?.problems.is_empty()
+        // A preview makes none.
+        let p = Preview.open("/s", false)
+        let shown = Preview.render(mut p, "pic/index.html")? ?? ""
+        assert shown.contains("My%20Cat.jpg") && !shown.contains("srcset")
+    }
+}
+
+test "phone images: a second build makes nothing again and changes nothing, and what is not needed goes (A2, A3)" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-phone")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = "${tmp.path()}/s"
+        ph_site(root, "", "![A](/a.jpg) ![B](/b.jpg)", [("a.jpg", ph_jpeg(1600u32, 40u32)?), ("b.jpg", ph_jpeg(1500u32, 40u32)?)])?
+        let _ = build_site(root, .None, false)?
+        let first = ph_output("$root/public")?
+        let copies = ph_copies(root)
+        assert copies.len() == 4u64
+        let made = std.sys.Fs.stat("$root/public/${copies[0]}")?
+        let _ = build_site(root, .None, false)?
+        let again = std.sys.Fs.stat("$root/public/${copies[0]}")?
+        assert again.file_id() == made.file_id() && again.modified.ns == made.modified.ns
+        assert ph_output("$root/public")? == first
+        // The same site built somewhere else has the same files.
+        let _ = build_site(root, .Some("$root/other"), false)?
+        assert ph_output("$root/other")? == first
+        // A page that no longer shows an image, a new picture under the old name, and the setting.
+        write_text_file(root, "content/pages/pic.md", "---\ntitle: Pic\n---\n![A](/a.jpg)\n")?
+        let _ = build_site(root, .None, false)?
+        assert ph_copies(root) == [copies[0].clone(), copies[1].clone()]
+        write_file_vec("$root/static", "a.jpg", ph_jpeg(1600u32, 80u32)?)?
+        let _ = build_site(root, .None, false)?
+        let now = ph_copies(root)
+        assert now.len() == 2u64 && now[0] != copies[0]
+        std.sys.write_text("$root/site.yaml", "title: T\nphone_images: false\n")?
+        let _ = build_site(root, .None, false)?
+        assert ph_copies(root).is_empty() && !ph_page(root)?.contains("srcset")
+    }
+}
+
+test "phone images: a copy that was cut short, or that redpen did not write, is made again (N8)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ph_site("/s", "", "![A](/a.jpg)", [("a.jpg", ph_jpeg(1600u32, 40u32)?)])?
+        let _ = build_site("/s", .None, false)?
+        let good = ph_output("/s/public")?
+        let copies = ph_copies("/s")
+        std.sys.Fs.write("/s/public/${copies[0]}", Vec.new())?
+        let _ = build_site("/s", .None, false)?
+        assert ph_output("/s/public")? == good
+        // Not in the manifest: the build that wrote it never ended.
+        std.sys.Fs.write("/s/public/${copies[0]}", std.bytes.of_str("half"))?
+        std.sys.Fs.remove("/s/public/$MANIFEST_FILE")?
+        let _ = build_site("/s", .None, false)?
+        assert ph_output("/s/public")? == good
+        // A hook changed it: the next build starts from the original again.
+        std.sys.write_text("/s/site.yaml", "title: T\nhooks:\n  after_build:\n    - smaller\n")?
+        std.sys.Fs.write("/s/public/${copies[0]}", std.bytes.of_str("changed by a hook"))?
+        let _ = build_site("/s", .None, false)?
+        assert std.sys.Fs.read("/s/public/${copies[0]}")?.len() > 100u64
+    }
+}
+
+test "phone images: copies are upright, keep their colors, and hold no location (A4, N3)" {
+    let photo = jpeg_with_profile(image.jpeg_encode_420(opt_picture(64u32, 1600u32), 95u32)?, opt_profile())
+    let (files, ext) = phone_pictures(opt_with_exif(photo, 6u8), [1320u64, 828u64], false) ?? return
+    assert ext == ".jpg" && files.len() == 2u64
+    for d in files {
+        let img = image.decode(d, IMAGE_CAPS)?
+        assert img.w > img.h && opt_corner(img) == "right top"
+        assert !opt_has(d, "51.5N") && image_notes(d, .Jpeg).profile == opt_profile() && image_notes(d, .Jpeg).turn == 1u32
+    }
+    // The width of a photo taken sideways is the one that browsers show.
+    provide { std.sys.MemFs } {
+        write_file_vec("/s", "a.jpg", opt_with_exif(ph_jpeg(64u32, 1600u32)?, 6u8))?
+        assert phone_plan("/s", "a.jpg", false) is .Some(p) && p.width == 1600u64
+        write_file_vec("/s", "b.jpg", opt_with_exif(ph_jpeg(1600u32, 64u32)?, 6u8))?
+        assert phone_plan("/s", "b.jpg", false) is .None
+    }
+}
+
+/// `img` with clear pixels below its first row.
+priv fn ph_clear(w: u32, h: u32) -> image.Image {
+    let img = opt_picture(w, h)
+    for i in w.to_u64()..img.pixels.len() / 4u64 { img.pixels[i * 4u64 + 3u64] = 0u8 }
+    img
+}
+
+/// A picture with soft noise, which only JPEG makes small.
+priv fn ph_photo(w: u32, h: u32, seed: u64) -> image.Image {
+    let img = opt_picture(w, h)
+    let at = seed % 2147483646u64 + 1u64
+    for i in 0..img.pixels.len() / 4u64 {
+        at = (at * 48271u64) % 2147483647u64
+        for c in 0u64..3u64 { img.pixels[i * 4u64 + c] = (90u64 + i % w.to_u64() * 100u64 / w.to_u64() + at / (1000u64 << c) % 6u64).to_u8() }
+    }
+    img
+}
+
+test "phone images: drawings stay exact, photos become JPEG, and old browsers can show what an img names (A1, A6)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let drawing = image.png_encode(opt_picture(2000u32, 60u32))?
+        let photo = image.png_encode(ph_photo(2000u32, 60u32, 7u64))?
+        ph_site("/s", "", "![1](/drawing.png)\n\n![2](/photo.png)\n\n![3](/offered.png)\n\n![4](/new.webp)\n\n![5](/clear.webp)", [
+            ("drawing.png", drawing), ("photo.png", photo.clone()), ("offered.png", photo.clone()), ("offered.webp", image.webp_encode(ph_photo(2000u32, 60u32, 7u64))?),
+            ("new.webp", image.webp_encode(ph_photo(2000u32, 60u32, 8u64))?), ("clear.webp", image.webp_encode(ph_clear(2000u32, 200u32))?),
+        ])?
+        let _ = build_site("/s", .None, false)?
+        let html = ph_page("/s")?
+        for rel in ph_copies("/s") {
+            let ext = image_extension(rel)
+            assert ext == (if rel.contains("drawing") { ".png" } else if rel.contains("clear") { ".webp" } else { ".jpg" })
+            assert html.contains("/$rel ")
+        }
+        // One that pages offer as WebP already keeps its `<picture>`, in which the copies come first.
+        let at = html.find("<picture>") ?? 0u64
+        let part = html[at..html.find("</picture>") ?? at].clone()
+        assert part.starts_with("<picture><source media=\"(max-width: 640px)\" srcset=\"/_assets/offered-828.") && part.contains(" 1320w\" sizes=\"100vw\"><source srcset=\"/offered.webp\" type=\"image/webp\"><img src=\"/offered.png\" alt=\"3\" width")
+        assert std.text.count(html, "<picture>") == 1u64
+        assert audit_site("/s/public", true, false, "", "https://x.y")?.problems.is_empty()
+    }
+}
+
+test "phone images: a phone never gets more than it did, across seeds (A4, N2, N3)" (seed: u64) {
+    provide { std.sys.MemFs } {
+        let n = seed % 1_000_003u64
+        let w = (829u64 + n * 37u64 % 1400u64).to_u32()
+        let h = (8u64 + n * 11u64 % 50u64).to_u32()
+        let img = match n % 4u64 { 0 => opt_picture(w, h), 1 => opt_dots(w, h, seed), 2 => ph_clear(w, h), _ => ph_photo(w, h, seed) }
+        let kind = n / 4u64 % 4u64
+        let name = if kind == 0u64 { "a.jpg" } else if kind == 1u64 { "a.webp" } else { "a.png" }
+        let pictured = kind == 3u64
+        write_file_vec("/s", name, if kind == 0u64 { image.jpeg_encode_420(img, (30u64 + n % 70u64).to_u32())? } else if kind == 1u64 { image.webp_encode(img)? } else { image.png_encode(img)? })?
+        if pictured { write_file_vec("/s", "a.webp", image.webp_encode(img)?)? }
+        let least = std.sys.Fs.stat("/s/$name")?.len
+        if pictured { least = std.num.min(least, std.sys.Fs.stat("/s/a.webp")?.len) }
+        let Some(p) = phone_plan("/s", name, pictured) else {
+            assert pictured && w <= 1320u32
+            return
+        }
+        std.sys.Fs.make_dir_all("/out")?
+        let none: Map<str, u64> = Map.new()
+        let first = make_copies("/s", "/out", p, none, "_assets/.part")?
+        let made = first.copies
+        assert !pictured || made.is_empty() || made.len() == 2u64
+        for c in made {
+            let d = std.sys.Fs.read("/out/${c.rel}")?
+            let got = image.inspect(d, IMAGE_CAPS)?
+            assert d.len() == c.bytes && d.len() < least && got.w.to_u64() == c.width && c.width < w.to_u64()
+            let exact = h.to_f64() * c.width.to_f64() / w.to_f64()
+            assert got.h == 1u32 || (got.h.to_f64() - exact < 1.1 && exact - got.h.to_f64() < 1.1)
+            assert copy_extensions(name, pictured).contains(image_extension(c.rel))
+        }
+        // The next build finds the same ones without looking at the picture, also when it keeps none.
+        let record: Map<str, u64> = Map.new()
+        for (rel, n) in first.sizes { record.insert(rel.clone(), n) }
+        std.sys.Fs.remove("/s/$name")?
+        let again = make_copies("/s", "/out", p, record, "_assets/.part")?.copies
+        assert again.len() == made.len()
+        for i in 0..made.len() { assert again[i].rel == made[i].rel && again[i].bytes == made[i].bytes }
+        assert !std.sys.Fs.exists("/out/_assets/.part")?
+    }
+}
+
+test "phone images: only what redpen adds is new in a page, across seeds (N1, N7)" (seed: u64) {
+    let phones: Map<str, PhoneImage> = Map.new()
+    phones.insert("i/a.jpg", PhoneImage { width: 1600u64, copies: [(828u64, "/_assets/a-828.0123456789.jpg"), (1320u64, "/_assets/a-1320.0123456789.jpg")], pictured: false })
+    phones.insert("i/b.png", PhoneImage { width: 1600u64, copies: [(828u64, "/_assets/b-828.0123456789.webp"), (1320u64, "/_assets/b-1320.0123456789.webp")], pictured: true })
+    let offered: Map<str, str> = Map.new()
+    offered.insert("/i/b.png", "<source srcset=\"/i/b.webp\" type=\"image/webp\">")
+    let parts: Vec<str> = ["<p>x</p>", "<img src=\"/i/a.jpg\" alt=\"x > y\" width=\"9\" height=\"9\">", "<img src=\"/i/b.png\" width=\"9\" height=\"9\" />", "<img src=\"/i/a.jpg\" srcset=\"/z.jpg 2x\">", "<img sizes=\"10px\" src=\"/i/a.jpg\">", "<picture><source srcset=\"/z.avif\"><img src=\"/i/a.jpg\"></picture>", "<pre><code><img src=\"/i/a.jpg\" width=\"9\" height=\"9\"></code></pre>", "<!-- <img src=\"/i/a.jpg\"> -->", "<img alt=\"\" src=\"../i/a.jpg?x=1&amp;y=2\" width=\"9\" height=\"9\">", "<img src=\"/i/c.jpg\">", "<img src=\"https://z.y/i/a.jpg\">", "<img src=\"/i/a.jpg", "&lt;img src=\"/i/a.jpg\"&gt;"]
+    for own in ["srcset=\"/z.jpg 2x\"", "SRCSET=\"/z.jpg 2x\"", "sizes=\"50vw\"", "class=\"pano\"", "id=\"swap\"", "style=\"max-width:none\"", "data-dark=\"/z.jpg\""] { for gap in [" ", "\n", "\t"] { parts.push("<img src=\"/i/a.jpg\"$gap$own width=\"9\" height=\"9\">") } }
+    parts.push("<img src=\"/i/a.jpg\" height=\"9\">")
+    parts.push("<img src=\"/i/b.png\" class=\"x\">")
+    let html = ""
+    let n = seed
+    for _ in 0..8 {
+        html.push(parts[n % parts.len()])
+        n = (n / 7u64 + 31u64) * 48271u64 % 2147483647u64
+    }
+    let page = PhonePage { rel: "pic/index.html", at: "" }
+    let got = with_pictures(html.clone(), offered, phones, page)
+    let (phone_source, with_offer) = ("<source media=\"(max-width: 640px)\" srcset=\"/_assets/b-828.0123456789.webp 828w, /_assets/b-1320.0123456789.webp 1320w\" sizes=\"100vw\" type=\"image/webp\">", with_pictures(html, offered))
+    let back = got.replace(phone_source, "")
+    for src in ["/i/a.jpg", "../i/a.jpg?x=1&amp;y=2"] { back = back.replace(" srcset=\"/_assets/a-828.0123456789.jpg 828w, /_assets/a-1320.0123456789.jpg 1320w, $src 1600w\" sizes=\"(max-width: 640px) 100vw, 1600px\"", "") }
+    assert back == with_offer
+    // What its author decided stays, and so does what is no image of this site. One in `<code>` is an image like any other.
+    for i in 3..parts.len() { if i != 6u64 && i != 8u64 { assert with_pictures(parts[i].clone(), offered, phones, page) == with_pictures(parts[i].clone(), offered) } }
+    // Words in a description are no tag.
+    for before in ["<img src=\"/z.png\" alt=\"a <picture> here\">", "<picture><img src=\"/z.png\"></picture>"] { assert with_pictures("$before<img src=\"/i/b.png\">", offered) == "$before${with_pictures("<img src=\"/i/b.png\">", offered)}" }
+    let own = "<img src=\"/z.png\" alt=Bob's><picture><!-- it's --><img src=\"/i/b.png\"></picture>"
+    assert with_pictures(own.clone(), offered) == own
+    // And it is there for a plain one.
+    assert with_pictures("<img alt=\"\" src=\"../i/a.jpg\" width=\"9\" height=\"9\">", offered, phones, page).contains("../i/a.jpg 1600w")
+}
+
+test "phone images: only images that offer copies get them made (A1, A3)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let files: Vec<(str, Vec<u8>)> = Vec.new()
+        for i in 0..8 { files.push(("p$i.jpg", ph_jpeg(1600u32, 40u32 + i.to_u32())?)) }
+        ph_site("/s", "", "![0](/p0.jpg)\n\n{{< figure src=\"/p1.jpg\" alt=\"1\" width=\"50%\" >}}\n\n<img class=\"x\" src=\"/p2.jpg\" alt=\"2\"><img src=\"/p3.jpg\" style=\"border:0\" alt=\"3\"><img src=\"/p4.jpg\" srcset=\"/p4.jpg 1x\" alt=\"4\"><picture><img src=\"/p5.jpg\" alt=\"5\"></picture>\n\n`/p6.jpg` [6](/p6.jpg)\n\n<div><img class=\"x\" src=\"/p2.jpg\" alt=\"a <picture> here\"><img src=\"/p7.jpg\" alt=\"7\"></div>", files)?
+        let _ = build_site("/s", .None, false)?
+        let html = ph_page("/s")?
+        let copies = ph_copies("/s")
+        assert copies.len() == 6u64
+        for rel in copies { assert html.contains("/$rel ") }
+        assert std.text.count(std.sys.Fs.read_text("/s/public/$PHONE_RECORD")?, "\n") == 6u64
+    }
+}
+
+test "phone images: what gets copies and what offers them is the same, however it is written (A1, A3)" {
+    let png = image.png_encode(ph_photo(1600u32, 40u32, 7u64))?
+    let webp = image.webp_encode(ph_photo(1600u32, 40u32, 7u64))?
+    for body in ["<img src='/a.png' alt='x'>", "<img alt=\"x\"\nsrc=\"/a.png\">", "<img SRC=\"/a.png\" alt=\"x\">", "<img src=/a.png alt=x>", "![x](../a.png)", "![x](/a.png)", "<img src=\"/a.png\" alt=\"x\" width=\"50%\"/>"] {
+        for offered in [false, true] {
+            provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+                ph_site("/s", "", body, [("a.png", png.clone())])?
+                if offered { write_file_vec("/s/static", "a.webp", webp.clone())? }
+                let _ = build_site("/s", .None, false)?
+                let html = ph_page("/s")?
+                let copies = ph_copies("/s")
+                assert copies.len() == 2u64
+                for rel in copies { assert std.text.count(html, "/$rel ") == 1u64 }
+                assert audit_site("/s/public", true, false, "", "https://x.y")?.problems.is_empty()
+            }
+        }
+    }
+}
+
+test "phone images: a page that loads an image ahead loads no second file (N6)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ph_site("/s", "", "![A](/a.jpg) ![B](/b.jpg)", [("a.jpg", ph_jpeg(1600u32, 40u32)?), ("b.jpg", ph_jpeg(1600u32, 48u32)?)])?
+        for link in ["<link rel=\"preload\" as=\"image\" href=\"/a.jpg\">", "<LINK\n rel=\"preload\" AS=\"image\" href=\"/a.jpg\">", "<link rel=\"preload\" as=\"image\" imagesrcset=\"/a.jpg 1x\">"] {
+            write_text_file("/s", "templates/partials/custom-head.html", link)?
+            let _ = build_site("/s", .None, false)?
+            let html = ph_page("/s")?
+            assert html.contains("<img src=\"/a.jpg\" alt=\"A\"") && html.contains("<img src=\"/b.jpg\" alt=\"B\" width=\"1600\" height=\"48\" srcset=")
+        }
+    }
+}
+
+test "phone images: a path, languages, and every form of file versions (A5)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        for (i, base, at) in [(0u64, "https://x.y", ""), (1u64, "https://x.y/team", "/team")] {
+            for (k, versions) in [(0u64, ""), (1u64, "fingerprint: true\n"), (2u64, "fingerprint: false\n")] {
+                let root = "/s$i$k"
+                ph_site(root, "", "![A](/a.jpg)", [("a.jpg", ph_jpeg(1600u32, 40u32)?)])?
+                std.sys.write_text("$root/site.yaml", "title: T\nbase_url: $base\nsearch_ui: true\nlanguages: [en, de]\n$versions")?
+                write_text_file(root, "content/translations/de/pages/pic.md", "---\ntitle: Bild\n---\n![A](/a.jpg) ![B](../../a.jpg)\n")?
+                let _ = build_site(root, .None, false)?
+                let copies = ph_copies(root)
+                let large = copies.find(|c| c.contains("-1320.")) ?? ""
+                let german = std.sys.Fs.read_text("$root/public/de/pic/index.html")?
+                for html in [std.sys.Fs.read_text("$root/public/pic/index.html")?, german.clone()] { assert html.contains(", $at/$large 1320w, ") }
+                assert std.text.count(german, "$at/$large 1320w, ") == 2u64
+                assert audit_site("$root/public", true, false, "", base, [], [], [], "docs", language_configs(load_config(root)?))?.problems.is_empty()
+            }
+        }
+    }
+}
+
+test "phone images: the large picture of a home page gets copies too (A1)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ph_site("/s", "", "Words.", [("hero.jpg", ph_jpeg(1600u32, 40u32)?)])?
+        write_text_file("/s", "content/pages/index.md", "---\ntitle: Home\nhero:\n  title: Hello\n  image: /hero.jpg\n---\n")?
+        let _ = build_site("/s", .None, false)?
+        assert ph_page("/s", "index.html")?.contains("<img class=\"hero-image\" src=\"/hero.jpg\" alt=\"\" srcset=\"/_assets/hero-828.")
+    }
+}
+
+test "phone images: a picture that redpen can't read stays as it was (F1)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        let photo = ph_jpeg(1600u32, 40u32)?
+        let cut: Vec<u8> = Vec.new()
+        for b in photo[0..photo.len() / 3u64] { cut.push(b) }
+        let text: Vec<u8> = ['n', 'o']
+        ph_site("/s", "", "![A](/cut.jpg) ![B](/gone.jpg) ![C](/text.jpg) ![D](/moves.webp)", [("cut.jpg", cut), ("text.jpg", text), ("moves.webp", opt_webp([opt_riff("ANIM", [0u8, 0u8, 0u8, 0u8, 0u8, 0u8])], 2u8))])?
+        let _ = build_site("/s", .None, false)?
+        assert ph_copies("/s").is_empty() && !ph_page("/s")?.contains("srcset") && std.sys.Fs.exists("/s/public/cut.jpg")?
+    }
+}
+
+test "phone images: a build that fails leaves copies that the next one removes (F2, F3)" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        ph_site("/s", "", "![A](/a.jpg)", [("a.jpg", ph_jpeg(1600u32, 40u32)?)])?
+        write_text_file("/s", "templates/page.html", "{% include \"partials/gone.html\" %}")?
+        let built: Option<BuildStats> = try build_site("/s", .None, false)
+        assert built is .None && ph_copies("/s").len() == 2u64
+        std.sys.Fs.remove("/s/templates/page.html")?
+        write_text_file("/s", "templates/page.html", "<h1>{{ page.title }}</h1>")?
+        std.sys.write_text("/s/site.yaml", "title: T\nphone_images: false\n")?
+        let _ = build_site("/s", .None, false)?
+        assert ph_copies("/s").is_empty()
+        // A file where the folder must go stops the build.
+        std.sys.Fs.remove_tree("/s/public")?
+        std.sys.Fs.make_dir_all("/s/public")?
+        std.sys.write_text("/s/public/_assets", "mine")?
+        std.sys.write_text("/s/site.yaml", "title: T\n")?
+        let stopped: Option<BuildStats> = try build_site("/s", .None, false)
+        assert stopped is .None && std.sys.Fs.read_text("/s/public/_assets")? == "mine"
+    }
+}

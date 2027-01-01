@@ -55,7 +55,7 @@ What to expect:
 ## Runtime performance
 
 - **Plain HTML and CSS by default.** The only script on ordinary pages is JSON-LD data.
-- **Optional scripts.** `search_ui: true` adds `/search/` with a small inline script and a full list of pages in the HTML. `page_script: true` adds one deferred script to every page; see [the page script](#the-page-script). `playground: true` adds one to the pages of an API's endpoints, for ["Try it"](api-docs.md#let-readers-try-it). With either of these two, those pages also have a very small one that remembers the [language of the examples](api-docs.md#languages-of-the-examples).
+- **Optional scripts.** `search_ui: true` adds `/search/` with a small inline script and a full list of pages in the HTML. `page_script: true` adds one deferred script to every page; see [the page script](#the-page-script). `playground: true` adds one to the pages of an API's endpoints, for ["Try it"](api-docs.md#let-readers-try-it). With either of these two, those pages also have a very small one that remembers the [language of the examples](api-docs.md#languages-of-the-examples) and copies the [prompt for an agent](api-docs.md#the-prompt-for-an-agent), which the start page of the API has too.
 - **Inline or external CSS choice.** New sites link `/style.css`, one request that browsers cache. The theme in the redpen repository puts its minified CSS into each page, avoiding a render-blocking request. The tradeoff is repeated CSS in every HTML response and no shared cache. Both are reasonable; test with your traffic.
 - **System fonts.** The default theme uses system sans-serif and monospace stacks, so text shows at once and does not move.
 - **Self-contained output.** The pages redpen generates refer only to files in the same site.
@@ -114,7 +114,7 @@ Use it when repeat visits should load nothing twice, or when a CDN in front of y
 
 ## Images
 
-redpen can resize images and make their files smaller. That happens when you add them in the [visual editor](editor.md) or run `redpen optimize-images`, not on every build. Both are part of redpen and need no other programs.
+redpen can resize images and make their files smaller. That happens when you add them in the [visual editor](editor.md) or run `redpen optimize-images`. Both are part of redpen and need no other programs.
 
 - **Phone photos** are turned upright, scaled to the width limit, and saved as JPEG. Location and camera details are removed; the color profile is kept.
 - **PNG files** wider than the limit are scaled. Every PNG loses its location. One that isn't scaled or turned keeps its other text, such as the drawing that draw.io saves in it. Each PNG also gets a lossless `.webp` copy next to it when that is smaller.
@@ -132,9 +132,28 @@ Images keep their proportions when your stylesheet limits only their width. If i
 
 The `figure` shortcode loads images lazily by default. See the [CLI reference](../reference/cli.md#optimize-images) for the options.
 
+### Smaller images for phones
+
+*New in 0.39*
+
+A phone doesn't need the file that a large screen needs. So `redpen build` makes two smaller copies of each wide image, 828 and 1320 pixels wide, and phones load the one that fits their screen. A photo of 1600 pixels and 124 KB becomes 42 KB or 93 KB. There is nothing to set up, and you keep writing `![Alt](/images/hero.jpg)`.
+
+- The copies are only in the output, in `/_assets/`, and never in your `static/` folder. Git stays as small as it is, as long as you don't commit the output folder (`public/`).
+- Screens wider than 640 pixels load the original, as before. Only a browser that is zoomed out may take a copy, where it shows as many details.
+- A build into the same output folder uses the copies that are there, so only new or changed images take time: about a hundredth of a second each.
+- This covers JPEG, PNG, and WebP files wider than 828 pixels in your content, and the `hero` image of a home page. A PNG with a `.webp` or `.avif` file next to it gets copies from 1320 pixels on.
+- A copy that isn't at least a tenth smaller than the file it stands in for is left out.
+
+These images stay as you wrote them: those with a `class`, `id`, `style`, `data-` attribute, `srcset`, or `sizes` of their own, those inside a `<picture>`, those that the page also loads with `<link rel="preload">`, animations, and files in print colors (CMYK). `redpen serve` and `redpen edit` show the original files.
+
+A script of yours that puts another picture into an image by its `src` has to remove `srcset` too: `image.removeAttribute("srcset")`. Or give the image an `id` or a `data-` attribute, and it gets no copies.
+
+To turn the copies off, set `phone_images: false` in `site.yaml`.
+
 ## What makes a build slower
 
 - Large Markdown bodies with many headings and code blocks (markdown rendering and highlighting scale with content size).
+- Many large photos, the first time: each gets [smaller copies for phones](#smaller-images-for-phones). Hosts that start from an empty folder make them on every build.
 - Huge static trees: `static/` is copied on every build and every copied file is recorded in the manifest.
 - Many templates and long include chains, though each template is parsed only once.
 - `docs_sidebar: full` on a site with thousands of docs, because every page then contains links to all of them.

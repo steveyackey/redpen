@@ -58,6 +58,7 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 | `docs_title` | `Docs` | Docs index title / site label |
 | `docs_sidebar` | `auto` | `full` lists every page in every sidebar; `section` lists only the current section's pages and links the others; `auto` is `full` up to 60 visible docs, then `section` if the templates use `section.collapsed` |
 | `docs_description` | `Documentation` | Docs index fallback description |
+| `edit_url` | none | Where the repository of the site is edited. Docs pages link to their file there |
 | `blog_title` | `Blog` | Synthetic blog index title |
 | `toc` | `true` | Build TOC from `h2` through `h6` headings |
 | `search_index` | `true` | Emit `/search-index.json` |
@@ -65,6 +66,7 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 | `page_script` | `false` | Search panel on every page and copy buttons (one deferred script) |
 | `allowed_scripts` | `[]` | Script files that `redpen audit` accepts besides redpen's own: `/js/tabs.js` or `https://` addresses |
 | `fingerprint` | not set | Pages load static files with a version (`/style.css?v=HASH`); `true` loads them under content-hashed names in `/_assets/`, `false` by plain addresses |
+| `phone_images` | `true` | Make smaller copies of wide images for phones, in the output only |
 | `posts_per_page` | `10` | Blog/tag page size (`0` disables splitting) |
 | `paginate_tags` | `true` | Paginate tag and category pages too |
 | `tags_path` | `tags` | Where tag pages are |
@@ -228,7 +230,7 @@ Write links to other Markdown sources as relative `.md` links (`./install.md`, `
 
 ## Agent-facing outputs
 
-- `/llms.txt`: index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (including the home page when `index.md` exists), and `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`). Drafts/hidden docs excluded.
+- `/llms.txt`: index with `## Posts`, `## Docs` (per-section bundles + pages), `## Pages` (including the home page when `index.md` exists), and `## Feeds & tools` (RSS, sitemap, `llms-full.txt`, `llms-small.txt`, `search-index.json`). A section with nothing in it is left out. Drafts/hidden docs excluded.
 - `/llms-full.txt`: full Markdown bodies of posts, pages (including home), docs.
 - `/llms-small.txt`: abridged digest: H1, blockquote summary, and heading + canonical URL + description/excerpt per post/page (including home)/doc (no full bodies).
 - `/_llms-txt/docs*.txt`: per-section docs bundles: nested `guides/advanced` becomes `/_llms-txt/docs-guides-advanced.txt`, root docs section is `/_llms-txt/docs.txt`.

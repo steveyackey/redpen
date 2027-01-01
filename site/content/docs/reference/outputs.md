@@ -92,8 +92,10 @@ Mirror contents:
 | `search/index.html` | `search_ui: true` + `search.html` | Static catalog plus one inline script |
 | `_assets/page.HASH.js`, `_assets/search.HASH.js`, `_assets/search-index.HASH.json` | `page_script: true` | The page script, the search code, and the index it reads |
 | `_assets/playground.HASH.js` | `playground: true` on the page of [an API](../guides/api-docs.md#let-readers-try-it) | The script of "Try it". Only the pages of that API's endpoints load it. New in 0.37 |
-| `_assets/api.HASH.js` | `page_script: true`, or `playground: true` on the page of an API | Remembers the [language of the examples](../guides/api-docs.md#languages-of-the-examples). Only the pages of endpoints load it. New in 0.38 |
+| `_assets/api.HASH.js` | `page_script: true`, or `playground: true` on the page of an API | Remembers the [language of the examples](../guides/api-docs.md#languages-of-the-examples), and copies [the prompt for an agent](../guides/api-docs.md#the-prompt-for-an-agent). Only the start page and the pages of endpoints load it. New in 0.38 |
 | `_assets/NAME.HASH.EXT` | `fingerprint: true` | Copies of the stylesheets, icons, and images that pages load |
+| `_assets/NAME-828.HASH.EXT`, `_assets/NAME-1320.HASH.EXT` | `phone_images` is not `false`, and a page shows an image wider than that | [Smaller copies for phones](../guides/performance.md#smaller-images-for-phones). New in 0.39 |
+| `.redpen-images.txt` | the same | The sizes of these copies, so that the next build doesn't make them again. It may be deleted. New in 0.39 |
 
 Exclusions and ordering:
 
@@ -102,7 +104,7 @@ Exclusions and ordering:
 - The home page is included in llms outputs and search only when `content/pages/index.md` exists; a synthetic home is not included. The home mirror still exists when mirrors are enabled.
 - `search-index.json` order: posts newest first, then pages (home first when `index.md` exists), then docs in navigation order (landing first). Entries exclude hidden, `search: false`, and (`sidebar: false` docs) pages.
 - In `search-index.json`, `url` is the address from the top of your site, such as `/guides/setup/`, and `permalink` is the full address from `base_url`. When `base_url` has a path, only `permalink` includes it.
-- `llms.txt` sections with no entries print a placeholder line ("No posts yet.", "No docs yet."). Without a blog (`blog_path: ""`) and without posts, there is no `## Posts` section. `## Feeds & tools` lists the RSS feed only when `feed_path` is set, the sitemap when enabled, `llms-full.txt`, `llms-small.txt`, and `search-index.json` when `search_index` is true.
+- `llms.txt` and `llms-small.txt` leave out a section with no entries: a site without docs has no `## Docs`. `## Feeds & tools` lists the RSS feed only when `feed_path` is set, the sitemap when enabled, `llms-full.txt`, `llms-small.txt`, and `search-index.json` when `search_index` is true.
 - Bundle headings use the site title, section title, description, canonical site URL, and each doc's title, URL, description, and raw body.
 
 ## Hosting files

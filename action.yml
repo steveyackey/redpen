@@ -1,0 +1,29 @@
+# `uses: steveyackey/redpen@vX.Y.Z` in the workflow of a site. Guide: site/content/docs/guides/deploying.md.
+# The tag only picks this file and the scripts beside it. Which redpen gets installed is in the site's site.yaml.
+name: redpen
+description: Install the redpen that your site.yaml names, and build your site with it.
+author: Steve Yackey
+branding:
+  icon: edit-3
+  color: red
+
+inputs:
+  site:
+    description: The folder that has site.yaml in it.
+    default: "."
+  hooks:
+    description: "true: run the programs that `hooks` in site.yaml names, as `redpen build --hooks` does."
+    default: "false"
+  build:
+    description: "false: only install redpen, for the steps after this one."
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SITE: ${{ inputs.site }}
+        HOOKS: ${{ inputs.hooks }}
+        BUILD: ${{ inputs.build }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action.sh"
