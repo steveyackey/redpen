@@ -108,6 +108,22 @@ test "audit_site reports missing fragments" {
     }
 }
 
+test "audit_site leaves out what a text fragment adds to an id (issue 59)" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        audit_test_valid_site()?
+        audit_test_write("/out/about/index.html", audit_test_page("About", "<h1>About</h1>\n<h2 id=\"setup\">Setup</h2>\n<h2 id=\"brûlée\">B</h2>"))?
+        audit_test_write("/out/a/index.html", audit_test_page("A", "<h1>A</h1>\n<a href=\"/about/#:~:text=Some%20words&amp;text=more\">1</a> <a href=\"/about/#setup:~:text=a,b\">2</a> <a href=\"#:~:text=A\">3</a> <a href=\"/about/#br%C3%BBl%C3%A9e:~:text=B\">4</a>"))?
+        assert audit_site("/out", false, false, "")?.problems.is_empty()
+        audit_test_write("/out/a/index.html", audit_test_page("A", "<h1>A</h1>\n<a href=\"/gone/#:~:text=A\">1</a> <a href=\"/about/#gone:~:text=a\">2</a> <a href=\"/about/#~:text=a\">3</a>"))?
+        let problems = audit_site("/out", false, false, "")?.problems
+        assert problems == [
+            "a/index.html: broken link \"/gone/#:~:text=A\"",
+            "a/index.html: missing fragment \"#gone\" in \"about/index.html\"",
+            "a/index.html: missing fragment \"#~:text=a\" in \"about/index.html\"",
+        ]
+    }
+}
+
 test "audit_site reports duplicate ids" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
         audit_test_valid_site()?

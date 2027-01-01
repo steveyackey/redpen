@@ -200,8 +200,7 @@ fn SitePath.language_address(site: SitePath, l: LanguagePath, raw: str, entities
     let path = read[0u64..end].clone()
     let relative = !path.starts_with("/")
     if relative && from.is_empty() { return .None }
-    let hash = read.find("#") ?? read.len()
-    let id = if hash < read.len() { percent_decode(read[hash + 1u64..read.len()].clone()) } else { "" }
+    let id = percent_decode(link_id(read))
     let asked = if relative { plain_path("${from[0u64..(from.rfind("/") ?? 0u64) + 1u64]}$path") } else { path.clone() }
     // Whether `asked` is the name of a file, and no longer an address.
     let decoded = relative

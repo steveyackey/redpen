@@ -74,7 +74,7 @@ This setting only tells the audit what to accept. Add the `<script src="/js/tabs
 | Duplicate ids | The same non-empty `id` value appears twice on one page | `<file>: duplicate id "foo"` |
 | Fragment targets | A link has a `#fragment` and the target is an `.html` file, but no element in that file has an `id` or `<a name>` equal to the fragment | `<file>: missing fragment "#foo" in "target/index.html"` |
 
-Fragment matches are literal (no percent-decoding) and are checked only for target files ending in `.html`. Duplicate `id` reporting is per page; empty `id` values are ignored.
+A fragment matches as it is written or percent-decoded, and is checked only for target files ending in `.html`. `:~:` and what follows it, as in `#setup:~:text=Run`, is a [text fragment](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment/Text_fragments) for the browser and is left out: that link needs the page and `#setup`, and `#:~:text=Run` needs only the page. Duplicate `id` reporting is per page; empty `id` values are ignored.
 
 ### Internal links and assets
 
@@ -90,7 +90,7 @@ Everything else is treated as an internal output path:
 2. A path starting with `/` resolves from the output root; a relative path resolves from the directory of the HTML file containing the link (`./` and `../` are normalized).
 3. Paths ending in `/` (or `.`/`..`) resolve to `<path>/index.html`. Paths that do not end in `/` resolve as exact files. A link to `/docs` without a trailing slash looks for a file named `docs`, not `docs/index.html`, so use trailing slashes for pages.
 4. The resolved target must exist among the output files of any type, or be an address that `_redirects` redirects, also with `*` or `:name`. A rule for every address (`/*`) or with the status `404` does not count, because no link would be broken then.
-5. If the link has a fragment and the target is `.html`, the fragment must exist in that target's id/name set.
+5. If the link has a fragment and the target is `.html`, the fragment without a text fragment must exist in that target's id/name set.
 
 Failure message: `<file>: broken link "raw value"`.
 
