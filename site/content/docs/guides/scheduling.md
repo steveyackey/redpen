@@ -105,13 +105,13 @@ The third one tells Cloudflare about both. Change `name`:
 }
 ```
 
-Add `worker/scheduled.json` and `public/` to `.gitignore`, and push. Then, once, in the [Cloudflare dashboard](https://dash.cloudflare.com/):
+The line `redpen:` in `site.yaml` has to say 0.35 or later: if it doesn't, run `redpen update` first. Add `worker/scheduled.json` and `public/` to `.gitignore`, and push. Then, once, in the [Cloudflare dashboard](https://dash.cloudflare.com/):
 
 {{< steps >}}
 1. Under **Workers & Pages**, create an application from your repository. Give it the `name` from `wrangler.jsonc`. The build command is `sh build.sh`, the deploy command `npx wrangler deploy`.
 2. When the first build is done, open **Settings > Builds > Deploy Hooks** and create a hook for the branch `main`. Copy its address.
 3. Under **Settings > Variables and Secrets**, add a secret named `DEPLOY_HOOK_URL` with that address. Whoever has the address can start builds, so don't put it in a file.
-4. Under **Settings > Domains & Routes**, add your domain, the one in `base_url`.
+4. Under **Settings > Domains & Routes**, add your domain, the one in `base_url`. It has to [use Cloudflare's name servers](deploying.md#cloudflare).
 {{< /steps >}}
 
 To see it work, schedule a post for half an hour from now and push. Cloudflare needs up to 15 minutes before a new timer runs for the first time. From now on every push puts the site online, and so does the timer.
@@ -147,8 +147,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: |
-          version=$(sed -n "s/^redpen: *[\"']*\([0-9][0-9.]*\).*/\1/p" site.yaml)
-          curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | REDPEN_VERSION="$version" sh
+          curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - id: list
         run: |
@@ -175,8 +174,7 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
       - run: |
-          version=$(sed -n "s/^redpen: *[\"']*\([0-9][0-9.]*\).*/\1/p" site.yaml)
-          curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | REDPEN_VERSION="$version" sh
+          curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # The list comes first: a post that is due during the build is then never missed.
       - id: list
@@ -201,7 +199,7 @@ jobs:
           key: online-${{ steps.list.outputs.latest }}
 ```
 
-It takes the place of the workflow that puts your site online today, and like `build.sh` above, it uses [the redpen that `site.yaml` names](deploying.md#which-redpen-builds-your-site). In a private repository each look counts as a minute, about 1,440 a month: see [GitHub's prices](https://docs.github.com/en/billing/concepts/product-billing/github-actions). In a public one, GitHub turns the timer off after 60 days without a commit and sends you a mail.
+It takes the place of the workflow that puts your site online today, and uses the newest redpen unless you write `| REDPEN_VERSION=0.38.0 sh` in place of `| sh` in both jobs. In a private repository each look counts as a minute, about 1,440 a month: see [GitHub's prices](https://docs.github.com/en/billing/concepts/product-billing/github-actions). In a public one, GitHub turns the timer off after 60 days without a commit and sends you a mail.
 
 ## When something goes wrong
 
