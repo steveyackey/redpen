@@ -28,7 +28,7 @@ These steps are the same for every host that builds from Git.
 {{< steps >}}
 
 1. **Set the address.** In `site.yaml`, set `base_url` to where the site will be, such as `https://www.example.com`. Feeds, the sitemap, and previews in chats and social networks use it. For a folder of a domain, see [under a path](#under-a-path).
-2. **Add `build.sh`** next to `site.yaml`. The host runs it. It installs the redpen release that `site.yaml` names, builds the site, and stops when something is wrong, such as a link that leads nowhere:
+2. **Add `build.sh`** next to `site.yaml`, unless you take GitHub Pages, which doesn't need it. The host runs it. It installs the redpen release that `site.yaml` names, builds the site, and stops when something is wrong, such as a link that leads nowhere:
 
    ```sh title="build.sh"
    set -eu
@@ -52,7 +52,7 @@ These steps are the same for every host that builds from Git.
 
 Then add the file for your host from below, and push. When a build fails, the site that is online stays as it was.
 
-- **A site with [hooks](hooks.md)** needs `redpen build --hooks` in `build.sh`.
+- **A site with [hooks](hooks.md)** needs `redpen build --hooks` in `build.sh`, or `hooks: true` [on GitHub](#the-github-action).
 - **A site in a folder of the repository**, such as `site/`: put `build.sh` and the file for your host in that folder too, and name the folder in the settings of the host: **Root directory** at Cloudflare, **Base directory** at Netlify. For GitHub and GitLab, the change is described below.
 
 ## Cloudflare
@@ -106,7 +106,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-      - run: sh build.sh
+      - uses: steveyackey/redpen@v0.39.0
+      - run: redpen audit
       - uses: actions/upload-pages-artifact@v5
         with:
           path: public
@@ -117,8 +118,28 @@ jobs:
 Before you push it, open the repository's **Settings > Pages** and choose **GitHub Actions** as the source.
 
 - **`base_url`** is `https://<user>.github.io/<repository>` for most repositories, and `https://<user>.github.io` for the repository named `<user>.github.io`. With your own domain, it is that domain, which you enter on the same settings page.
-- **For a site in the folder `site/`**, use `run: cd site && sh build.sh` and `path: site/public`.
+- **For a site in the folder `site/`**, tell redpen's step [with `site: site`](#the-github-action), and use `redpen audit site` and `path: site/public`.
 - **Scheduled posts** need [another workflow](scheduling.md#let-github-actions-do-it) in place of this one.
+
+### The GitHub action
+
+*New in 0.39*
+
+`steveyackey/redpen` in the workflow above is redpen's own GitHub action. It installs the release that `site.yaml` names, checks the download, and builds your site. You can use it in any workflow, also to publish somewhere else. The steps after it can run `redpen` too.
+
+```yaml
+      - uses: steveyackey/redpen@v0.39.0
+        with:
+          site: site
+```
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `site` | `.` | The folder with `site.yaml` in it |
+| `hooks` | `false` | `true` runs the [hooks](hooks.md) of the site, which nobody can allow by hand there |
+| `build` | `true` | `false` only installs redpen, for your own commands |
+
+The version after the `@` is the one of the action, not of redpen: you don't have to change it when you update. When `site.yaml` names no version, or one that doesn't exist, the run fails and says so at the top. The action runs on GitHub's Linux, Windows, and Apple silicon Mac machines.
 
 ## Netlify
 
@@ -174,7 +195,7 @@ Don't send unknown addresses to `index.html`, as people do for web apps.
 
 ## Which redpen builds your site
 
-`build.sh` reads the line `redpen:` in `site.yaml`, so the host uses the release that you last updated the site to. A new release never changes your site by surprise. To move to a newer one, run this in the site, look at the result, and push:
+`build.sh` and the GitHub action read the line `redpen:` in `site.yaml`, so the host uses the release that you last updated the site to. A new release never changes your site by surprise. To move to a newer one, run this in the site, look at the result, and push:
 
 ```sh title="terminal"
 redpen update
@@ -183,7 +204,7 @@ redpen update
 It changes the line in `site.yaml`, and the host follows with the next push. See [Updating](updating.md).
 
 {{< callout type="note" title="A site without that line" >}}
-`redpen new` writes the line since 0.20. Without it, the host takes the newest release each time. `redpen update` adds it.
+`redpen new` writes the line since 0.20. Without it, `build.sh` takes the newest release each time, and the GitHub action stops. `redpen update` adds it.
 {{< /callout >}}
 
 The installer checks the download against its checksum. In a workflow of your own, `REDPEN_VERSION` chooses the release: see [Install](../start/install.md#macos-and-linux).

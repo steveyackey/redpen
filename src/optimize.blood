@@ -294,13 +294,18 @@ priv struct Prepared {
     scaled: bool
 }
 
-/// `None` for what must stay as it is: other formats, animations, print colours and broken files.
-priv fn prepare_image(d: [u8], options: ShrinkOptions) -> Option<Prepared> {
+/// `None` for what must stay as it is: other formats, animations, print colours and broken files. `webp`
+/// takes WebP files too.
+priv fn prepare_image(d: [u8], options: ShrinkOptions, webp: bool = false) -> Option<Prepared> {
     try {
         let header = image.inspect(d, IMAGE_CAPS)?
-        let known = header.format is .Jpeg || header.format is .Png
+        let known = header.format is .Jpeg || header.format is .Png || (webp && header.format is .Webp)
         if !known || (header.format is .Jpeg && header.channels == 4u8) || png_chunk(d, "acTL").is_some() { return .None }
         let notes = image_notes(d, header.format)
+        if header.format is .Webp {
+            let .Some(profile) = webp_profile(d) else { return .None }
+            notes.profile = profile
+        }
         // A grey or CMYK profile does not describe the colours written here.
         if !has_at(notes.profile, 16u64, "RGB ") { notes.profile = Vec.new() }
         let img = image.decode(d, IMAGE_CAPS)?
