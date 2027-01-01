@@ -192,10 +192,12 @@ test "api docs: an older version keeps its API, wherever the file is" {
             let root = "/${slugify(at)}/s"
             ad_site(root, PV_API)?
             std.sys.Fs.remove("$root/openapi.yaml")?
-            write_text_file(root, at, PV_API)?
+            // Redpen itself writes nothing outside of a site, so its helper for tests can't either.
+            let (top, rel) = if at.starts_with("../") { ("/${slugify(at)}", at[3u64..at.len()].clone()) } else { (root.clone(), at.clone()) }
+            write_text_file(top, rel, PV_API)?
             pv_write(root, "docs/api/index.md", "title: The API\nopenapi: $name", "See [one](/docs/api/list-things/) and [the other](add-thing/).")?
             assert new_version(root, "2.0", "1.0").is_ok()
-            write_text_file(root, at, PV_API.replace("listThings", "listAll"))?
+            write_text_file(top, rel, PV_API.replace("listThings", "listAll"))?
             pv_write(root, "docs/api/index.md", "title: The API\nopenapi: $name", "New.")?
             let files = ad_built(root)?
             assert files.contains("docs/api/list-all/index.html") && !files.contains("docs/api/list-things/index.html")

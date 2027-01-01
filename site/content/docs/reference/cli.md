@@ -319,6 +319,8 @@ Without `PAGE`, adds the language `CODE` to `languages` in `site.yaml` and makes
 
 ### Add an API
 
+*New in 0.37*
+
 ```text
 redpen new api FILE [--json] [DIR]
 ```

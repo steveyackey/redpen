@@ -6,6 +6,8 @@ order: 6
 updated: "2026-12-31"
 ---
 
+*New in 0.37*
+
 If your API has an OpenAPI file, redpen makes its reference from it: a start page and a page for each endpoint, inside your docs. They have your menu, your search, and your look, and need no JavaScript.
 
 ## Add your API

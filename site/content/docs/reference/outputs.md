@@ -26,8 +26,8 @@ A redpen build writes HTML pages, Markdown mirrors, feed and crawler files, agen
 | `<docs_path>/index.html` | `content/docs/index.md` or synthetic | `docs.html` if present, else source template or `doc.html` | Docs mode active |
 | `<docs_path>/<section>/index.html` | `content/docs/<section>/index.md` | `doc.html` or frontmatter template | Section landing pages |
 | `<docs_path>/<section>/<page>/index.html` | `content/docs/**/*.md` | `doc.html` | Every doc page, including hidden docs and section pages |
-| `<page>/<endpoint>/index.html`, `<page>/types/<type>/index.html` | The OpenAPI file that the page names with [`openapi`](../guides/api-docs.md) | As for the page | Each endpoint, and each type that is not shown whole in one |
-| `<page>/openapi.yaml`, `.yml`, or `.json` | The same file, copied | none | Nothing in it is `x-internal` |
+| `<page>/<endpoint>/index.html`, `<page>/types/<type>/index.html` | The OpenAPI file that the page names with [`openapi`](../guides/api-docs.md) | As for the page | Each endpoint, and each type that is not shown whole in one. New in 0.37 |
+| `<page>/openapi.yaml`, `.yml`, or `.json` | The same file, copied | none | Nothing in it is `x-internal`. New in 0.37 |
 | `search/index.html` | Synthetic | `search.html` | `search_ui: true` and `search.html` exists |
 | `<docs_path>/<version>/…` | `content/docs-versions/<version>/**/*.md` | As for the docs | Each [older version of the docs](../guides/versions.md) |
 | `search/<version>/index.html` | Synthetic | `search.html` | Each older version, as for `search/index.html`. Its index is `search/<version>/index.json` |
