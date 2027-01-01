@@ -83,6 +83,7 @@ hooks:
 - A file that a hook writes is overwritten at the next run. Change its source or the script, not the file.
 - redpen watches content, templates, `static/`, `site.yaml`, and files that a command names, not what those import. After a change to a script, touch a page or start again.
 - A part that reacts to the reader, written in Blood with blood-web: follow <https://use-redpen.dev/docs/guides/blood-components/>. It is experimental, so say that to the person first. Don't edit a component with `Made by templates/islands` in it; change `templates/islands/`.
+- Blood UI, or a component library for it such as SerumUI: follow <https://use-redpen.dev/docs/guides/blood-ui/>. It is experimental too. `static/blood-ui/` and `templates/partials/blood-ui.html` are made by its hook; change `templates/blood-ui/`.
 - Reference pages from the comments in Go, .NET, or TypeScript code: follow <https://use-redpen.dev/docs/guides/code-docs/>, which has tested commands and a script to copy. Don't edit pages with `made_from_code: true`; change the comment in the code.
 - Tailwind: import only `tailwindcss/theme` and `tailwindcss/utilities`, because the theme has its own reset, name `../content` and `../templates` with `@source`, and load the result with `theme: css: [/site.css]`.
 - Changing a file with a hash in its name in `after_build` fails the build. Do it in `before_build`.
