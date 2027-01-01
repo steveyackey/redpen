@@ -147,7 +147,7 @@ The component says which block it shows, its name for screen readers, and its he
 {% include "partials/blood-ui.html" with block="switches", title="What to show", height=100 %}
 ```
 
-For a second block, write a file like `switches.blood` with its own `namespace`, add it to the list in `main.blood`, and give it a component. Keep Blood packages of your own that it uses in `templates/blood-ui/` too, because the hook looks there for changes. All blocks are in one file, which the browser loads once.
+For a second block, write a file like `switches.blood` with its own `namespace`, add it to the list in `main.blood` in one line, and give it a component. Keep Blood packages of your own that it uses in `templates/blood-ui/` too, because the hook looks there for changes. All blocks are in one file, which the browser loads once.
 
 Write what the block is about between the tags. It is shown below the block, and it is what search, the Markdown copy, and readers without JavaScript get.
 
@@ -221,7 +221,7 @@ The build stops, and says what to correct:
 
 | What | What it says |
 | --- | --- |
-| A component with a block that is not in the list | The page, the component, and the blocks that there are |
+| A page with a component whose block is not in the list | The page, the component, and the blocks that there are |
 | Files of your own where the hook writes | The file or the folder |
 | A mistake in the Blood code | The place in the code |
 | A version of Blood that these files don't fit | The file of Blood UI that has changed |
@@ -297,15 +297,19 @@ priv fn build() needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Probl
     std.sys.Fs.make_dir_all(OUT)?
     let from = "${packages()}/${hash_of("ui.web")?}/js"
     if !std.sys.Fs.exists(from)? { fail Problem { message: "Blood UI is not in $from. Run `blood pkg fetch`, or put the folder where Blood keeps its packages into the variable BLOOD_PKG_CACHE" } }
-    std.sys.write_text("$OUT/blood-ui.js", "$MADE_SCRIPT\n")?
+    if old.is_empty() { std.sys.write_text("$OUT/blood-ui.js", "$MADE_SCRIPT\n")? }
+    let host: Vec<(str, str)> = []
     for name in HOST.split(" ") {
         let text = read("$from/$name")?
         // ui.web opens one block and does not draw triangles. blood-ui.js does both.
         if name == "host.js" { text = swapped(name, text, "import { load, renderer } from './render.js'", "import { load, renderer } from './blood-ui.js'")? }
         if name == "window.js" { text = swapped(name, text, "e.open_surface(width, height, reduced ? 1 : 0)", "openBlock(e, width, height, reduced ? 1 : 0)")?; text = "import { openBlock } from './blood-ui.js'\n$text" }
-        std.sys.write_text("$OUT/$name", text)?
+        host.push((name.clone(), text))
     }
-    run(["build", "blocks.open_block", "-o", "$OUT/blocks.wasm", "--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "--lto", "full"])?
+    // Until everything is ready, the old files stay, so a mistake leaves the blocks as they were.
+    run(["build", "blocks.open_block", "-o", "$OUT/new.wasm", "--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "--lto", "full"])?
+    std.sys.Fs.rename("$OUT/new.wasm", "$OUT/blocks.wasm")?
+    for (name, text) in host { std.sys.write_text("$OUT/$name", text)? }
     std.sys.write_text("$OUT/blood-ui.js", made)?
 }
 
@@ -367,7 +371,7 @@ priv fn check_settings() -> str needs { std.sys.Fs } fails { Problem, std.sys.Io
 /// Where Blood keeps the packages it has fetched.
 priv fn packages() -> str needs { std.sys.Env } {
     if std.sys.Env.var("BLOOD_PKG_CACHE") is .Some(dir) { return dir.clone() }
-    if std.sys.Env.var("XDG_CACHE_HOME") is .Some(dir) { return "$dir/blood/v1/pkgs" }
+    if std.sys.Env.var("XDG_CACHE_HOME") is .Some(dir) { if !dir.is_empty() { return "$dir/blood/v1/pkgs" } }
     "${std.sys.Env.var("HOME") ?? ""}/.cache/blood/v1/pkgs"
 }
 

@@ -25,12 +25,13 @@ const write = (path, text) => { mkdirSync(dirname(join(site, path)), { recursive
 const read = (path) => readFileSync(join(site, path), "utf8");
 const build = () => spawnSync(redpen, ["build", "--hooks"], { cwd: site, encoding: "utf8" });
 const good = (what) => { const { status, stderr } = build(); if (status !== 0) throw new Error(`${what}:\n${stderr}`); };
-/** With `text` in the file `path`, the build stops, says `words`, and leaves the last output as it was. */
+const made = () => readdirSync(join(site, "static/blood-ui")).map((name) => [name, readFileSync(join(site, "static/blood-ui", name), "base64")]);
+/** With `text` in the file `path`, the build stops, says `words`, and leaves the last output and the files of the hook as they were. */
 const stops = (what, path, text, words) => {
-  const before = read(path), page = read("public/settings/index.html");
+  const before = read(path), page = read("public/settings/index.html"), files = JSON.stringify(made());
   write(path, text);
   const { status, stderr } = build();
-  expect(what, [status, stderr.includes(words) || stderr, read("public/settings/index.html") === page], [1, true, true]);
+  expect(what, [status, stderr.includes(words) || stderr, read("public/settings/index.html") === page, JSON.stringify(made()) === files], [1, true, true, true]);
   write(path, before);
 };
 const lock = () => execFileSync("blood", ["pkg", "lock"], { cwd: site, stdio: ["ignore", "ignore", "inherit"] });
