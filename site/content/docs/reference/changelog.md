@@ -6,6 +6,22 @@ llms: false
 toc_short: true
 ---
 
+## [0.40.0](https://github.com/steveyackey/redpen/compare/v0.39.0...v0.40.0) (2027-01-01)
+
+
+### Features
+
+* formulas in TeX, drawn when the site is built ([#94](https://github.com/steveyackey/redpen/issues/94)) ([5c7b5e1](https://github.com/steveyackey/redpen/commit/5c7b5e113bbb264291303f5d893de137c9556732))
+* Mermaid diagrams, drawn when the site is built ([#99](https://github.com/steveyackey/redpen/issues/99)) ([9353b8c](https://github.com/steveyackey/redpen/commit/9353b8c2801edbded1de6c01735d76ef86252e79))
+* sign in once for all endpoints of an API ([#92](https://github.com/steveyackey/redpen/issues/92)) ([f652a83](https://github.com/steveyackey/redpen/commit/f652a83248c0308f6b88ed5c5d02681b40e91875))
+
+
+### Bug Fixes
+
+* keep what is typed in Safari, and play videos in the preview ([#95](https://github.com/steveyackey/redpen/issues/95)) ([4b0a83f](https://github.com/steveyackey/redpen/commit/4b0a83fd9aa58abdfc4cc5fd6bc2ea210101ef8a))
+* make the method labels in the docs menu large enough to read ([#98](https://github.com/steveyackey/redpen/issues/98)) ([70e08ce](https://github.com/steveyackey/redpen/commit/70e08ceb46fbf7fc720f0f2244f40b13bf613038))
+* **serve:** show a page again when what broke it is corrected ([#96](https://github.com/steveyackey/redpen/issues/96)) ([3db4d2d](https://github.com/steveyackey/redpen/commit/3db4d2dd5f2da9f5da3a0d52427b6c1d11daff32))
+
 ## [0.39.0](https://github.com/steveyackey/redpen/compare/v0.38.0...v0.39.0) (2027-01-01)
 
 
