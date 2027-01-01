@@ -148,7 +148,7 @@ export class Site {
     // That a file is gone is noted even if GitHub has none: a Publish that runs now may be bringing it there.
     for (const path of this.now.keys()) if (!there.has(path)) fresh.set(path, entryOf(null));
     // Another request may be storing it just now, and that can fail.
-    if (!fresh.size) { await this.writing; return kept(); }
+    if (!fresh.size) { await this.writing; return this.failures === failures ? kept() : this.keep(); }
     for (const [path, entry] of fresh) { this.changes.set(path, entry); if (entry.bytes) this.now.set(path, entry.bytes); else this.now.delete(path); }
     this.turn++;
     const mine = this.writing = this.stored(() => ({ put: [...fresh].map(([path, entry]) => ['change:' + path, entry]) }));
@@ -242,8 +242,8 @@ export class Site {
     const found = await this.differences(), list = await this.list(found);
     if (!token) return list;
     // The browser may have stopped this after GitHub was done, or another tab was faster with the same list.
-    if (token === this.place.online) return { end: 'online' };
-    if (token !== list.token) return { end: 'moved' };
+    // The list as it is now comes first: somebody may have taken that commit back, and then it has to go online again.
+    if (token !== list.token) return { end: token === this.place.online ? 'online' : 'moved' };
     const head = await this.github.head(this.place.branch);
     if (head !== this.place.head) return this.join(head);
     const changes = [...found.out].map(([path, { id, bytes }]) => ({ path, mode: this.place.files.get(path)?.mode ?? '100644', bytes: bytes && !marked(bytes) ? bytes : undefined, sha: id || undefined }));

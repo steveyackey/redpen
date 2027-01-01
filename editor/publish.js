@@ -127,8 +127,8 @@ async function publishDialog() {
       return toast('It is on its way. The site shows it as soon as it is built where it is published.');
     }
     if (!here()) return toast(end === 'unsure' ? plainWords(why) : end === 'kept' || end === 'failed' ? 'Not online yet. ' + plainWords(why) : 'Not online yet. Choose Publish to see why.');
-    if (end === 'moved') return look(h('p', { role: 'alert' }, 'Something changed since you saw the list, so nothing went online yet. This is the new one.'));
-    if (end === 'joined') return look(h('div', { role: 'alert' }, h('p', {}, 'Somebody else put changes online meanwhile. They are here now too, together with yours:'), names(files), h('p', {}, 'Yours are not online yet.')));
+    if (end === 'moved') return look(h('p', { role: 'alert' }, 'Something changed since you saw the list. This is the new one.'));
+    if (end === 'joined') return look(h('div', { role: 'alert' }, h('p', {}, 'Somebody else put changes online meanwhile. They are here now too, together with yours:'), names(files), h('p', {}, 'This is what is not online yet.')));
     // Only the editor in a browser can ask. Here, Git has both texts.
     if (end === 'clash' && more.sides) return choose(more);
     if (end === 'unsure') return show(h('p', { role: 'alert' }, plainWords(why)), again('Try again'));

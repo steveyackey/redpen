@@ -347,12 +347,14 @@ try {
   expect("a question whose answer is lost is asked again, and a Publish says that it is not sure", [reopened.status, said, (await publish()).files, log().length - many, at(file).split("Broken off.").length], [200, "unsure", [], 1, 2]);
   await openPage(file);
   await save(file, (text) => text + "\nOnce more.\n");
+  await canvas().getByText("Once more.").waitFor();
   await lose("api/publish"); await go(); await lose("token"); await putOnline();
   await page.locator("#dialog").getByText("so it may be online or not").waitFor();
   await page.keyboard.press("Escape");
 
   // The same, with the window closed.
   await everything(); await save(file, (text) => text + "\nWindow closed.\n");
+  await canvas().getByText("Window closed.").waitFor();
   await go(); await lose("token"); const gate = held(/^PATCH/);
   await putOnline(); await gate.here; await page.keyboard.press("Escape"); gate.go();
   await page.locator(".toast", { hasText: "so it may be online or not" }).waitFor();
@@ -365,6 +367,18 @@ try {
   const asked = await publish({ token: (await publish()).token }), choice = { bring: asked.head, sides: { [file]: "mine" } };
   const chosen = [(await publish(choice)).end, (await everything())[1], (await publish(choice)).end];
   expect("an old choice takes nothing back", [asked.end, chosen, at(file).includes("Choose one."), (await ask("doc?path=" + encodeURIComponent(file))).source.includes("Choose one.")], ["clash", ["joined", "online", "joined"], true, true]);
+
+  // The branch goes back to before a Publish. The same text has to go online again.
+  await everything();
+  const back = git(bare, "rev-parse", "main"), plain = at(file);
+  await save(file, (text) => text + "\nTaken back.\n");
+  await everything();
+  git(bare, "update-ref", "refs/heads/main", back);
+  await save(file, (text) => text + "\nBring it.\n");
+  await publish({ token: (await publish()).token });
+  await save(file, () => plain + "\n\nTaken back.\n");
+  const repeated = (await everything())[1];
+  expect("what was taken back at GitHub goes online again", [repeated, at(file).includes("Taken back.")], ["online", true]);
 
   // Storage that fails. Only Chromium lets a test into the worker.
   if (engine === "chromium") {
