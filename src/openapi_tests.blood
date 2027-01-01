@@ -302,6 +302,11 @@ test "openapi: a path that leads to another file or to nothing is a problem, not
     }
 }
 
+test "openapi: a path without a `/` would run into the name of the server" {
+    let s = spec_of("openapi: 3.1.0\npaths: {.evil.example/x: {get: {}}, x-note: {a: 1}, /fine: {get: {}}}\nwebhooks: {found: {post: {}}}")
+    assert s.problems == ["the path `.evil.example/x` has to start with `/`"]
+}
+
 test "openapi: a map takes in others with `<<`, and its own values win" {
     let s = spec_of("openapi: 3.0.0\nx-a: &a {summary: Shared, tags: [one]}\nx-b: &b {summary: Later, deprecated: true}\npaths:\n  /x: {get: {<<: *a}, put: {<<: [*a, *b], summary: Own}}\n  /y: {get: &loop {summary: Loop, <<: *loop}}\n")
     let lines: Vec<str> = Vec.new()

@@ -15,6 +15,8 @@ struct PlayForm {
     fields: Vec<PlayField>
     /// What a browser lets no page send.
     unsendable: Vec<str>
+    /// Whether that is the whole request.
+    blocked: bool
 }
 
 struct PlayScheme {
@@ -36,6 +38,8 @@ struct PlayField {
     join: str
     /// Objects go as `name[key]=value`.
     deep: bool
+    /// More than one file.
+    many: bool
     value: str
     hint: str
     required: bool
@@ -45,9 +49,9 @@ struct PlayField {
     more: str
 }
 
-fn PlayForm.new() -> PlayForm { PlayForm { servers: Vec.new(), some_server: "", schemes: Vec.new(), choices: Vec.new(), fields: Vec.new(), unsendable: Vec.new() } }
+fn PlayForm.new() -> PlayForm { PlayForm { servers: Vec.new(), some_server: "", schemes: Vec.new(), choices: Vec.new(), fields: Vec.new(), unsendable: Vec.new(), blocked: false } }
 
-fn PlayField.new(name: str, place: str, kind: PlayKind) -> PlayField { PlayField { name: name.clone(), place: place.clone(), kind: kind, join: "", deep: false, value: "", hint: "", required: false, values: Vec.new(), more: "" } }
+fn PlayField.new(name: str, place: str, kind: PlayKind) -> PlayField { PlayField { name: name.clone(), place: place.clone(), kind: kind, join: "", deep: false, many: false, value: "", hint: "", required: false, values: Vec.new(), more: "" } }
 
 /// Headers that browsers set themselves. A page that sets one is ignored without a word.
 priv fn is_browser_header(name: str) -> bool {
@@ -135,8 +139,7 @@ fn PlayForm.add_param(mut f: PlayForm, place: str, field: ApiField, many: bool, 
     out.join = if place != "query" { "," } else if apart || out.deep { "" } else { between }
     let lines: Vec<str> = Vec.new()
     for (key, value) in values {
-        let text = value.replace("\n", " ")
-        lines.push(if keyed && !key.is_empty() { "${key[1u64..key.len() - 1u64]}=$text" } else { text })
+        lines.push(if out.kind == .Line { value.clone() } else if keyed && !key.is_empty() { form_line(key[1u64..key.len() - 1u64].clone(), value) } else { value.replace("\n", "\n  ") })
     }
     let example = std.text.join(lines, "\n")
     // The name in capitals stands for a value that only the reader knows.
@@ -147,8 +150,12 @@ fn PlayForm.add_param(mut f: PlayForm, place: str, field: ApiField, many: bool, 
         if field.kind == "boolean" { out.values = ["true", "false"] } else if !field.values.contains("…") { out.values = field.values.clone() }
         if !out.value.is_empty() && !out.values.is_empty() && !out.values.contains(out.value) { out.values = Vec.new() }
     }
+    if out.kind == .Line && out.value.contains("\n") { out.kind = .Text }
     f.fields.push(out)
 }
+
+/// A field of a form as a line. A value of several lines goes on behind two spaces.
+priv fn form_line(name: str, value: str) -> str { "${name.replace("=", "%3D")}=${value.replace("\n", "\n  ")}" }
 
 // ---- As HTML ---------------------------------------------------------------
 
@@ -161,6 +168,7 @@ priv fn play_attrs(f: PlayField, secret: str) -> str {
     if f.deep { out.push(" data-deep=\"1\"") }
     if !f.more.is_empty() { out.push(if f.place == "header" { " data-prefix=\"${escape_html(f.more)}\"" } else { " data-media=\"${escape_html(f.more)}\"" }) }
     if !secret.is_empty() { out.push(" data-secret=\"${escape_html(if f.place == "user" { "$secret user" } else { secret })}\"") }
+    if f.many { out.push(" multiple") }
     if f.required { out.push(" required") }
     if !f.hint.is_empty() { out.push(" placeholder=\"${escape_html(f.hint).replace("\n", "&#10;")}\"") }
     out
@@ -183,7 +191,7 @@ fn ApiPlace.play_field(p: ApiPlace, f: PlayField, secret: str, mut out: str) {
     } else {
         match f.kind {
             .Line => out.push("<input autocomplete=\"off\" spellcheck=\"false\"$attrs value=\"${escape_html(f.value)}\">"),
-            .Secret => out.push("<input type=\"password\" autocomplete=\"off\"$attrs>"),
+            .Secret => out.push("<input type=\"password\" autocomplete=\"new-password\"$attrs>"),
             .File => out.push("<input type=\"file\"$attrs>"),
             .Lines | .Pairs | .Text => out.push("<textarea spellcheck=\"false\" rows=\"${std.num.min(16u64, std.text.count(f.value, "\n") + 2u64)}\"$attrs>\n${escape_html(f.value)}</textarea>"),
         }
@@ -220,7 +228,8 @@ fn ApiPlace.play_html(p: ApiPlace, op: ApiOp, f: PlayForm) -> str {
         let names: Vec<str> = f.unsendable.map(|n| "<code>${escape_html(n)}</code>")
         out.push("<p class=\"play-note\">${p.word("api_not_sent").replace("{names}", std.text.join(names, ", "))}</p>\n")
     }
-    out.push("<button class=\"play-send\" type=\"button\">${p.word("api_send")}</button>\n</div><div class=\"play-result\"><p class=\"play-state\" role=\"status\"></p><pre class=\"play-answer\" tabindex=\"0\" hidden></pre></div></div></dialog>\n")
+    if !f.blocked { out.push("<button class=\"play-send\" type=\"button\">${p.word("api_send")}</button>\n") }
+    out.push("</div><div class=\"play-result\"><p class=\"play-state\" role=\"status\"></p><pre class=\"play-answer\" tabindex=\"0\" hidden></pre></div></div></dialog>\n")
     out
 }
 

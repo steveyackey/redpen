@@ -182,6 +182,9 @@ priv fn call_samples(c: ApiCall) -> Vec<ApiSample> {
     [ApiSample { title: "curl", lang: "sh", code: curl_code(c) }, ApiSample { title: "JavaScript", lang: "js", code: js_code(c) }, ApiSample { title: "Python", lang: "python", code: python_code(c) }]
 }
 
+/// The name of a field of a form, which curl sends as it is.
+priv fn curl_name(name: str) -> str { url_encode(name).replace("%5b", "[").replace("%5d", "]").replace("%5B", "[").replace("%5D", "]") }
+
 /// `text` in single quotes for a shell.
 priv fn shell_quote(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
 
@@ -198,10 +201,12 @@ priv fn curl_code(c: ApiCall) -> str {
     parts.push("curl$method ${shell_quote(c.url)}")
     if c.basic { parts.push("-u 'USER:PASSWORD'") }
     for (name, value) in c.headers { parts.push("-H ${shell_quote("$name: $value")}") }
-    if !c.body.is_empty() { parts.push("-d ${shell_quote(c.body)}") }
+    // curl reads a file when a value starts with `@`.
+    if !c.body.is_empty() { parts.push("${if c.body.starts_with("@") { "--data-raw" } else { "-d" }} ${shell_quote(c.body)}") }
     if c.file { parts.push("--data-binary '@file.bin'") }
     for (name, value) in c.form {
-        parts.push(if c.multipart { "-F ${shell_quote("$name=${if value == "@" { "@file.bin" } else { value }}")}" } else { "--data-urlencode ${shell_quote("$name=$value")}" })
+        let plain = value != "@" && (value.starts_with("@") || value.starts_with("<") || value.contains(";"))
+        parts.push(if c.multipart { "${if plain { "--form-string" } else { "-F" }} ${shell_quote("$name=${if value == "@" { "@file.bin" } else { value }}")}" } else { "--data-urlencode ${shell_quote("${curl_name(name)}=$value")}" })
     }
     std.text.join(parts, " \\\n  ")
 }
@@ -253,16 +258,24 @@ priv fn python_code(c: ApiCall) -> str {
     if c.basic { args.push("auth=(\"USER\", \"PASSWORD\")") }
     let headers: Vec<str> = Vec.new()
     // `json=` sets this one itself.
-    for (name, value) in c.headers { if !(c.json && !c.body.is_empty() && ascii_lower(name) == "content-type" && value == "application/json") { headers.push("${code_string(name)}: ${code_string(value)}") } }
+    for (name, value) in c.headers { if !(c.json && !c.body.is_empty() && c.body != "null" && ascii_lower(name) == "content-type" && value == "application/json") { headers.push("${code_string(name)}: ${code_string(value)}") } }
     if headers.len() == 1u64 { args.push("headers={${headers[0]}}") } else if !headers.is_empty() { args.push("headers={\n        ${std.text.join(headers, ",\n        ")},\n    }") }
-    if !c.body.is_empty() { args.push(if c.json { "json=${indented(python_value(c.body), "    ")}" } else { "data=${code_string(c.body)}" }) }
+    if !c.body.is_empty() { args.push(if c.json && c.body != "null" { "json=${indented(python_value(c.body), "    ")}" } else { "data=${code_string(c.body)}" }) }
     if c.file { args.push("data=open(\"file.bin\", \"rb\")") }
     let fields: Vec<str> = Vec.new()
     let files: Vec<str> = Vec.new()
     let twice = has_twice(c.form)
-    for (name, value) in c.form { if value == "@" { files.push("${code_string(name)}: open(\"file.bin\", \"rb\")") } else { fields.push(if twice { "(${code_string(name)}, ${code_string(value)})" } else { "${code_string(name)}: ${code_string(value)}" }) } }
+    for (name, value) in c.form {
+        if !c.multipart {
+            fields.push(if twice { "(${code_string(name)}, ${code_string(value)})" } else { "${code_string(name)}: ${code_string(value)}" })
+            continue
+        }
+        // Without a file, `data=` would be another kind of form.
+        let part = if value == "@" { "open(\"file.bin\", \"rb\")" } else { "(None, ${code_string(value)})" }
+        files.push(if twice { "(${code_string(name)}, $part)" } else { "${code_string(name)}: $part" })
+    }
     if !fields.is_empty() { args.push(if twice { "data=[\n        ${std.text.join(fields, ",\n        ")},\n    ]" } else { "data={\n        ${std.text.join(fields, ",\n        ")},\n    }" }) }
-    if !files.is_empty() { args.push("files={${std.text.join(files, ", ")}}") }
+    if !files.is_empty() { args.push(if twice { "files=[\n        ${std.text.join(files, ",\n        ")},\n    ]" } else { "files={\n        ${std.text.join(files, ",\n        ")},\n    }" }) }
     let call = "requests.${if known { ascii_lower(c.method) } else { "request" }}"
     let list = if args.len() == 1u64 { args[0].clone() } else { "\n    ${std.text.join(args, ",\n    ")},\n" }
     "import requests\n\nresponse = $call($list)\nprint(${if c.answers_json { "response.json()" } else { "response.status_code" }})"

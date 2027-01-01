@@ -246,7 +246,7 @@ scripts/sync-skill.sh --check
 blood run -- serve examples/docs -p 8080   # browse / check head, TOC anchors, docs sidebar, pager, /search/
 ```
 
-`redpen audit` checks every HTML file: one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script with `search_ui: true` and the page script with `page_script: true`, and the files in `allowed_scripts`), existing internal `href`/`src`/`srcset` targets, existing `#fragment` ids, and no duplicate ids. For HTML files from `static/`, only links and fragments. It also warns about accessibility, metadata, and the sitemap; `--strict` turns warnings into failures.
+`redpen audit` checks every HTML file: one `<h1>`, meta description, canonical (except 404), parseable JSON-LD, no executable `<script>` except JSON-LD (and the `/search/` script with `search_ui: true` and the page script with `page_script: true`, "Try it" on the pages of an API with `playground: true`, and the files in `allowed_scripts`), existing internal `href`/`src`/`srcset` targets, existing `#fragment` ids, and no duplicate ids. For HTML files from `static/`, only links and fragments. It also warns about accessibility, metadata, and the sitemap; `--strict` turns warnings into failures.
 
 ## Theme sync
 

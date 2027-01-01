@@ -15,7 +15,7 @@ priv fn field_line(f: PlayField) -> str {
     "${f.place} ${f.name} $kind${if f.required { " required" } else { "" }} [${f.value.replace("\n", "|")}] (${f.hint.replace("\n", "|")})${if f.join.is_empty() { "" } else { " join${f.join}" }}${if f.deep { " deep" } else { "" }}${if f.values.is_empty() { "" } else { " of ${std.text.join(f.values, "/")}" }}"
 }
 
-test "playground: without `playground: true` there is no trace of it (A5, N1)" {
+test "playground: without `playground: true` there is no trace of it (N1)" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         ad_site("/s", PLANETS)?
         let plain = ad_built("/s")?
@@ -99,7 +99,7 @@ test "playground: text from the file stays text in the form (N2)" {
 test "playground: a switch that is neither on nor off stops the build" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         ad_site("/s", PV_API)?
-        for value in ["yes please", "1", "[true]"] {
+        for value in ["yes please", "1", "[true]", "", "~"] {
             pv_write("/s", "docs/api/index.md", "title: A\nopenapi: /openapi.yaml\nplayground: $value", "Start here.")?
             let why = ad_problem("/s")
             assert why.contains("content/docs/api/index.md") && why.contains("write `playground` as `true` or `false`")
@@ -107,7 +107,7 @@ test "playground: a switch that is neither on nor off stops the build" {
     }
 }
 
-test "playground: fields start with what the examples send (A6)" {
+test "playground: fields start with what the examples send (A1)" {
     let f = form_of("parameters: [{name: id, in: path, required: true, schema: {type: string}}, {name: n, in: query, required: true, schema: {type: integer}}, {name: size, in: query, schema: {type: string, enum: [s, m]}}, {name: on, in: query, required: true, schema: {type: boolean}}, {name: X-Many, in: header, required: true, schema: {type: array}, example: [a, b]}, {name: 'q', in: query, schema: {type: string}, example: cats}]")
     assert f.fields.map(|x| field_line(x)) == [
         "path id line required [] () join,",
@@ -129,12 +129,35 @@ test "playground: a body is JSON, text, the lines of a form, or a file" {
     assert body_lines("multipart/form-data: {schema: {required: [f], properties: {f: {type: string, format: binary}, t: {type: string, example: hi}}}}") == ["parts  pairs [t=hi] () ", "file f file required [] () "]
     assert body_lines("image/png: {}") == ["raw  file required [] () image/png"]
     assert body_lines("application/octet-stream: {schema: {type: string, format: binary}}") == ["raw  file required [] () application/octet-stream"]
+    // A list of files is one field for all of them, and a name can have a `=`, and a value several lines.
+    let many = form_of("requestBody: {content: {multipart/form-data: {schema: {properties: {f: {type: array, items: {type: string, format: binary}}}}}}}").fields
+    assert many.map(|x| "${field_line(x)} ${x.many}") == ["file f file [] () true"]
+    assert form_lines([("a=b", "c=d"), ("e", "1\n2")]) == "a%3Db=c=d\ne=1\n  2"
+    assert body_lines("application/x-www-form-urlencoded: {schema: {type: object}}") == Vec.new<str>()
     assert body_lines("application/xml: {example: '<a/>'}") == ["body  text required [<a/>] () application/xml"]
 }
 
 test "playground: what a page can't send has no field, and is named" {
     let f = form_of("parameters: [{name: sid, in: cookie}, {name: User-Agent, in: header}, {name: Sec-Id, in: header}, {name: Accept, in: header}]")
     assert f.unsendable == ["User-Agent", "Sec-Id", "sid (cookie)"] && f.fields.map(|x| x.name.clone()) == ["Accept"]
+}
+
+test "playground: a request that no browser sends has no Send" {
+    for (method, wanted, blocked) in [("get", "GET + body", false), ("trace", "TRACE", true)] {
+        let s = spec_of("openapi: 3.1.0\ninfo: {title: T, version: '1'}\npaths:\n  /a:\n    $method: {requestBody: {content: {application/json: {example: {a: 1}}}}}\n")
+        let r = ApiReader.new()
+        let f = s.endpoint(s.ops[0], mut r).play
+        assert f.unsendable.contains(wanted) && f.blocked == blocked
+        let page = api_place(s, "/", Map.new()).play_html(s.ops[0], f)
+        assert page.contains("play-send") != blocked && page.contains("<code>$wanted</code>")
+    }
+}
+
+test "playground: a header that signing in or the body sets is no field of its own" {
+    let f = form_of("security: [{a: []}], parameters: [{name: authorization, in: header, required: true}, {name: Content-Type, in: header, required: true}, {name: X, in: header}], requestBody: {content: {application/json: {example: 1}}}", "", "a: {type: http, scheme: bearer}")
+    assert f.fields.map(|x| x.name.clone()) == ["X", ""]
+    // Without either, they are what the API asks for.
+    assert form_of("parameters: [{name: authorization, in: header, required: true}]").fields.map(|x| x.name.clone()) == ["authorization"]
 }
 
 test "playground: ways to sign in are choices, each once" {

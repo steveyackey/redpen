@@ -172,8 +172,7 @@ priv fn add_api_problems(cfg: SiteConfig, apis: Map<str, ApiFile>, docs: [Doc], 
     for d in docs {
         let .Some(path) = api_path(cfg, d) else { continue }
         let .Some(file) = apis.get_view(path) else { continue }
-        let switch = value_get(d.extra, "playground")
-        if !(switch is .Null) && !(switch is .Bool(_)) { out.push("`${doc_file(cfg, d)}`: write `playground` as `true` or `false`") }
+        if d.extra is .Map(fields) && fields.lookup("playground") is .Some(switch) && !(switch is .Bool(_)) { out.push("`${doc_file(cfg, d)}`: write `playground` as `true` or `false`") }
         for why in file.problems { if out.len() < 20u64 { out.push("`${doc_file(cfg, d)}` names `$path` as its `openapi` file: $why") } }
     }
 }
@@ -185,7 +184,8 @@ priv fn api_warnings(cfg: SiteConfig, apis: Map<str, ApiFile>, docs: [Doc]) -> V
         if is_made(d) { continue }
         let name = value_str_or(d.extra, "openapi", "").trim().clone()
         let at = doc_file(cfg, d)
-        if d.api is .None && value_get(d.extra, "playground") is .Bool(on) && on { warn_once(mut out, "`playground` does nothing here: it needs `openapi` with the name of an OpenAPI file beside it", at) }
+        // A translation has the API of its original.
+        if d.lang.is_empty() && api_path(cfg, d) is .None && value_bool_or(d.extra, "playground", false) { warn_once(mut out, "`playground` does nothing here: it needs `openapi` with the name of an OpenAPI file beside it", at) }
         if name.is_empty() { continue }
         if !is_spec_name(name) {
             if !name.contains("\n") && !name.contains(" ") { warn_once(mut out, "`openapi` does nothing here: it has to name a file that ends in .yaml, .yml, or .json", at) }

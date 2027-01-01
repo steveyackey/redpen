@@ -48,7 +48,7 @@ With `playground: true`, each endpoint has a **Try it** button. It opens a form 
 - **The request goes straight from the reader's browser to your API.** Nothing is sent before they press Send, and no other server sees the request or the key.
 - **The server is a field.** It starts with the first of the `servers` in your file, and readers can type the address of their own, such as `http://localhost:8080`.
 - **Keys stay in the browser tab,** for one API and one server, until the tab is closed. Readers can give a token, an API key, or a user name and password. For OAuth, they paste a token.
-- **Values:** a list has one value in each line, and a form has one `name=value` in each line.
+- **Values:** a list has one value in each line, and a form has one `name=value` in each line. A line that starts with two spaces continues the one before.
 
 ### Allow requests from your docs
 
@@ -64,7 +64,7 @@ Until then, the form says that no answer came, and why that may be.
 
 ### What a browser can't send
 
-- **Cookies, and headers such as `User-Agent` and `Host`:** the form names them. The examples in code send them.
+- **Cookies, and headers such as `User-Agent` and `Host`:** the form names them. The examples in code send them. The same goes for a body with `GET`.
 - **Requests to an `http://` address from an `https://` site:** most browsers allow that only for `localhost`, and Safari not even there.
 - **Redirects** are not followed, because the key would go to a server that the reader didn't choose.
 - **Live streams** show when they have ended.
@@ -95,6 +95,7 @@ redpen reads OpenAPI 3.0, 3.1, and 3.2, in YAML or JSON. When the file is missin
 - **Swagger 2.0** has to be converted once: `npx swagger2openapi swagger.json -o openapi.yaml`.
 - **Several files** that refer to each other have to become one: `npx @redocly/cli bundle openapi.yaml -o bundled.yaml`. A [hook](hooks.md) can do that before each build, and also run the program that writes the file from your code.
 - **Very large types:** a page shows up to 4,000 fields. `redpen check` names an endpoint or type that has more.
+- **Paths** start with `/`. The build stops at one that doesn't, because it would run into the address of the server.
 - **`callbacks`** are on no page, and `redpen check` says so. As `webhooks`, they get pages.
 - **Links in descriptions** that start with `/` lead to your own site. `redpen check` tells you about those that lead nowhere.
 - **Your own page** can't have the address of an endpoint. The build stops and names both.

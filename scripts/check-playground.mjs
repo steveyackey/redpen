@@ -52,6 +52,7 @@ const spec = {
   security: [{ token: [] }],
   components: {
     securitySchemes: {
+      constructor: { type: "apiKey", in: "header", name: "X-Built" },
       token: { type: "http", scheme: "bearer" }, login: { type: "http", scheme: "basic" }, key: { type: "apiKey", in: "header", name: "X-Key" },
       inQuery: { type: "apiKey", in: "query", name: "api key" }, session: { type: "apiKey", in: "cookie", name: "sid" },
     },
@@ -71,6 +72,13 @@ const spec = {
     "/json": { put: op("sendJson", { requestBody: json({ type: "object" }, { name: "Ünï \"q\" </textarea><b>", n: 1.5, list: [1, null] }) }) },
     "/text": { post: op("sendText", { requestBody: { content: { "text/plain": { schema: text, example: "two\nlines" } } } }) },
     "/form": { post: op("sendForm", { requestBody: { content: { "application/x-www-form-urlencoded": { schema: { type: "object" }, example: { a: "1 2", b: { c: "x=y&z" }, d: ["p", "q"] } } } } }) },
+    "/odd-form": { post: op("oddForm", { requestBody: { content: { "application/x-www-form-urlencoded": { schema: { type: "object" }, example: { "a=b": "c=d", "e&f": "1\n2\n\n  3", g: "@home" } } } } }) },
+    "/odd-list": { get: op("oddList", { parameters: [param("l", "query", { type: "array", items: text }, { example: ["", "a", "", "b\nc"] }), param("t", "query", text, { example: "x\ny" })] }) },
+    "/at": { post: op("atText", { requestBody: { content: { "text/plain": { schema: text, example: "@/etc/hostname" } } } }) },
+    "/parts": { post: op("onlyParts", { requestBody: { content: { "multipart/form-data": { schema: { type: "object" }, example: { title: "hello", n: 1, at: "@home", semi: "a;type=b" } } } } }) },
+    "/null": { post: op("sendNull", { requestBody: json({}, null) }) },
+    "/get-body": { get: op("getBody", { requestBody: json({ type: "object" }, { a: 1 }) }) },
+    "/built-in": { get: op("builtIn", { security: [{ constructor: [] }] }) },
     "/login": { get: op("withLogin", { security: [{ login: [] }] }) },
     "/two": { get: op("twoWays", { security: [{ token: [] }, { key: [], inQuery: [] }, { session: [] }] }) },
     "/evil": { get: op("evil") }, "/picture": { get: op("picture") }, "/long": { get: op("long") }, "/missing": { get: op("missing") }, "/slow": { get: op("slow") },
@@ -135,20 +143,20 @@ const send = async () => {
 };
 const TOKEN = '[data-secret="token"]';
 
-// ---- What is sent is what the examples say (A6) ----------------------------
+// ---- What is sent is what the examples say (A1) ----------------------------
 const shape = ({ method, url, headers, body }) => {
   const at = new URL(url, "http://x");
   const type = headers["content-type"] ?? "";
   const form = type.startsWith("application/x-www-form-urlencoded");
   return {
     method, path: decodeURIComponent(at.pathname), query: [...at.searchParams], key: headers["x-key"], trace: headers["x-trace"], list: headers["x-list"]?.replaceAll(", ", ","), auth: headers.authorization,
-    type: type.split(";")[0], body: form ? [...new URLSearchParams(body.toString())] : type.includes("json") ? JSON.parse(body) : body.toString(),
+    type: type.split(";")[0], body: type.startsWith("multipart") ? [...body.toString().matchAll(/name="([^"]*)"(?:\r\n[^\r]+)*\r\n\r\n([^]*?)\r\n--/g)].map((part) => [part[1], part[2]]) : form ? [...new URLSearchParams(body.toString())] : type.includes("json") ? JSON.parse(body) : body.toString(),
   };
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const run = (program, args) => new Promise((done) => { const child = spawn(program, args, { stdio: "ignore" }); child.on("exit", done); child.on("error", () => done(-1)); });
 const hasRequests = (await run("python3", ["-c", "import requests"])) === 0;
-for (const name of ["plain", "lists", "send-json", "send-text", "send-form", "with-login", ...ODD]) {
+for (const name of ["plain", "lists", "send-json", "send-text", "send-form", "odd-form", "odd-list", "at-text", "only-parts", "send-null", "with-login", ...ODD]) {
   await visit(name);
   await open();
   if (name === "with-login") {
@@ -170,7 +178,7 @@ for (const name of ["plain", "lists", "send-json", "send-text", "send-form", "wi
 }
 if (!hasRequests) console.log("note python3 has no `requests` here, so the Python examples did not run");
 
-// ---- Nothing before Send, and only to the chosen server (N4, N5) -----------
+// ---- Nothing before Send, and only to the chosen server (N3) -----------
 await visit("plain");
 asked.length = 0;
 seen.length = 0;
@@ -194,7 +202,7 @@ await browser.press("Enter", "Enter", 13);
 await sleep(200);
 check("Enter in a field sends", seen.length === 1, seen.length);
 
-// ---- Keys (N6) -------------------------------------------------------------
+// ---- Keys (N4) -------------------------------------------------------------
 await visit("plain");
 await open();
 await set(TOKEN, "secret-1");
@@ -219,6 +227,19 @@ seen.length = 0;
 const moved = await send();
 check("a redirect to another server is not followed", seen.length === 1 && seen[0].port === own && moved.tone.includes("api-bad"), { moved, seen: seen.map((it) => it.port) });
 
+await visit("plain");
+await open();
+await set(TOKEN, "secret-3");
+await browser.run(`document.querySelector(".play-server").value = "http://127.0.0.1:${String(own).slice(0, -1)}"; document.querySelector(".play-server").dispatchEvent(new Event("input")); document.querySelector(".api-try").dataset.path = "${String(own).slice(-1)}/v1/x"`);
+await set(TOKEN, "secret-3");
+seen.length = 0;
+await browser.run(`document.querySelector(".play-send").click()`);
+await sleep(150);
+check("a path that changes the server is not sent", seen.length === 0 && (await state()).tone.includes("api-bad"), await state());
+await visit("built-in");
+await open();
+check("a name that JavaScript knows fills in nothing", await get('[data-secret="constructor"]') === "");
+
 // ---- More than one way to sign in ------------------------------------------
 await visit("two-ways");
 await open();
@@ -237,7 +258,7 @@ await visit("two-ways");
 await open();
 check("the choice stays", same(await shown(), ["key", "inQuery"]));
 
-// ---- Answers (N8) ----------------------------------------------------------
+// ---- Answers (N5) ----------------------------------------------------------
 const answer = async (name) => { await visit(name); await open(); return send(); };
 await visit("send-json");
 await open();
@@ -248,6 +269,13 @@ await sleep(100);
 check("HTML in an answer is text", evil.answer.includes("<script>") && await browser.run(`return window.evil === undefined && !document.querySelector(".play-answer *")`));
 const picture = await answer("picture");
 check("a picture is named, with its size", picture.answer === "" && picture.text.includes("image/png") && picture.text.includes("1.5 kB"), picture);
+for (const lang of ["", "en_US"]) {
+  await visit("evil");
+  await browser.run(`document.documentElement.lang = ${JSON.stringify(lang)}`);
+  await open();
+  const now = await send();
+  check(`an answer shows on a page with the language "${lang}"`, now.text.startsWith("200"), now);
+}
 const long = await answer("long");
 check("a long answer is cut, and says so", long.answer.length === 200000 && long.text.includes("only the start"), long.text);
 const missing = await answer("missing");
@@ -269,6 +297,11 @@ seen.length = 0;
 await send();
 const parts = seen[0]?.body.toString() ?? "";
 check("a form with a file is sent in parts", seen[0]?.headers["content-type"].startsWith("multipart/form-data; boundary=") && parts.includes('name="title"') && parts.includes('name="photo"; filename="a.png"') && parts.includes("bytes"), parts);
+await visit("get-body");
+await open();
+seen.length = 0;
+await send();
+check("a body that browsers can't send is named, and the rest is sent", seen.length === 1 && await browser.run(`return document.querySelector(".play-note").textContent.includes("GET + body")`), seen.length);
 await visit("put-blob");
 await open();
 await pick('[data-in="raw"]');

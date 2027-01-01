@@ -1099,16 +1099,18 @@ no /news/fourth/index.html
 test "promise: an OpenAPI file in the docs" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         write_text_file("/s", "site.yaml", "title: T\nblog_path: \"\"\n")?
-        write_text_file("/s", "templates/doc.html", "{% for s in docs_nav %}[{{ s.title }}{% for p in s.pages %} {{ p.method }}:{{ p.url }}{% endfor %}]{% endfor %}{% for b in page.breadcrumbs %}<{{ b.url }}>{% endfor %}")?
+        write_text_file("/s", "templates/doc.html", "{% for s in docs_nav %}[{{ s.title }}{% for p in s.pages %} {{ p.method }}:{{ p.url }}{% endfor %}]{% endfor %}{% for b in page.breadcrumbs %}<{{ b.url }}>{% endfor %}{{ page.content | safe }}")?
         for name in ["index", "page"] { write_text_file("/s", "templates/$name.html", "x")? }
         // The field, a name from the top of the site or from the page, and the addresses.
         write_text_file("/s", "content/docs/api/index.md", "---\ntitle: Calls\nopenapi: spec/openapi.json\n---\n")?
-        write_text_file("/s", "content/docs/more.md", "---\ntitle: More\nopenapi: /two.yml\n---\n")?
+        write_text_file("/s", "content/docs/more.md", "---\ntitle: More\nopenapi: /two.yml\nplayground: true\n---\n")?
         write_text_file("/s", "content/docs/api/spec/openapi.json", "{\"openapi\": \"3.2.0\", \"paths\": {\"/users/{id}\": {\"get\": {\"operationId\": \"getUser\", \"tags\": [\"People\"]}, \"delete\": {\"tags\": [\"People\"]}}}}")?
         write_text_file("/s", "two.yml", "openapi: 3.0.0\npaths: {/x: {post: {summary: Do it}}}\n")?
         let _ = build_site("/s", .None, false)?
         for rel in ["docs/api/openapi.json", "docs/more/openapi.yml", "docs/api/get-user/index.html", "docs/api/delete-users-id/index.html", "docs/more/post-x/index.md"] { assert std.sys.Fs.exists("/s/public/$rel")? }
         let page = std.sys.Fs.read_text("/s/public/docs/api/get-user/index.html")?
-        assert page.contains("[People GET:/docs/api/get-user/ DEL:/docs/api/delete-users-id/]") && page.contains("</docs/></docs/api/></docs/api/get-user/>")
+        assert page.contains("[People GET:/docs/api/get-user/ DEL:/docs/api/delete-users-id/]") && page.contains("</docs/></docs/api/></docs/api/get-user/>") && !page.contains("api-try")
+        let other = std.sys.Fs.read_text("/s/public/docs/more/post-x/index.html")?
+        assert other.contains("class=\"api-try\"") && other.contains(play_tag())
     }
 }

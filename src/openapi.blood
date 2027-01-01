@@ -283,6 +283,7 @@ priv fn collect_ops(mut s: Spec) {
             let found: Vec<(str, yaml.NodeId)> = Vec.new()
             for (key, node) in s.pairs(item) { if OPERATIONS.contains(ascii_lower(key)) { found.push((ascii_upper(key), node)) } }
             for (key, node) in s.pairs_at(item, "additionalOperations") { found.push((ascii_upper(key), node)) }
+            if !hook && !found.is_empty() && !path.starts_with("/") { note_problem(mut problems, "the path `$path` has to start with `/`") }
             for (method, node) in found {
                 if !s.is_map(node) { continue }
                 let tag = ""

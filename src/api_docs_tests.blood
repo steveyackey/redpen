@@ -305,7 +305,7 @@ test "api docs: commands" {
         let plan = cli_test_run(["inspect", "/s"]).1
         for rel in read_manifest_paths("/s/public") { if rel.starts_with("docs/") { assert plan.contains("  $rel ") } }
 
-        assert cli_test_run(["check", "/s"]).0 == 0u8
+        assert cli_test_run(["check", "/s"]).0 == 0u8 && !cli_test_run(["check", "/s"]).1.contains("playground")
         pv_write("/s", "pages/api.md", "title: Here\nopenapi: /openapi.yaml", "Text.")?
         pv_write("/s", "docs/lost.md", "title: Lost\nopenapi: openapi.txt", "Text.")?
         let warned = cli_test_run(["check", "/s"])

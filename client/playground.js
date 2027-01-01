@@ -9,6 +9,7 @@
   const choice = one(".play-choice");
   const say = one(".play-state");
   const out = one(".play-answer");
+  const button = one(".play-send");
   const secrets = all("[data-secret]");
   const words = box.dataset;
   const tell = (text, tone = "") => {
@@ -35,29 +36,30 @@
     }
   };
   const recall = () => {
-    const mine = kept()[slot()] || {};
-    for (const field of secrets) field.value = mine[field.dataset.secret] || "";
-    for (const it of choice?.options || []) if (it.text === mine[""]) choice.value = it.value;
+    const mine = new Map(kept()[slot()]);
+    for (const field of secrets) field.value = mine.get(field.dataset.secret) || "";
+    for (const it of choice?.options || []) if (it.text === mine.get("")) choice.value = it.value;
     pick();
   };
   const remember = () => {
     const now = kept();
-    now[slot()] = Object.fromEntries(secrets.map((field) => [field.dataset.secret, field.value]));
-    if (choice) now[slot()][""] = choice.selectedOptions[0].text;
+    now[slot()] = secrets.map((field) => [field.dataset.secret, field.value]);
+    if (choice) now[slot()].push(["", choice.selectedOptions[0].text]);
     memory = JSON.stringify(now);
     try { sessionStorage.setItem(KEPT, memory); } catch {}
   };
 
-  // The values of a field that has one in each line, as `[key, value]`.
+  // The values of a field that has one in each line, as `[key, value]`. Two spaces continue the line before.
   const rows = ({ value, dataset }) => {
-    const lines = value.split("\n").filter(Boolean);
-    if (dataset.kind === "list") return lines.map((line) => ["", line]);
+    const whole = (line) => line.replaceAll("\0", "\n");
+    const lines = value.replaceAll("\n  ", "\0").replace(/\n+$/, "").split("\n");
+    if (dataset.kind === "list") return lines.map((line) => ["", whole(line)]);
     // A parameter can be an object or a plain value.
-    if (dataset.in === "query" && lines.length === 1 && !value.includes("=")) return [["", lines[0]]];
-    return lines.map((line) => {
+    if (dataset.in === "query" && lines.length === 1 && !value.includes("=")) return [["", whole(lines[0])]];
+    return lines.filter(Boolean).map((line) => {
       const at = line.indexOf("=");
       if (at < 1) throw new Error(words.pairs);
-      return [line.slice(0, at), line.slice(at + 1)];
+      return [line.slice(0, at).replaceAll("%3D", "="), whole(line.slice(at + 1))];
     });
   };
 
@@ -71,8 +73,8 @@
     for (const field of all("[data-in]:enabled")) {
       const { value, files, dataset } = field;
       const { in: place, kind, join, media } = dataset;
-      if (place === "parts") body ||= new FormData();
       if (!value) continue;
+      if (place === "parts" || place === "file") body ||= new FormData();
       const values = kind ? rows(field) : [["", value]];
       const whole = values.flatMap(([key, text]) => (key ? [key, text] : [text])).join(join || ",");
       if (place === "path") path = path.split(`{${dataset.name}}`).join(code(whole));
@@ -97,6 +99,8 @@
     }
     const address = server.value.trim().replace(/\/+$/, "") + path;
     const more = query.length ? (address.includes("?") ? "&" : "?") + query.join("&") : "";
+    // A server and a path that run into each other, as `https://a.example` and `.b.example/`, name another server.
+    if (new URL(address + more).origin !== origin()) throw new Error(address);
     // After a redirect, keys and values would go to a server that the reader did not choose.
     return new Request(address + more, { method, headers, body, credentials: "omit", cache: "no-store", redirect: "error" });
   };
@@ -118,7 +122,7 @@
 
   let stop;
   const send = async () => {
-    if (!all("input,textarea,select").every((field) => field.reportValidity())) return;
+    if (!button || !all("input,textarea,select").every((field) => field.reportValidity())) return;
     stop?.abort();
     const mine = (stop = new AbortController());
     out.hidden = true;
@@ -127,27 +131,28 @@
     const to = origin();
     tell(words.wait.replace("{server}", to));
     const from = performance.now();
+    let answer;
+    let data;
     try {
-      const answer = await fetch(wanted, { signal: mine.signal });
-      const data = await answer.blob();
-      const time = Math.round(performance.now() - from);
-      const type = answer.headers.get("Content-Type") || "";
-      const size = (data.size / 1000).toLocaleString(document.documentElement.lang, { style: "unit", unit: "kilobyte", maximumFractionDigits: 1 });
-      const readable = !type || /text|json|xml|yaml|script|urlencoded/i.test(type);
-      let text = readable ? await data.slice(0, 2e6).text() : "";
-      if (mine.signal.aborted) return;
-      text = pretty(text);
-      const cut = readable && (data.size > 2e6 || text.length > 2e5);
-      tell([`${answer.status} ${answer.statusText}`.trim(), `${time} ms`, size, readable ? "" : type, cut ? words.cut : ""].filter(Boolean).join(" · "), answer.ok ? "api-ok" : "api-bad");
-      out.textContent = text.slice(0, 2e5);
-      out.hidden = !text;
-      // On a phone, the answer is below the form.
-      say.scrollIntoView({ block: "nearest" });
+      answer = await fetch(wanted, { signal: mine.signal });
+      data = await answer.blob();
     } catch {
       if (mine.signal.aborted) return;
       tell(words.fail.replace("{server}", to).replace("{site}", location.origin), "api-bad");
-      say.scrollIntoView({ block: "nearest" });
+      return say.scrollIntoView({ block: "nearest" });
     }
+    const time = Math.round(performance.now() - from);
+    const type = answer.headers.get("Content-Type") || "";
+    const readable = !type || /text|json|xml|yaml|script|urlencoded/i.test(type);
+    const text = pretty(readable ? await data.slice(0, 2e6).text() : "");
+    if (mine.signal.aborted) return;
+    const cut = readable && (data.size > 2e6 || text.length > 2e5);
+    const facts = [`${answer.status} ${answer.statusText}`.trim(), `${time} ms`, `${Math.round(data.size / 100) / 10} kB`, readable ? "" : type, cut ? words.cut : ""];
+    tell(facts.filter(Boolean).join(" · "), answer.ok ? "api-ok" : "api-bad");
+    out.textContent = text.slice(0, 2e5);
+    out.hidden = !text;
+    // On a phone, the answer is below the form.
+    say.scrollIntoView({ block: "nearest" });
   };
 
   open.hidden = false;
@@ -164,7 +169,7 @@
   box.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && event.target.matches("input:not([type=file])") && !event.isComposing) send();
   });
-  one(".play-send").addEventListener("click", send);
+  button?.addEventListener("click", send);
   one(".play-close").addEventListener("click", () => box.close());
   box.addEventListener("close", () => stop?.abort());
 })();
