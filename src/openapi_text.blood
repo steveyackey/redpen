@@ -264,7 +264,9 @@ priv fn api_href(href: str, links: Map<str, str>) -> str {
     if href.starts_with("#") {
         let id = link_id(href)
         let .Some(there) = links.lookup("#${percent_decode(id)}") else { return "" }
-        return "$there${href[1u64 + id.len()..href.len()]}"
+        let words = href[1u64 + id.len()..href.len()].clone()
+        // An endpoint has a page of its own, whose address has no `#` yet.
+        return if words.is_empty() || there.contains("#") { "$there$words" } else { "$there#$words" }
     }
     let low = ascii_lower(href)
     for scheme in ["https://", "http://", "mailto:", "tel:"] { if low.starts_with(scheme) { return href.clone() } }
