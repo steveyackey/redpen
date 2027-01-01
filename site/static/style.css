@@ -265,7 +265,11 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
 .split { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: clamp(1.8rem, 5vw, 4.5rem); align-items: center; }
 .split > * { min-width: 0; }
 .shot { display: block; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-l); box-shadow: 0 24px 80px var(--glow); }
-.shot img { display: block; width: 100%; height: auto; }
+video.shot { width: 100%; height: auto; background: var(--panel); }
+.clip { margin: 2rem 0 0; }
+.clip figcaption { margin-top: .75rem; color: var(--muted); font-size: var(--t-s); }
+.star { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin-top: 1.5rem; }
+.star p { margin: 0; color: var(--muted); font-size: var(--t-s); }
 .section > .container > h2 + p { max-width: 44rem; font-size: var(--t-l); }
 /* Five cards: two in the first row, three in the next. */
 .feature-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1rem; margin-top: 2rem; }

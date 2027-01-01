@@ -69,7 +69,7 @@ Some files are made from others. Edit the source, then run its script. `scripts/
 
 Run `scripts/sync-history.sh` last. It needs the release tags (`git fetch --tags`). It gives a changed file a new version, which has `-` for its release until the next run after a release. Then, add a line to `src/theme_notes.blood` that says what is new for the reader of a site; a test asks for it. The release job stops when the history lacks a file of the working tree or of a release; its message says what to run.
 
-`scripts/hero/shoot.sh` remakes the pictures of the editor in the README, on the home page, and in the share image. `scripts/hero/looks.sh` remakes the pictures of the four looks, from the settings that the home page shows beside them.
+`scripts/hero/shoot.sh` remakes the pictures of the editor in the README, on the home page, and in the share image. `scripts/hero/clip.sh` records the clip of the editor on the home page. `scripts/hero/looks.sh` remakes the pictures of the four looks, from the settings that the home page shows beside them.
 
 ## Example sites
 
