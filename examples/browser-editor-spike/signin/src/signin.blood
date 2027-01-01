@@ -1,0 +1,98 @@
+/// Trades GitHub's code for a token. It holds the app's secret, keeps nothing, and never sees a site.
+///
+/// The long-lived refresh token stays in a cookie that no script can read. The editor gets only the
+/// token that ends after eight hours.
+namespace signin
+
+const WAY: str = "__Host-redpen-way"
+const KEPT: str = "__Host-redpen-in"
+
+enum Asked { Login, Renew }
+
+pub struct Wait {
+    asked: Option<Asked>
+}
+
+priv fn config(e: web.worker.FetchEvent) -> web.auth.OAuthConfig {
+    let github = e.env_var("GITHUB") ?? "https://github.com"
+    web.auth.OAuthConfig { client_id: e.env_var("CLIENT_ID") ?? "", authorize_url: "$github/login/oauth/authorize", token_url: "$github/login/oauth/access_token", redirect_uri: "https://${e.host}/auth/callback" }
+}
+
+priv fn cookie(name: str, value: str, age: u32, site: str) -> str { "$name=$value; Path=/; Secure; HttpOnly; SameSite=$site; Max-Age=$age" }
+
+priv fn kept(e: web.worker.FetchEvent, name: str) -> str {
+    for part in (e.header("cookie") ?? "").split(";") {
+        let one = part.trim()
+        if one.starts_with("$name=") { return one[name.len() + 1u64..one.len()].clone() }
+    }
+    ""
+}
+
+priv fn no(status: u16, why: str) -> (Wait, web.worker.Step) { (Wait { asked: .None }, .reply(web.worker.Reply.json(status, "{\"error\":\"$why\"}").with_header("cache-control", "no-store"))) }
+
+priv fn ask(c: web.auth.OAuthConfig, form: str) -> web.worker.Step {
+    .call(.Fetch(web.worker.FetchOptions { method: "POST", url: c.token_url.clone(), headers: [web.worker.Header.new("content-type", "application/x-www-form-urlencoded"), web.worker.Header.new("accept", "application/json")], body: std.bytes.of_str(form), timeout_ms: 10000u32, max_bytes: 16384u32 }))
+}
+
+pub fn on_fetch(move e: web.worker.FetchEvent) -> (Wait, web.worker.Step) {
+    let c = config(e)
+    let secret = e.env_var("CLIENT_SECRET") ?? ""
+    if c.client_id.is_empty() || secret.is_empty() { return no(500u16, "CLIENT_ID or CLIENT_SECRET is not set.") }
+    if e.path == "/auth/start" && e.method == "GET" {
+        let (a, b) = e.seed
+        let state = web.auth.base64url_encode(std.crypto.sha256("state $a $b"))
+        let verifier = web.auth.base64url_encode(std.crypto.sha256("verifier $b $a"))
+        return (Wait { asked: .None }, .reply(web.worker.Reply.redirect(302u16, web.auth.authorize_url(c, state, web.auth.pkce_challenge_s256(verifier))).with_header("set-cookie", cookie(WAY, "$state.$verifier", 600u32, "Lax")).with_header("cache-control", "no-store")))
+    }
+    if e.path == "/auth/callback" && e.method == "GET" {
+        let sent = kept(e, WAY).split_once(".") catch { std.NotFound => return no(400u16, "This sign-in is too old. Start again.") }
+        if !web.auth.verify_state(sent.before, web.query(e.query, "state") ?? "") { return no(400u16, "This sign-in was not started here.") }
+        return (Wait { asked: .Some(.Login) }, ask(c, web.auth.token_exchange_form(c, web.query(e.query, "code") ?? "", sent.after, secret)))
+    }
+    if e.path == "/auth/token" && e.method == "POST" {
+        // Browsers let no other website send this header.
+        if e.header("x-redpen-edit") != .Some("1") { return no(403u16, "Only the editor may ask this.") }
+        let renew = kept(e, KEPT)
+        if renew.is_empty() { return no(401u16, "Sign in first.") }
+        let form = web.Form.new()
+        form.add("grant_type", "refresh_token")
+        form.add("client_id", c.client_id)
+        form.add("client_secret", secret)
+        form.add("refresh_token", renew)
+        return (Wait { asked: .Some(.Renew) }, ask(c, form.to_urlencoded()))
+    }
+    if e.path == "/auth/out" && e.method == "POST" {
+        if e.header("x-redpen-edit") != .Some("1") { return no(403u16, "Only the editor may ask this.") }
+        return (Wait { asked: .None }, .reply(web.worker.Reply.empty(204u16).with_header("set-cookie", cookie(KEPT, "", 0u32, "Strict"))))
+    }
+    no(404u16, "Not found.")
+}
+
+@derive(std.Json)
+struct Tokens {
+    pub access_token: str = ""
+    pub refresh_token: str = ""
+    pub expires_in: u32 = 0
+    pub error: str = ""
+}
+
+pub fn on_resume(mut w: Wait, move answer: web.worker.Outcome) -> web.worker.Step {
+    let .Fetch(reply) = answer else { return no(502u16, "GitHub does not answer.").1 }
+    if reply.status == 0u16 { return no(502u16, "GitHub does not answer.").1 }
+    let found: Option<Tokens> = try std.json.decode<Tokens>(std.text.from_utf8_lossy(reply.body))
+    let .Some(t) = found else { return no(502u16, "GitHub gave no token.").1 }
+    if t.refresh_token.is_empty() || t.access_token.is_empty() {
+        let (_, step) = no(401u16, "GitHub did not accept this sign-in. Start again.")
+        return step
+    }
+    let keep = cookie(KEPT, t.refresh_token, 15897600u32, "Strict")
+    if w.asked is .Some(.Login) {
+        return .reply(web.worker.Reply.redirect(302u16, "/").with_header("set-cookie", keep).with_header("set-cookie", cookie(WAY, "", 0u32, "Lax")).with_header("cache-control", "no-store"))
+    }
+    return .reply(web.worker.Reply.json(200u16, "{\"token\":\"${t.access_token}\",\"seconds\":${t.expires_in}}").with_header("set-cookie", keep).with_header("cache-control", "no-store"))
+}
+
+@export("bw_worker_call")
+pub fn bw_worker_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 {
+    web.worker.dispatch(web.worker.Handler.new(on_fetch, on_resume), op, h, arg, input, mut out)
+}

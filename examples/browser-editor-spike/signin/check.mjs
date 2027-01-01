@@ -1,0 +1,23 @@
+import {Miniflare} from 'miniflare';import http from 'http';import crypto from 'crypto';import fs from 'fs';
+let challenge='',live='r0',n=0;const seen=[];
+const gh=http.createServer(async(q,r)=>{let b='';for await(const c of q)b+=c;const f=new URLSearchParams(b);seen.push(Object.fromEntries(f));r.setHeader('content-type','application/json');
+ if(f.get('client_secret')!=='s3cr&t')return r.end('{"error":"incorrect_client_credentials"}');
+ if(f.get('grant_type')==='refresh_token'){if(f.get('refresh_token')!==live)return r.end('{"error":"bad_refresh_token","error_description":"x"}')}
+ else if(f.get('code')!=='abc'||crypto.createHash('sha256').update(f.get('code_verifier')).digest('base64url')!==challenge)return r.end('{"error":"bad_verification_code"}');
+ live='r'+ ++n;r.end(JSON.stringify({access_token:'ghu_'+n,expires_in:28800,refresh_token:live,refresh_token_expires_in:15897600,scope:'',token_type:'bearer'}))});
+await new Promise(d=>gh.listen(0,'127.0.0.1',d));
+const D=import.meta.dirname+'/';const mf=new Miniflare({workers:[{name:'signin',modules:[{type:'ESModule',path:'worker.js',contents:fs.readFileSync(D+'worker.js','utf8')},{type:'ESModule',path:'blood-worker.min.js',contents:fs.readFileSync(D+'blood-worker.min.js','utf8')},{type:'CompiledWasm',path:'signin.wasm',contents:fs.readFileSync(D+'signin.wasm')}],compatibilityDate:'2026-06-01',bindings:{CLIENT_ID:'Iv1',CLIENT_SECRET:'s3cr&t',GITHUB:'http://127.0.0.1:'+gh.address().port}}]});
+const go=(p,o={})=>mf.dispatchFetch('https://edit.example'+p,{redirect:'manual',...o});const ok=(w,c,x='')=>console.log(c?'ok  ':'FAIL',w,c?'':x);
+let r=await go('/auth/start');const u=new URL(r.headers.get('location'));const way=r.headers.getSetCookie()[0];challenge=u.searchParams.get('code_challenge');
+ok('start leads to GitHub with a challenge, cookie is locked down',r.status===302&&challenge&&/^__Host-.*Secure; HttpOnly/.test(way),way);
+ok('two sign-ins differ',new URL((await go('/auth/start')).headers.get('location')).searchParams.get('state')!==u.searchParams.get('state'));
+const c=way.split(';')[0],s=u.searchParams.get('state');
+r=await go('/auth/callback?code=abc&state=other',{headers:{cookie:c}});ok('a forged state is refused before GitHub is asked',r.status===400&&!seen.length,r.status);
+r=await go('/auth/callback?code=bad&state='+s,{headers:{cookie:c}});ok('a wrong code is refused',r.status===401,r.status);
+r=await go('/auth/callback?code=abc&state='+s,{headers:{cookie:c}});const set=r.headers.getSetCookie();ok('signed in, no token in the address',r.status===302&&r.headers.get('location')==='/'&&set.length===2,JSON.stringify([r.status,r.headers.get('location'),set]));
+const k=set.find(x=>x.includes('-in=')).split(';')[0];
+r=await go('/auth/token',{method:'POST',headers:{cookie:k}});ok('another site gets no token',r.status===403,r.status);
+r=await go('/auth/token',{method:'POST',headers:{cookie:k,'x-redpen-edit':'1'}});const t=await r.json();const k2=r.headers.getSetCookie()[0]?.split(';')[0];ok('the editor gets a token and the cookie moves on',t.token==='ghu_2'&&t.seconds===28800&&k2!==k,JSON.stringify(t));
+r=await go('/auth/token',{method:'POST',headers:{cookie:k,'x-redpen-edit':'1'}});ok('an old cookie is refused',r.status===401,r.status);
+ok('the secret is in no answer',!JSON.stringify([t,set,way]).includes('s3cr'));
+await mf.dispose();gh.close();
