@@ -4,6 +4,7 @@
     ".": {
       "release-type": "simple",
       "include-component-in-tag": false,
+      "changelog-path": "site/content/docs/reference/changelog.md",
       "bump-minor-pre-major": true,
       "draft": true,
       "force-tag-creation": true,

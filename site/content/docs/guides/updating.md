@@ -95,4 +95,5 @@ With Nix, update redpen with `nix profile upgrade redpen` or `nix flake update`,
 
 - [Every option and the JSON result](../reference/cli.md#update)
 - [Updating the theme of a site](theming.md#updating-the-theme-of-a-site)
+- [Changelog](../reference/changelog.md): what each release brings
 - [Releases](../reference/releases.md)

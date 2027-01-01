@@ -24,7 +24,7 @@
     {% endif %}
     <a class="doc-release" href="https://github.com/steveyackey/redpen/releases/tag/v{{ site.redpen }}" rel="noopener">For redpen {{ site.redpen }}</a>
     </div>
-    <div class="{% if page.has_toc %}doc-grid{% endif %}">
+    <div class="{% if page.has_toc %}doc-grid{% if page.toc_short %} toc-short{% endif %}{% endif %}">
       <article class="doc">
         <header class="doc-header">
           <h1>{{ page.title }}</h1>
