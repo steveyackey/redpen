@@ -743,6 +743,7 @@ pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_re
     // The program that lists what would go online, or puts it there.
     let job = Vec.new_linear<std.sys.IoChild>()
     defer publish_finish(move job, source.site.publish.dir)
+    let branch = if source.editing { git_branch(source.site.root) } else { no_branch("", "") }
     let scanned = std.perf.now_ns()
     let served: u64 = 0u64
     let arrived: u64 = 0u64
@@ -763,6 +764,14 @@ pub fn serve_listener(move listener: std.os.Fd, move source: ServeSource, max_re
             let ended = hooks_look(mut source.site, mut hook)
             if full || ended || Preview.touched(source.site) {
                 refresh_live(mut source.site, boot, mut poller, mut fds, mut open, full || ended, log)
+                // A new branch often starts with the same files, so those don't tell.
+                if full && source.editing {
+                    let now = git_branch(source.site.root)
+                    if now != branch {
+                        branch = now
+                        announce(source.site, boot, mut poller, mut fds, mut open, "branch")
+                    }
+                }
                 scanned = std.perf.now_ns()
             }
             let news = source.site.hooks.news
