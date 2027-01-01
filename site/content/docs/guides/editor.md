@@ -146,7 +146,7 @@ While you translate, the original is beside the page. Close it there, and bring 
 
 When someone changes the original later, the translation is marked **Outdated**. A line above the page says so, and the original beside it shows what changed. Bring your text up to date, then choose **Up to date**.
 
-The original decides about the file name, the section, and the order. Change them there, and all translations follow. When an original goes to the trash, its translations go along, and the editor names them before. The address, tags, and all other details belong to each language.
+The original decides about the file name, the section, and the order. Change them there, and all translations follow. When an original goes to the trash, its translations go along, and the editor names them before. The address, tags, and all other details belong to each language. When you move a page or change its address, it can't take one that leads to another page in one of the languages.
 
 To add a language to the site, use [`redpen new translation`](translations.md#start-a-language).
 

@@ -637,6 +637,7 @@ priv fn reload_site(mut p: Preview) -> Option<str> needs { std.sys.Fs, std.sys.C
             for d in move language_docs(p.site.languages[i]) {
                 if !d.stand_in.is_empty() { continue }
                 if p.site.languages[i].inherited.lookup(copy_key(d)) is .Some(extra) { d.extra = extra }
+                if p.site.languages[i].all_aliases.lookup(copy_key(d)) is .Some(all) { d.aliases = all }
                 pool.insert(pool_key(doc_place(d), d.source), d)
             }
         }

@@ -1,7 +1,8 @@
 name: properties
 
 # Every pull request runs the same 200 cases of each property test (scripts/check.sh). This looks at
-# 20,000 new ones each night.
+# 20,000 new ones each night, and at 1,000 of a test with @tag("slow"). scripts/properties.sh says
+# what happens when one hangs or the time runs out.
 on:
   schedule:
     - cron: "23 7 * * *"
@@ -42,18 +43,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3]
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/blood-linux
-      - name: Run 5,000 cases of each property test
+      - name: Run 2,500 cases of each property test
         env:
           START: ${{ needs.seed.outputs.start }}
           PART: ${{ matrix.part }}
         run: |
           set -euo pipefail
-          seeds=$((10#$START + PART * 5000)):5000
-          echo "blood test --seeds $seeds"
-          # A failure names its seed and the command that repeats it.
-          nix develop --accept-flake-config .#release -c blood test --seeds "$seeds" --slowest 20 |
-            { grep -v ': not a seeded test$' || true; }
+          nix develop --accept-flake-config .#release -c scripts/properties.sh "$((10#$START + PART * 2500))" 2500

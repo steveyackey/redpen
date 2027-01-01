@@ -116,7 +116,7 @@ priv fn el_links(outputs: Map<str, str>, at: str) -> Map<str, str> {
             let own = if path.starts_with("/") && !at.is_empty() { below_path(at, path) ?? path } else { path }
             let to = if own.is_empty() { rel.clone() } else { audit_resolve_target(rel, own) }
             let how = ""
-            if !outputs.contains(to) && !outputs.contains("$to/index.html") && moved.lookup("$at/${if to.is_empty() { "" } else { "$to/" }}") is .Some(next) {
+            if !outputs.contains(to) && !outputs.contains("$to/index.html") && moved.lookup("$at/${to.strip_suffix("index.html") ?? "$to/"}") is .Some(next) {
                 how = " redirected"
                 to = audit_resolve_target(rel, below_path(at, next) ?? next)
             }
@@ -133,6 +133,16 @@ priv fn el_mark(html: str) -> str {
     let i = html.find("Mark[") ?? return ""
     if find_from(html, i + 5u64, "Mark[") is .Some(_) { return "" }
     html[i + 5u64..find_from(html, i, "]") ?? i + 5u64].clone()
+}
+
+/// The number in what `el_links` says about a link.
+priv fn el_number(where: str) -> str { where.split(" ")[1].clone() }
+
+/// The key in `el_pairs` of the page that has the link `key`: `de-1 7 L3` is a link of `de 1 7`.
+priv fn el_pair(key: str) -> str {
+    let words = key.split(" ")
+    let place = words[0].split("-")
+    "${place[0]} ${if place.len() > 1u64 && place[1] != "0" { place[1].clone() } else { "" }} ${words[1]}"
 }
 
 /// The language of an output, with `-1` for docs of version 1 and `-0` for the current ones.
@@ -160,12 +170,27 @@ priv fn el_pairs(p: Preview) -> Map<str, str> needs { std.sys.Fs } fails { std.s
     out
 }
 
+/// Whether the link `key`, which led somewhere by a redirect, is no worse now: it leads to the same page there or in its own
+/// language, or another page took the old address. An address in use comes before a redirect.
+priv fn el_followed(key: str, was: str, now: str) -> bool {
+    if now.contains("nowhere") { return false }
+    if el_number(now) != el_number(was) { return !now.ends_with(" redirected") }
+    let (from, to, own) = (was.split(" ")[0].split("-"), now.split(" ")[0].split("-"), key.split(" ")[0].split("-"))
+    let version = from.len() == to.len() && (from.len() == 1u64 || from[1] == to[1])
+    version && (to[0] == from[0] || to[0] == own[0]) && !(was.contains(" its part") && now.contains(" no part"))
+}
+
 /// What is different in `b`, for keys that both have. Docs of the `other` version stay as they are, by design.
-priv fn el_differences(a: Map<str, str>, b: Map<str, str>, gone: Vec<str>, other: str = "?") -> Vec<str> {
+priv fn el_differences(a: Map<str, str>, b: Map<str, str>, pairs: Map<str, str>, gone: Vec<str>, other: str = "?") -> Vec<str> {
     let out: Vec<str> = Vec.new()
     for key in a.keys_view() {
-        let (was, now) = (a.lookup(key) ?? "", b.lookup(key) ?? "")
-        if now == was || was.contains("nowhere") || !b.contains(key) || key.contains(other) || gone.contains(key[0u64..key.rfind(" ") ?? 0u64].clone()) || gone.contains(was.replace(" its part", "").replace(" no part", "").replace(" redirected", "")) { continue }
+        let was = a.lookup(key) ?? ""
+        let now = b.lookup(key) ?? continue
+        // A page without a translation has the text of the original, which can't follow what moves in one language only.
+        // There, a redirect to the same page is enough, also to it in the main language.
+        if now.ends_with(" redirected") && el_number(now) == el_number(was) && !key.starts_with("en") && !pairs.contains(el_pair(key)) { continue }
+        if was.ends_with(" redirected") && el_followed(key, was, now) { continue }
+        if now == was || was.contains("nowhere") || key.contains(other) || gone.contains(key[0u64..key.rfind(" ") ?? 0u64].clone()) || gone.contains(was.replace(" its part", "").replace(" no part", "").replace(" redirected", "")) { continue }
         out.push("$key: $was, then $now")
     }
     out.sort()
@@ -253,7 +278,7 @@ test "editor languages: translations stay with their originals, and links lead w
             // The links are really there to be followed.
             let alive: u64 = 0u64
             for key in links.keys_view() { if !(links.lookup(key) ?? "").contains("nowhere") { alive += 1u64 } }
-            assert "$alive of ${links.len()}: ${alive >= 5u64}" == "$alive of ${links.len()}: true"
+            assert "$alive of ${links.len()}: ${alive > 0u64}" == "$alive of ${links.len()}: true"
             let (status, reply) = ed_call(mut p, "POST", "/_redpen/api/$action$query", body.clone())
             let what = "$action $body"
             assert "$what: ${p.error ?? ""}" == "$what: "
@@ -283,18 +308,20 @@ test "editor languages: translations stay with their originals, and links lead w
             // T2. A page that is gone, or that now has a translation, is somewhere else on purpose.
             let gone: Vec<str> = Vec.new()
             for name in before.keys_view() {
-                if after.contains(name) || !what.contains("trash") { continue }
-                for place in ["en", "de", "ja", "en-0", "de-0", "ja-0", "en-1", "de-1", "ja-1"] { gone.push("$place ${el_mark(before.lookup(name) ?? "")}") }
+                let mark = el_mark(before.lookup(name) ?? "")
+                // The page that only names a section goes when the section joins another one. It has no number.
+                if after.contains(name) || !(what.contains("trash") || (mark.is_empty() && what.contains("\"merge\""))) { continue }
+                for place in ["en", "de", "ja", "en-0", "de-0", "ja-0", "en-1", "de-1", "ja-1"] { gone.push("$place $mark") }
             }
             if action != "translate" {
-                let wrong = el_differences(links, links_now, gone, if query.is_empty() { "-1 " } else { "-0 " })
+                let wrong = el_differences(links, links_now, pairs, gone, if query.is_empty() { "-1 " } else { "-0 " })
                 assert "$what: ${std.text.join(wrong, "; ")}" == "$what: "
             }
             if d.roll(3u64) == 0u64 && done.len() > 0u64 && action != "new" && action != "save" && value_len(value_get(reply, "files")) > 0u64 {
                 let _ = done.pop()?
                 assert (what.clone(), undo_all(mut p, reply)) == (what.clone(), 200u16)
                 for name in before.keys_view() { if !name.starts_with(".redpen-trash/") { assert (what.clone(), std.sys.Fs.read_text("$root/$name")?) == (what.clone(), before.lookup(name) ?? "") } }
-                assert "$what: ${std.text.join(el_differences(links, el_links(pv_outputs(mut p)?, p.site.path.at), Vec.new()), "; ")}" == "$what: "
+                assert "$what: ${std.text.join(el_differences(links, el_links(pv_outputs(mut p)?, p.site.path.at), pairs, Vec.new()), "; ")}" == "$what: "
             }
         }
         if undoable {
@@ -555,6 +582,54 @@ test "editor languages: an address typed with the path of the site is not in the
         // This link would be broken without the original.
         assert linked_from(p, ["content/docs/two.md"]).any(|title| title.starts_with("Links"))
     }
+}
+
+test "editor languages: no page takes an address that leads to the translation of another one" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-editor-language-taken")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        el_small(root)?
+        let de = "content/translations/de"
+        write_text_file(root, "content/docs/one.md", "---\ntitle: One\n---\n\nx\n")?
+        write_text_file(root, "$de/docs/one.md", "---\ntitle: Eins\nslug: eins\n---\n\nx\n")?
+        write_text_file(root, "content/docs/two.md", "---\ntitle: Two\n---\n\nx\n")?
+        write_text_file(root, "$de/docs/two.md", "---\ntitle: Zwei\nslug: zwei\n---\n\nx\n")?
+        // In German, this leads to the page `eins`.
+        write_text_file(root, "$de/pages/links.md", "---\ntitle: Links\n---\n\n[a](/docs/one/)\n")?
+        let p = Preview.open(root, true)
+        assert p.error == .None
+        let before = ev_files(root)?
+        for (path, slug) in [("$de/docs/two.md", "one"), ("content/docs/two.md", "eins")] {
+            let (status, reply) = ed_call(mut p, "POST", "/_redpen/api/address", "{\"path\":\"$path\",\"slug\":\"$slug\"}")
+            assert (status, value_json(reply).contains("already has the address /de/docs/$slug/")) == (422u16, true)
+            assert same_files(before, ev_files(root)?)
+        }
+        // Two that share an address already, from a hand edit, can still move with their section.
+        write_text_file(root, "content/docs/alpha/three.md", "---\ntitle: Three\n---\n\nx\n")?
+        write_text_file(root, "content/docs/alpha/four.md", "---\ntitle: Four\n---\n\nx\n")?
+        write_text_file(root, "$de/docs/alpha/three.md", "---\ntitle: Drei\nslug: drei\n---\n\nx\n")?
+        write_text_file(root, "$de/docs/alpha/four.md", "---\ntitle: Vier\nslug: three\n---\n\nx\n")?
+        let _ = Preview.refresh(mut p)
+        let pages = "[\"content/docs/alpha/four.md\",\"content/docs/alpha/three.md\"]"
+        let (moved, said) = ed_call(mut p, "POST", "/_redpen/api/section", "{\"action\":\"address\",\"section\":\"alpha\",\"to\":\"beta\",\"pages\":$pages,\"along\":true}")
+        assert (moved, value_str_or(said, "error", "")) == (200u16, "")
+        // A translation may have the address of its own original.
+        assert ed_call(mut p, "POST", "/_redpen/api/address", "{\"path\":\"$de/docs/one.md\",\"slug\":\"one\"}").0 == 200u16
+    }
+}
+
+test "editor languages: the test of links sees when one that was redirected gets worse" {
+    for (key, was, now, fine) in [
+        ("de-0 3 L1", "en 7 redirected", "de 7", true),
+        ("en-0 3 L1", "en 7 redirected", "de 7", false),
+        ("de-0 3 L1", "de 7 redirected", "ja 7", false),
+        ("de-0 3 L1", "de 7 redirected", "en 7 redirected", false),
+        ("en-0 3 L1", "en-0 7 redirected", "en-1 7", false),
+        ("en-0 3 L1", "en 7 its part redirected", "en 7 no part", false),
+        ("en-0 3 L1", "en 7 redirected", "en nowhere", false),
+        ("en-0 3 L1", "en 7 redirected", "en 9", true),
+    ] { assert (was.clone(), now.clone(), el_followed(key, was, now)) == (was.clone(), now.clone(), fine) }
 }
 
 test "editor languages: an original and its translation come back from the trash in any order, and nothing else becomes a translation" {

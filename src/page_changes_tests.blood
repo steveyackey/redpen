@@ -13,7 +13,9 @@ priv fn pc_page(menu: u64, words: str) -> str { "<html><nav>$menu</nav><main><p>
 test "page changes: every page is in the right group across seeds" (seed: u64) {
     let d = Dice { state: seed }
     let seen: Vec<u64> = [0u64, 0u64, 0u64, 0u64, 0u64, 0u64]
-    for round in 0u64..12u64 {
+    for round in 0u64..200u64 {
+        // Every kind has to come up, and twelve rounds alone leave that to luck.
+        if round >= 12u64 && !seen.any({ n => n == 0u64 }) { break }
         provide { std.sys.MemFs, std.tasks.PoolTasks } {
             std.sys.Fs.make_dir_all("/a")?
             std.sys.Fs.make_dir_all("/b")?

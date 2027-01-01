@@ -65,6 +65,8 @@ struct SiteBuild {
     peers: Vec<LanguageSite>
     /// The fields of pages that took their order from the original, as they were.
     inherited: Map<str, Value>
+    /// All aliases of the translations that `keep_free_aliases` took some from.
+    all_aliases: Map<str, Vec<str>>
     /// The OpenAPI files that pages of the docs name. Only the main language has them.
     apis: Map<str, ApiFile>
     /// Whether there are pages of an API, in any language.
@@ -520,6 +522,7 @@ priv fn derive_site(move cfg: SiteConfig, move ts: TemplateSet, move all_posts: 
         unlisted_languages: Vec.new(),
         peers: Vec.new(),
         inherited: Map.new(),
+        all_aliases: Map.new(),
         apis: Map.new(),
         has_api: has_api,
         has_playground: has_playground,
