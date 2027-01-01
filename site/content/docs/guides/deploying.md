@@ -1,169 +1,79 @@
 ---
 title: "Deploying"
-description: "Publish redpen output to Cloudflare Pages, GitHub Pages, or any static host, using Nix or prebuilt binaries, and keep it updated."
+description: "Put your site online with Cloudflare, GitHub Pages, Netlify, Vercel, GitLab, or your own server, and have every push update it."
 order: 12
-updated: "2026-12-31"
+updated: "2027-01-01"
 ---
 
-A build produces a directory of static files, so any host that serves files will work. There is no server runtime or database to run.
+`redpen build` makes a folder of plain files, `public/`. Any host that serves files can show it: there is no server program or database to run. Most hosts can also run redpen for you, so that every push to Git puts the site online.
 
-When your site is published on every push to Git, [the visual editor can push for you](editor.md#put-the-site-online). For posts that go online at a set time, and a complete setup on Cloudflare without GitHub Actions, see [Scheduled posts](scheduling.md#let-cloudflare-do-it).
+## Choose a host
 
-## Before you deploy
-
-1. Set `base_url` in `site.yaml` to the address of your site, for example `https://use-redpen.dev`. For a site in a folder of a domain, include the folder: `https://example.com/docs/`. See [under a path](#under-a-path). Canonical URLs, feeds, the sitemap, Open Graph, and `llms*.txt` links depend on it.
-2. Set a real `title` and `description`; they feed metadata and feeds.
-3. Build and audit the exact output you will upload:
-
-```sh title="terminal"
-redpen build site
-redpen audit site
-```
-
-`redpen build site` writes to `site/public`, since `output_dir` (default `public`) is relative to the site root. Use `-o OUT` to write elsewhere. A site with [hooks](hooks.md) needs `--hooks` where nobody can answer a question. `redpen audit site` audits the configured `output_dir`; pass `-o OUT` if you built to a custom path. The audit exits non-zero on broken links, missing fragments, duplicate ids, invalid JSON-LD, or disallowed scripts.
-
-{{< callout type="warning" title="Never edit generated output" >}}
-Treat `public/` as disposable. Change Markdown, `site.yaml`, templates, or `static/`, then rebuild. Rebuilds prune stale generated files through `.redpen-manifest.json` while leaving unknown files such as `CNAME` untouched.
-{{< /callout >}}
-
-## Cloudflare Pages via GitHub Actions
-
-This documentation site deploys with Cloudflare Pages from `.github/workflows/pages.yml`. The workflow runs on pushes to `main` that touch `site/**` or the workflow file, and on manual `workflow_dispatch`.
-
-| Setting | Value |
+| Host | Good to know |
 | --- | --- |
-| Workflow | `.github/workflows/pages.yml` |
-| Secrets | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` (plus `CACHIX_AUTH_TOKEN` for the Nix cache) |
-| Pages project | `redpen-docs` |
-| Build | Nix package `.#packages.x86_64-linux.default`, then `redpen build site -o site/public` |
-| Audit | `redpen audit site -o site/public --json` |
-| Deploy | `wrangler pages deploy site/public --project-name=redpen-docs --branch=main` |
-| Custom domain | `use-redpen.dev` |
-| Base URL | `https://use-redpen.dev` |
+| [Cloudflare](#cloudflare) | Works with private repositories, and can publish [scheduled posts](scheduling.md#let-cloudflare-do-it) on time. **Take this one if you have no preference** |
+| [GitHub Pages](#github-pages) | Nothing to sign up for when your site is on GitHub. With a free account the repository has to be public. Old addresses (`aliases`) don't redirect |
+| [Netlify](#netlify) | Works with private repositories |
+| [Vercel](#vercel) | Works with private repositories. Old addresses (`aliases`) don't redirect |
+| [GitLab Pages](#gitlab-pages) | For a site that is on GitLab |
+| [Your own server](#your-own-server) | nginx, Caddy, or a storage bucket |
 
-Add `CLOUDFLARE_API_TOKEN` (a Cloudflare API token with Pages edit permission) and `CLOUDFLARE_ACCOUNT_ID` as repository Actions secrets. Create the Pages project once, or the deploy step fails: `npx wrangler pages project create redpen-docs --production-branch=main`. If either secret is missing, the workflow still builds and audits the site but skips the deploy step and emits a notice. `CACHIX_AUTH_TOKEN` authenticates uploads to the `redpen` Cachix cache.
+To show somebody a first version, you need none of this: run `redpen build` and drag the folder `public/` into [Netlify Drop](https://app.netlify.com/drop) or [Cloudflare](https://developers.cloudflare.com/pages/get-started/direct-upload/).
 
-```yaml title=".github/workflows/pages.yml"
-name: deploy-site
+## Get the site ready
 
-on:
-  push:
-    branches: [main]
-    paths:
-      - "site/**"
-      - ".github/workflows/pages.yml"
-  workflow_dispatch:
+These steps are the same for every host that builds from Git.
 
-permissions:
-  contents: read
+{{< steps >}}
 
-concurrency:
-  group: deploy-site
-  cancel-in-progress: true
+1. **Set the address.** In `site.yaml`, set `base_url` to where the site will be, such as `https://www.example.com`. Feeds, the sitemap, and previews in chats and social networks use it. For a folder of a domain, see [under a path](#under-a-path).
+2. **Add `build.sh`** next to `site.yaml`. The host runs it. It installs the redpen release that `site.yaml` names, builds the site, and stops when something is wrong, such as a link that leads nowhere:
 
-jobs:
-  deploy:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
+   ```sh title="build.sh"
+   set -eu
+   version=$(sed -n "s/^redpen: *[\"']*\([0-9][0-9.]*\).*/\1/p" site.yaml)
+   curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | REDPEN_VERSION="$version" sh
+   export PATH="$HOME/.local/bin:$PATH"
+   redpen build
+   redpen audit
+   ```
 
-      - name: Install Nix
-        uses: cachix/install-nix-action@v32
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            sandbox = false
+3. **Keep the output out of Git.** Add the line `public/` to the file `.gitignore`.
+4. **Try it** on your computer, with `redpen build` and then `redpen audit`. What passes here passes at the host.
 
-      - name: Set up Cachix
-        uses: cachix/cachix-action@v18
-        with:
-          name: redpen
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+{{< /steps >}}
 
-      - name: Enable bubblewrap user namespaces (Linux)
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+Then add the file for your host from below, and push. When a build fails, the site that is online stays as it was.
 
-      - name: Build official docs site
-        run: |
-          set -euo pipefail
-          nix build .#packages.x86_64-linux.default -L --accept-flake-config
-          ./result/bin/redpen build site -o site/public
-          ./result/bin/redpen audit site -o site/public --json
+- **A site with [hooks](hooks.md)** needs `redpen build --hooks` in `build.sh`.
+- **A site in a folder of the repository**, such as `site/`: put `build.sh` and the file for your host in that folder too, and name the folder in the settings of the host: **Root directory** at Cloudflare and Vercel, **Base directory** at Netlify. For GitHub and GitLab, the change is described below.
 
-      - name: Check Cloudflare credentials
-        id: creds
-        env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets to deploy to Cloudflare Pages (project redpen-docs)."
-          fi
+## Cloudflare
 
-      - name: Deploy to Cloudflare Pages
-        if: steps.creds.outputs.configured == 'true'
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy site/public --project-name=redpen-docs --branch=main
+```json title="wrangler.jsonc"
+{
+  "name": "my-site",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "404-page"
+  }
+}
 ```
 
-For a site of your own, you can replace the three Nix steps with the [release installer](#pinning-redpen-in-ci).
+Change `name`, and push. Then, once, in the [Cloudflare dashboard](https://dash.cloudflare.com/):
 
-Attach the custom domain `use-redpen.dev` to the `redpen-docs` project in the Cloudflare Pages dashboard (under Custom domains, choose Set up a custom domain). The site's `site.yaml` already sets `base_url: "https://use-redpen.dev"`, so links and metadata use the custom domain rather than the `pages.dev` hostname.
+{{< steps >}}
 
-### Cloudflare `_headers` and `_redirects`
+1. Under **Workers & Pages**, create an application from your repository. Give it the `name` from `wrangler.jsonc`.
+2. The build command is `sh build.sh`, the deploy command `npx wrangler deploy`.
+3. When the first build is done, open **Settings > Domains & Routes** and add your domain, the one in `base_url`.
 
-Cloudflare Pages reads `_headers` and `_redirects` automatically when they exist at the root of the deployed output; redpen writes both into `public/`.
+{{< /steps >}}
 
-- `_headers` sets security headers and the correct `Content-Type` for Markdown mirrors (`text/markdown; charset=utf-8`), `llms*.txt` and docs bundles (`text/plain; charset=utf-8`), and `search-index.json` (`application/json; charset=utf-8`). With `fingerprint: true` it also lets browsers keep `/_assets/` for a year. Disable it with `headers_file: false` if you manage headers another way.
-- `_redirects` contains `301` rules for frontmatter `aliases` and any rules of your own from `static/_redirects`.
-
-Deploy the whole output directory, including these two files. If you use a different host, replicate their behavior.
-
-### Pinning redpen in CI
-
-The installer fetches the latest release by default. To pin a version, set `REDPEN_VERSION`:
-
-```yaml
-      - name: Install redpen
-        env:
-          REDPEN_VERSION: v0.7.1
-        run: |
-          curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-```
-
-For reproducible builds, use Nix instead of the release installer:
-
-```yaml
-      - uses: cachix/install-nix-action@v32
-      - run: nix run github:steveyackey/redpen -- build site
-```
-
-The flake pins Blood and all package dependencies in `flake.lock` and `package.lock`; builds are cached on Cachix `redpen`.
-
-## Building with Nix
-
-```sh title="terminal"
-nix build                                # ./result/bin/redpen
-./result/bin/redpen build site           # output: site/public
-./result/bin/redpen audit site
-
-# Or build and run in one step
-nix run github:steveyackey/redpen -- build site
-nix run github:steveyackey/redpen -- audit site
-```
-
-Inside a clone, `nix develop` gives you the pinned toolchain and `scripts/check.sh` runs sync checks, type checks, tests, lint, and fresh builds plus audits of the example sites.
+**A project on Cloudflare Pages** can stay there. Set its build command to `sh build.sh` and its output directory to `public`; it needs no `wrangler.jsonc`.
 
 ## GitHub Pages
-
-GitHub Pages serves static files from a branch or a Pages artifact. A typical workflow builds the site and uploads the output directory:
 
 ```yaml title=".github/workflows/pages.yml"
 name: pages
@@ -171,6 +81,7 @@ name: pages
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -180,29 +91,122 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    concurrency: pages
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-      - run: |
-          curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - run: redpen build site && redpen audit site
+      - run: sh build.sh
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: site/public
+          path: public
       - id: deployment
         uses: actions/deploy-pages@v5
 ```
 
-The workflow expects the site in the directory `site/`. When `site.yaml` is at the top of the repository, leave `site` out of both commands and set `path: public`. In the repository settings, under Pages, choose **GitHub Actions** as the source.
+Before you push it, open the repository's **Settings > Pages** and choose **GitHub Actions** as the source.
 
-Notes for GitHub Pages:
+- **`base_url`** is `https://<user>.github.io/<repository>` for most repositories, and `https://<user>.github.io` for the repository named `<user>.github.io`. With your own domain, it is that domain, which you enter on the same settings page.
+- **For a site in the folder `site/`**, use `run: cd site && sh build.sh` and `path: site/public`.
+- **Scheduled posts** need [another workflow](scheduling.md#let-github-actions-do-it) in place of this one.
 
-- Set `base_url` to the final address of the site. For a project site, that is `https://<user>.github.io/<repository>/`, and every link in the site gets `/<repository>`. For a repository named `<user>.github.io`, it is `https://<user>.github.io`. With a custom domain, it is that domain.
-- If you use a custom domain, add a `CNAME` file to `static/`. redpen copies it to the output root, and manifest pruning never deletes unknown files such as `CNAME`.
-- GitHub Pages does not read `_headers` or `_redirects`. Configure redirects through your own mechanism if you rely on `aliases`, and set content types in your host/CDN settings.
+## Netlify
+
+```toml title="netlify.toml"
+[build]
+  command = "sh build.sh"
+  publish = "public"
+```
+
+Push it. Then open **Add new project** in Netlify, choose **Import an existing project**, and pick your repository. Netlify reads the rest from the file.
+
+## Vercel
+
+```json title="vercel.json"
+{
+  "framework": null,
+  "buildCommand": "sh build.sh",
+  "outputDirectory": "public",
+  "trailingSlash": true
+}
+```
+
+Push it. Then add a new project in Vercel and import your repository. Vercel reads the rest from the file.
+
+## GitLab Pages
+
+```yaml title=".gitlab-ci.yml"
+pages:
+  image: buildpack-deps:curl
+  script:
+    - sh build.sh
+  pages: true
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+```
+
+Push it. The address of the site is under **Deploy > Pages**; put it in `base_url`. For a site in the folder `site/`, use `cd site && sh build.sh && mv public ..` as the script.
+
+## Your own server
+
+Build on your computer and copy the content of `public/`:
+
+```sh title="terminal"
+redpen build
+redpen audit
+rsync -av --delete public/ you@example.com:/var/www/my-site/
+```
+
+`--delete` removes files on the server that the site no longer has, so give the site a folder of its own. Tell the server to open `index.html` in a folder and to show `404.html` for an address that doesn't exist:
+
+```nginx title="nginx"
+server {
+  server_name www.example.com;
+  root /var/www/my-site;
+  location / { try_files $uri $uri/ =404; }
+  error_page 404 /404.html;
+}
+```
+
+Don't send unknown addresses to `index.html`, as people do for web apps.
+
+## Which redpen builds your site
+
+`build.sh` reads the line `redpen:` in `site.yaml`, so the host uses the release that you last updated the site to. A new release never changes your site by surprise. To move to a newer one, run this in the site, look at the result, and push:
+
+```sh title="terminal"
+redpen update
+```
+
+It changes the line in `site.yaml`, and the host follows with the next push. See [Updating](updating.md).
+
+{{< callout type="note" title="A site without that line" >}}
+`redpen new` writes the line since 0.20. Without it, the host takes the newest release each time. `redpen update` adds it.
+{{< /callout >}}
+
+The installer checks the download against its checksum. In a workflow of your own, `REDPEN_VERSION` chooses the release: see [Install](../start/install.md#macos-and-linux).
+
+## Look at the live site
+
+1. Open the front page, a post, and an address that doesn't exist. The last one should show your 404 page.
+2. Look at `/sitemap.xml`: its addresses should start with your domain. If not, correct `base_url`.
+3. If you moved pages and set `aliases`, open an old address.
+
+## Redirects and headers
+
+redpen writes two files that some hosts read. `_redirects` leads from `aliases` in the frontmatter, and from your own rules in `static/_redirects`, to the new addresses. `_headers` sets security headers and the type of Markdown and text files, and with `fingerprint: true` lets browsers keep `/_assets/` for a year. `headers_file: false` turns it off.
+
+| Host | `_redirects` | `_headers` |
+| --- | --- | --- |
+| Cloudflare, Netlify | Yes | Yes |
+| GitLab Pages | Yes | No |
+| GitHub Pages, Vercel, your own server | No | No |
+
+Where a file isn't read, the site works, but old addresses don't redirect until you set the same rules at the host. On your own server, let browsers ask for HTML each time (`Cache-Control: no-cache`). Everything else can be kept: see [caching](performance.md#caching).
 
 ## Under a path
 
@@ -238,81 +242,21 @@ A script that reads `search-index.json` can use `permalink`, the full address of
 | Host | `_headers` and `_redirects` |
 | --- | --- |
 | GitHub Pages and GitLab Pages project sites | GitHub Pages reads neither, so `aliases` do not redirect there. GitLab Pages reads `_redirects` |
-| Cloudflare Pages or Netlify, with a proxy that maps `/handbook/` to the top of the project | Both work as written |
-| Cloudflare Pages or Netlify, with `public/` copied into a folder of a larger project | The host reads only the files at the top of the project. Copy the redirects there, and the header rules with `/handbook` in front of their addresses |
+| Cloudflare or Netlify, with a proxy that maps `/handbook/` to the top of the project | Both work as written |
+| Cloudflare or Netlify, with `public/` copied into a folder of a larger project | The host reads only the files at the top of the project. Copy the redirects there, and the header rules with `/handbook` in front of their addresses |
 | nginx, Caddy, or a storage bucket | Neither is read. Set the same rules in the configuration of the server |
 
 Each alias gets a redirect from its address with the path and from the one without it, since some proxies take the path off. Rules in your own `static/_redirects` are copied as they are.
 
-## With the Docker image
+## With Docker or Nix
 
-The [Docker image](../start/install.md#with-docker) needs no setup step. In GitHub Actions, run it on the checked-out files:
-
-```yaml title=".github/workflows/build.yml"
-name: build
-
-on:
-  push:
-    branches: [main]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: docker run --rm -v "${PWD}:/site" ghcr.io/steveyackey/redpen build
-      - run: docker run --rm -v "${PWD}:/site" ghcr.io/steveyackey/redpen audit
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: public
-```
-
-It also works as a job container (`container: ghcr.io/steveyackey/redpen`) with `run: redpen build`. The image has a small shell but not Bash or Git, so actions that need those belong in another job.
-
-GitLab Pages:
-
-```yaml title=".gitlab-ci.yml"
-pages:
-  image: ghcr.io/steveyackey/redpen
-  script:
-    - redpen build
-    - redpen audit
-  artifacts:
-    paths:
-      - public
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-```
-
-Use a version tag such as `ghcr.io/steveyackey/redpen:0.7.1` to keep builds repeatable.
-
-## Other static hosts
-
-redpen output works on Netlify, S3/CloudFront, object storage behind a CDN, nginx, Caddy, or any static file server.
-
-- **Clean URLs:** pages are written as `<path>/index.html`. Configure the host to serve directory indexes (`try_files $uri $uri/ =404` in nginx, or equivalent).
-- **404 page:** upload `404.html` and configure it as the not-found document. Do not add a SPA fallback that serves `index.html` for unknown paths; the site is static.
-- **Headers and redirects:** Netlify reads `_headers` and `_redirects` directly. For other hosts, configure equivalent `Content-Type` rules for `.md`, `.json`, and `.txt` files and map `aliases` to 301 redirects.
-- **Everything is a file:** functions, image resizing, and rewrites are up to your host. Shrink images before building with `redpen optimize-images`.
-- **Static assets:** everything in `static/` is copied to the output root on every build. Pages load styles, scripts, and images with a version that changes with the file, so readers never keep an old one. HTML has none: let browsers ask for it each time (`Cache-Control: no-cache`). See [caching](performance.md#caching).
-
-## Updating
-
-**Content updates:** commit Markdown, templates, or `site.yaml`; push to `main`; CI rebuilds, audits, and deploys. Rebuilds remove stale pages, mirrors, tags, and bundles recorded in the previous manifest.
-
-**redpen updates:**
+You need neither for the steps above. If your builds run in containers, the [Docker image](../start/install.md#with-docker) has redpen in it. Name a release, and change it when you update the site:
 
 ```sh title="terminal"
-redpen update --check     # show what is new, and change nothing
-redpen update             # update redpen and the site you are in
+docker run --rm -v "${PWD}:/site" ghcr.io/steveyackey/redpen:0.38.0 build
+docker run --rm -v "${PWD}:/site" ghcr.io/steveyackey/redpen:0.38.0 audit
 ```
 
-It asks before it changes your site, and `redpen update --undo` puts the site back. Then use the version that `site.yaml` names in your deploy workflow too: an older redpen stops there instead of building something else. See [Updating](updating.md).
+The image has a small shell but not Bash or Git, so in GitHub Actions run it like this, not as the container of a job that needs them.
 
-## Deployment checklist
-
-1. `base_url` matches the deployed address, with its path if there is one; `title` and `description` are set.
-2. `redpen build site` and `redpen audit site` pass locally or in CI.
-3. Output directory (including `_headers`, `_redirects`, `404.html`, `robots.txt`, and `sitemap.xml`) is uploaded as-is.
-4. Custom domain DNS points to the host; HTTPS is enabled.
-5. `/llms.txt`, `/search-index.json`, `/search/`, a `.md` mirror, and a missing path (404) behave correctly on the live site.
+With Nix, `nix run github:steveyackey/redpen/v0.38.0 -- build` does the same.

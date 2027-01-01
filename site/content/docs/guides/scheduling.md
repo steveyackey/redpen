@@ -2,7 +2,7 @@
 title: "Scheduled posts"
 description: "Write a post today and let it go online by itself on the day and at the time you choose, without a server."
 order: 11
-updated: "2026-12-31"
+updated: "2027-01-01"
 ---
 
 *New in 0.35*
@@ -49,13 +49,12 @@ redpen list --scheduled
 
 Cloudflare builds the site from Git, and a small timer runs beside it. Every five minutes the timer looks at the list of waiting posts. It starts a build only when one is due, so a post is online a few minutes after its time. Both fit in Cloudflare's free plan for most sites, which has [3,000 build minutes a month](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/).
 
-Add three files next to `site.yaml`. The first one builds the site, with the redpen version that `site.yaml` names:
+Add three files next to `site.yaml`. If you have a `build.sh` and a `wrangler.jsonc` from [Deploying](deploying.md#cloudflare), these take their place. The first one builds the site, with the redpen version that `site.yaml` names:
 
 ```sh title="build.sh"
 set -eu
 version=$(sed -n "s/^redpen: *[\"']*\([0-9][0-9.]*\).*/\1/p" site.yaml)
-export REDPEN_VERSION="${version:+v$version}"
-curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | REDPEN_VERSION="$version" sh
 export PATH="$HOME/.local/bin:$PATH"
 
 # The list for the timer comes first: a post that is due during the build is then never missed.
@@ -148,7 +147,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: |
-          curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
+          version=$(sed -n "s/^redpen: *[\"']*\([0-9][0-9.]*\).*/\1/p" site.yaml)
+          curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | REDPEN_VERSION="$version" sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - id: list
         run: |
@@ -175,7 +175,8 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
       - run: |
-          curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | sh
+          version=$(sed -n "s/^redpen: *[\"']*\([0-9][0-9.]*\).*/\1/p" site.yaml)
+          curl -fsSL https://github.com/steveyackey/redpen/releases/latest/download/install.sh | REDPEN_VERSION="$version" sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # The list comes first: a post that is due during the build is then never missed.
       - id: list
@@ -200,7 +201,7 @@ jobs:
           key: online-${{ steps.list.outputs.latest }}
 ```
 
-It takes the place of the workflow that puts your site online today, and uses the newest redpen unless you [pin one](deploying.md#pinning-redpen-in-ci). In a private repository each look counts as a minute, about 1,440 a month: see [GitHub's prices](https://docs.github.com/en/billing/concepts/product-billing/github-actions). In a public one, GitHub turns the timer off after 60 days without a commit and sends you a mail.
+It takes the place of the workflow that puts your site online today, and like `build.sh` above, it uses [the redpen that `site.yaml` names](deploying.md#which-redpen-builds-your-site). In a private repository each look counts as a minute, about 1,440 a month: see [GitHub's prices](https://docs.github.com/en/billing/concepts/product-billing/github-actions). In a public one, GitHub turns the timer off after 60 days without a commit and sends you a mail.
 
 ## When something goes wrong
 

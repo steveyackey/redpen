@@ -33,7 +33,7 @@ These guides cover the work after your first build: writing Markdown, editing te
 | [Hooks](hooks.md) | Your own programs before and after a build: Tailwind, pages from code, diagrams, PDFs |
 | [Scheduled posts](scheduling.md) | Posts that go online by themselves, with Cloudflare or GitHub Actions |
 | [Updating](updating.md) | redpen and your site in one step, with a question first and a way back |
-| [Deploying](deploying.md) | Cloudflare Pages, GitHub Pages, GitLab Pages, Docker, Nix, redirects |
+| [Deploying](deploying.md) | Cloudflare, GitHub Pages, Netlify, Vercel, GitLab, your own server, redirects |
 | [Migrating from Starlight](migrating-from-starlight.md) | Mapping Astro/Starlight concepts to redpen, checklist |
 | [Performance](performance.md) | Build model, benchmarks, what pages load, caching, CSS, images |
 

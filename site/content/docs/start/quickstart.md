@@ -143,12 +143,12 @@ redpen build
 redpen audit
 ```
 
-For a first try, you can drag the folder into the browser: [Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/) and [Netlify](https://docs.netlify.com/deploy/create-deploys/) both accept uploads. To publish on every push, copy the workflow for Cloudflare Pages, GitHub Pages, or GitLab Pages from [Deploying](../guides/deploying.md).
+For a first try, you can drag the folder into the browser: [Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/) and [Netlify](https://docs.netlify.com/deploy/create-deploys/) both accept uploads. To have every push to Git update the site, follow [Deploying](../guides/deploying.md): it has the files to copy for Cloudflare, GitHub Pages, Netlify, Vercel, and GitLab.
 
 ## Next steps
 
 - [How redpen works](concepts.md) explains the build pipeline and output model.
 - [Writing content](../guides/writing.md) covers Markdown, frontmatter, links, and excerpts.
 - [Docs sites](../guides/docs-sites.md) covers sections, ordering, sidebar, TOC, and pager.
-- [Deploying](../guides/deploying.md) covers hosts, workflows, and custom domains.
+- [Deploying](../guides/deploying.md) covers hosts, your own domain, and redirects.
 - [CLI reference](../reference/cli.md) lists every command and flag.
