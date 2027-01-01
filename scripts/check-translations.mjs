@@ -110,6 +110,9 @@ try {
   // ---- The original in its frame leads nowhere --------------------------------------------------
   await run(`const link = ${pane}.createElement("a"); link.href = "/"; link.textContent = "x"; ${pane}.querySelector("#rp-original").append(link); link.click();`);
   await sleep(200);
+  // One that the page gave a target of its own, before it had loaded.
+  await run(`const link = ${pane}.querySelector("#rp-original").lastElementChild; link.target = "_self"; document.querySelector("#original-page").onload(); link.click();`);
+  await sleep(200);
   expect("the frame after a click on a link", await run(`return ${pane}.location.pathname`), "/_redpen/edit/original");
   await click('document.querySelector("#original-close")');
   await until("the original is closed", 'return !document.querySelector("#original").checkVisibility()');

@@ -97,6 +97,7 @@ pub fn content_type_for(path: str) -> str {
     if ext == "woff2" { return "font/woff2" }
     if ext == "woff" { return "font/woff" }
     if ext == "mp4" || ext == "m4v" { return "video/mp4" }
+    if ext == "ogv" { return "video/ogg" }
     if ext == "webm" { return "video/webm" }
     if ext == "mov" { return "video/quicktime" }
     if ext == "mp3" { return "audio/mpeg" }
@@ -615,7 +616,7 @@ priv fn answer(mut source: ServeSource, boot: str, head: str, body: std.bytes.By
     if source.files is .Some(root) {
         let reply = files_reply(root, path, rel, target)?
         if reply.status == 404u16 { reply = rule_reply(source, path) ?? reply }
-        return (reply_bytes(with_range(move reply, head), head_only), false)
+        return (reply_bytes(if head_only { reply } else { with_range(move reply, head) }, head_only), false)
     }
     let now = "$boot-${source.site.version}"
     if path == LIVE_VERSION_PATH { return (reply_bytes(text_reply(200u16, "text/plain; charset=utf-8", now), head_only), false) }
@@ -640,7 +641,7 @@ priv fn answer(mut source: ServeSource, boot: str, head: str, body: std.bytes.By
     }
     // In a frame, a page of the site is a stranger to the editor: its scripts could write files otherwise.
     if source.editing && header_value(head, "sec-fetch-dest") == "iframe" { reply.headers = "Content-Security-Policy: sandbox allow-scripts\r\n${reply.headers}" }
-    (reply_bytes(with_range(move reply, head), head_only), false)
+    (reply_bytes(if head_only { reply } else { with_range(move reply, head) }, head_only), false)
 }
 
 /// The terminal shows no token while only this computer is served, so show it once it is needed.

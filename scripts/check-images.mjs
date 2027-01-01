@@ -37,10 +37,11 @@ const paste = async (name, width, height, color) => {
 const sizes = () => run(`return [...document.querySelectorAll('#details [aria-label="Size"] button')].map((b) => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : ""))`);
 /** The details move until the thumbnail and the sizes are there. */
 const atRest = async (what) => {
-  let last;
+  let last, still = 0;
   for (let i = 0; i < 60; i++) {
     const now = await run(`const r = ${what}?.getBoundingClientRect(); return r && r.width ? [r.x, r.y].join() : null`);
-    if (now && now === last) return;
+    still = now && now === last ? still + 1 : 0;
+    if (still === 4) return;
     last = now;
     await sleep(60);
   }
@@ -147,7 +148,7 @@ try {
 
   // ---- A late answer changes the picture it was asked for, not the one that is selected by then ----
   const two = START.replace("Words.\n", '{{< figure src="/images/install.webp" alt="First" width="440" >}}\n\n{{< figure src="/images/install.webp" alt="Second" caption="Two" >}}\n');
-  const figure = (alt) => `(() => { const f = document.querySelector("#page"), i = [...f.contentDocument.querySelectorAll("[data-rp-root] img")].find((i) => i.alt === "${alt}"), a = f.getBoundingClientRect(), r = i.getBoundingClientRect(); return { scrollIntoView() {}, getBoundingClientRect: () => ({ x: a.x + r.x, y: a.y + r.y, width: Math.min(r.width, 60), height: Math.min(r.height, 60) }) }; })()`;
+  const figure = (alt) => `(() => { const f = document.querySelector("#page"), i = [...f.contentDocument.querySelectorAll("[data-rp-root] img")].find((i) => i.alt === "${alt}"), a = f.getBoundingClientRect(); return { scrollIntoView: () => i.scrollIntoView({ block: "nearest", behavior: "instant" }), getBoundingClientRect: () => { const r = i.getBoundingClientRect(); return { x: a.x + r.x, y: a.y + r.y, width: Math.min(r.width, 60), height: Math.min(r.height, 60) }; } }; })()`;
   const field = (name) => `document.querySelector('#details [data-attribute="${name}"] input')`;
   const chosen = (alt) => until(alt + " is chosen", `return ${field("alt")}?.value === "${alt}"`);
   await until("everything is saved", 'return document.querySelector("#status").textContent === "Saved"');

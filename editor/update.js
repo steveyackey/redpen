@@ -97,9 +97,8 @@ async function updateDialog() {
       return;
     }
     view.contentWindow.scrollTo(0, top);
-    // A link would leave the two builds. This frame may not open windows, so one for a new window does nothing.
-    // Safari calls no listeners in a frame without scripts.
-    view.contentDocument.head.append(h('base', { target: '_blank' }));
+    // A link would leave the two builds.
+    linksLeadNowhere(view.contentDocument);
   };
   const update = h('button', { className: 'primary', onclick: async () => {
     update.disabled = true;

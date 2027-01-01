@@ -64,6 +64,15 @@ const beside = () => (localStorage.getItem('redpen.beside') ?? (innerWidth >= 14
 /** What the frame with the original shows. */
 let original = '';
 
+/**
+ * For a page in a frame that only shows it. The frame may not open windows, so a link for a new window does nothing.
+ * Safari calls no listeners in a frame without scripts.
+ */
+function linksLeadNowhere(shown) {
+  for (const element of shown.querySelectorAll('[target]')) element.removeAttribute('target');
+  shown.head.append(h('base', { target: '_blank' }));
+}
+
 function drawOriginal() {
   const { doc } = app;
   const box = $('original');
@@ -82,9 +91,7 @@ function drawOriginal() {
   view.onload = () => {
     if (original !== wanted) return;
     view.contentWindow.scrollTo(0, top);
-    // A link would lead away from the original. This frame may not open windows, so one for a new window does nothing.
-    // Safari calls no listeners in a frame without scripts.
-    view.contentDocument.head.append(h('base', { target: '_blank' }));
+    linksLeadNowhere(view.contentDocument);
   };
   // Setting `src` would add a step to the browser's history.
   view.contentWindow.location.replace(location.origin + '/_redpen/edit/original?path=' + encodeURIComponent(doc.path));

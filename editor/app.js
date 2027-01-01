@@ -1962,9 +1962,10 @@ let entered = {};
 for (const type of ['focusin', 'change']) $('details').addEventListener(type, ({ target }) => { entered = { field: target, value: target.value }; });
 // Safari does not tell of every change: not on Enter in a field with suggestions, and not when somebody types again what
 // the field had before the editor put something else there. So look after Enter, and when the field is left.
+// Its Enter that ends the writing of a Japanese word has the code 229.
 const tell = (field) => { if (field === entered.field && field.isConnected && !field.stored && field.value !== entered.value) field.dispatchEvent(new Event('change', { bubbles: true })); };
 $('details').addEventListener('focusout', ({ target }) => tell(target));
-$('details').addEventListener('keydown', ({ key, target, isComposing }) => { if (key === 'Enter' && target.matches('input') && !isComposing) setTimeout(tell, 0, target); });
+$('details').addEventListener('keydown', ({ key, keyCode, target, isComposing }) => { if (key === 'Enter' && target.matches('input') && !isComposing && keyCode !== 229) setTimeout(tell, 0, target); });
 for (const type of ['focusout', 'change']) $('details').addEventListener(type, () => setTimeout(() => app.left()));
 $('filter').onkeydown = (event) => {
   if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); stops().find((one) => one.matches('a, input, .missing'))?.[event.key === 'Enter' ? 'click' : 'focus'](); }

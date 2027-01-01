@@ -7450,9 +7450,8 @@ async function updateDialog() {
       return;
     }
     view.contentWindow.scrollTo(0, top);
-    // A link would leave the two builds. This frame may not open windows, so one for a new window does nothing.
-    // Safari calls no listeners in a frame without scripts.
-    view.contentDocument.head.append(h('base', { target: '_blank' }));
+    // A link would leave the two builds.
+    linksLeadNowhere(view.contentDocument);
   };
   const update = h('button', { className: 'primary', onclick: async () => {
     update.disabled = true;
@@ -7721,6 +7720,15 @@ const beside = () => (localStorage.getItem('redpen.beside') ?? (innerWidth >= 14
 /** What the frame with the original shows. */
 let original = '';
 
+/**
+ * For a page in a frame that only shows it. The frame may not open windows, so a link for a new window does nothing.
+ * Safari calls no listeners in a frame without scripts.
+ */
+function linksLeadNowhere(shown) {
+  for (const element of shown.querySelectorAll('[target]')) element.removeAttribute('target');
+  shown.head.append(h('base', { target: '_blank' }));
+}
+
 function drawOriginal() {
   const { doc } = app;
   const box = $('original');
@@ -7739,9 +7747,7 @@ function drawOriginal() {
   view.onload = () => {
     if (original !== wanted) return;
     view.contentWindow.scrollTo(0, top);
-    // A link would lead away from the original. This frame may not open windows, so one for a new window does nothing.
-    // Safari calls no listeners in a frame without scripts.
-    view.contentDocument.head.append(h('base', { target: '_blank' }));
+    linksLeadNowhere(view.contentDocument);
   };
   // Setting `src` would add a step to the browser's history.
   view.contentWindow.location.replace(location.origin + '/_redpen/edit/original?path=' + encodeURIComponent(doc.path));
@@ -9965,9 +9971,10 @@ let entered = {};
 for (const type of ['focusin', 'change']) $('details').addEventListener(type, ({ target }) => { entered = { field: target, value: target.value }; });
 // Safari does not tell of every change: not on Enter in a field with suggestions, and not when somebody types again what
 // the field had before the editor put something else there. So look after Enter, and when the field is left.
+// Its Enter that ends the writing of a Japanese word has the code 229.
 const tell = (field) => { if (field === entered.field && field.isConnected && !field.stored && field.value !== entered.value) field.dispatchEvent(new Event('change', { bubbles: true })); };
 $('details').addEventListener('focusout', ({ target }) => tell(target));
-$('details').addEventListener('keydown', ({ key, target, isComposing }) => { if (key === 'Enter' && target.matches('input') && !isComposing) setTimeout(tell, 0, target); });
+$('details').addEventListener('keydown', ({ key, keyCode, target, isComposing }) => { if (key === 'Enter' && target.matches('input') && !isComposing && keyCode !== 229) setTimeout(tell, 0, target); });
 for (const type of ['focusout', 'change']) $('details').addEventListener(type, () => setTimeout(() => app.left()));
 $('filter').onkeydown = (event) => {
   if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); stops().find((one) => one.matches('a, input, .missing'))?.[event.key === 'Enter' ? 'click' : 'focus'](); }

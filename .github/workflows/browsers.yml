@@ -9,6 +9,9 @@ on:
       - editor/**
       - scripts/browser.mjs
       - scripts/check-*
+      - scripts/editor-check.mjs
+      - src/access.blood
+      - src/preview*.blood
       - src/serve*.blood
       - src/edit*.blood
       - flake.lock
