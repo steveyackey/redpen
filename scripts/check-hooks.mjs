@@ -213,6 +213,9 @@ fs.writeFileSync("templates/components/rate.html", "<em class=\\"rate\\">" + amo
   await sleep(700);
   expect("components that were drawn again without a change", await run("return touched"), 0);
   await draw("section 41", "41 41 41");
+  await draw("details 45", "45 41 41");
+  expect("a box does not become a fold", await run(inPage("return prices.slice(1).map((one) => one.checkVisibility() && one.tagName).join()")), "SECTION,SECTION");
+  await draw("section 41", "41 41 41");
   await press("z", "KeyZ", 90, 2);
   await stored("the file after Undo", pair);
   await shows("Undo leaves no old drawing", "41 41 41");

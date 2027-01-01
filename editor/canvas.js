@@ -171,6 +171,7 @@ function buildBlock(block) {
   let element = single ? nodes[0] : page.createElement('div');
   if (!single) element.append(...nodes);
   element = page.adoptNode(element);
+  for (const piece of element.querySelectorAll('rp-inline')) piece.dataset.rpDrawing = drawingOf(piece.innerHTML);
   if (block.kind === 'shortcode' || block.kind === 'note') {
     element.contentEditable = 'false';
     if (block.kind === 'note') element.dataset.rpNote = block.note;
@@ -366,13 +367,19 @@ function forceField(field, text) {
 /** A short name for what the server drew. It is on the component itself, as undo puts the page back from HTML. */
 const drawingOf = (html) => String([...html].reduce((sum, letter) => (Math.imul(sum, 31) + letter.codePointAt(0)) | 0, html.length));
 
+/** Counts the questions, so that only the last one is heard. */
+let redraws = 0;
+/** Elements that can show what was made for another of them. */
+const BOXES = /^(DIV|SECTION|ARTICLE|ASIDE|FIGURE|HEADER|FOOTER|NAV|P)$/;
+
 /**
  * Draw the site's own components again whose templates changed, such as when a hook wrote them. Forms, menus and drags
  * hold on to the element of a component, so it stays and only what is in it changes. One that holds text of the page
- * keeps its drawing until the page is opened again.
+ * keeps its drawing until the page is opened again, and so does one that this element can't show.
  */
 async function redrawComponents() {
   const here = root;
+  const turn = ++redraws;
   const inline = (element) => element.tagName === 'RP-INLINE';
   const all = () => [...here.querySelectorAll('[data-rp-name][data-rp-md], rp-inline[data-rp-md]:not([data-rp-note])')].filter((element) => inline(element) || componentOf(element.dataset.rpName)?.custom);
   const sources = (wanted) => [...new Set(all().filter((element) => inline(element) === wanted).map((element) => element.dataset.rpMd))];
@@ -381,7 +388,7 @@ async function redrawComponents() {
   const alone = sources(false).join('\n\n');
   if (!lines && !alone) return;
   const { blocks } = await rendered(lines + '\n\n' + alone);
-  if (root !== here || !here.isConnected || app.viewing) return;
+  if (turn !== redraws || root !== here || !here.isConnected || app.viewing) return;
   const drawn = new Map(blocks.filter((block) => block.kind === 'shortcode' && block.open === undefined).map((block) => [block.src, block]));
   const pieces = new Map(blocks.filter((block) => block.kind !== 'shortcode').flatMap((block) => [...buildBlock(block).querySelectorAll('rp-inline')]).map((piece) => [piece.dataset.rpMd, piece]));
   let different = false;
@@ -389,11 +396,13 @@ async function redrawComponents() {
     const block = drawn.get(element.dataset.rpMd);
     const made = inline(element) ? pieces.get(element.dataset.rpMd)?.cloneNode(true) : block && buildBlock(block);
     // An empty piece in a line is one that the browser took apart, such as a box in a paragraph.
-    if (!made || (inline(element) ? !element.innerHTML || !made.innerHTML || element.innerHTML === made.innerHTML : element.dataset.rpDrawing === made.dataset.rpDrawing)) continue;
+    if (!made || element.dataset.rpDrawing === made.dataset.rpDrawing || inline(element) && !(element.innerHTML && made.innerHTML)) continue;
+    if (element.tagName !== made.tagName && !(BOXES.test(element.tagName) && BOXES.test(made.tagName))) continue;
     // Someone is typing in its title. It is drawn again with the next change.
     const caret = selection().anchorNode;
     if (element.contains(caret) && elementAt(caret).closest('[data-rp-text]')) continue;
-    if (!inline(element)) {
+    if (inline(element)) element.dataset.rpDrawing = made.dataset.rpDrawing;
+    else {
       const shine = ['rp-picked', 'rp-new'].filter((name) => element.classList.contains(name));
       for (const { name } of [...element.attributes]) if (name !== 'data-rp-id') element.removeAttribute(name);
       for (const { name, value } of made.attributes) element.setAttribute(name, value);
@@ -701,6 +710,8 @@ function restore(step) {
   putCaret(step.caret);
   canvas.onSelect(null);
   canvas.onChange();
+  // This step may be older than a template.
+  redrawComponents().catch(() => {});
 }
 
 function undo() {
