@@ -16,8 +16,8 @@ const MOST_BYTES = 2000;
 
 // Any site may ask, because there is nothing here to protect, and a copy of the docs on localhost works too.
 const HEADERS = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
-const answer = (status, body, more = {}) => new Response(body === undefined ? null : JSON.stringify(body, null, 2) + '\n', { status, headers: { ...HEADERS, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...more } });
-const refuse = (status, error, more) => answer(status, { error }, more);
+const reply = (status, body, more = {}) => new Response(body === undefined ? null : JSON.stringify(body, null, 2) + '\n', { status, headers: { ...HEADERS, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...more } });
+const refuse = (status, error, more) => reply(status, { error }, more);
 
 function list(query) {
   const kind = query.get('kind');
@@ -25,7 +25,7 @@ function list(query) {
   const limit = query.get('limit') ?? '8';
   if (!/^[1-8]$/.test(limit)) return refuse(400, '`limit` is a number from 1 to 8.');
   const found = PLANETS.filter((one) => kind === null || one.kind === kind);
-  return answer(200, { planets: found.slice(0, Number(limit)), total: found.length });
+  return reply(200, { planets: found.slice(0, Number(limit)), total: found.length });
 }
 
 async function add(request) {
@@ -42,20 +42,25 @@ async function add(request) {
   if (!KINDS.includes(kind)) return refuse(422, '`kind` is rocky or giant.');
   const id = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'planet';
   if (PLANETS.some((one) => one.id === id)) return refuse(409, 'There is a planet with this name.');
-  return answer(201, { id, name: name.trim(), year, rings, kind });
+  return reply(201, { id, name: name.trim(), year, rings, kind });
 }
 
+/** A HEAD request is a GET without the body. */
 export async function onRequest({ request }) {
+  const response = await answer(request, request.method === 'HEAD' ? 'GET' : request.method);
+  return request.method === 'HEAD' ? new Response(null, response) : response;
+}
+
+function answer(request, method) {
   const { pathname, searchParams } = new URL(request.url);
   const [what, id, ...rest] = pathname.replace(/^\/example-api\/?/, '').replace(/\/$/, '').split('/');
-  const { method } = request;
   if (what !== 'planets' || rest.length) return refuse(404, 'There is nothing at this address.');
   const allowed = id === undefined ? 'GET, POST' : 'GET, DELETE';
-  if (method === 'OPTIONS') return answer(204, undefined, { 'Access-Control-Allow-Methods': allowed, 'Access-Control-Allow-Headers': 'Content-Type, X-API-Key', 'Access-Control-Max-Age': '86400' });
+  if (method === 'OPTIONS') return reply(204, undefined, { 'Access-Control-Allow-Methods': allowed, 'Access-Control-Allow-Headers': 'Content-Type, X-API-Key', 'Access-Control-Max-Age': '86400' });
   if (!allowed.split(', ').includes(method)) return refuse(405, 'Use ' + allowed.replace(', ', ' or ') + ' here.', { Allow: allowed });
   if (method !== 'GET' && request.headers.get('X-API-Key') !== KEY) return refuse(401, 'Send the key `demo` in the header X-API-Key.');
   if (id === undefined) return method === 'GET' ? list(searchParams) : add(request);
   const planet = PLANETS.find((one) => one.id === id);
   if (!planet) return refuse(404, 'There is no planet with this id.');
-  return method === 'GET' ? answer(200, planet) : answer(204);
+  return method === 'GET' ? reply(200, planet) : reply(204);
 }

@@ -19,8 +19,6 @@ const ask = async (url, { key, body, ...more } = {}) => {
   const text = await response.text();
   return { status: response.status, body: text && JSON.parse(text), headers: response.headers };
 };
-/** The names and kinds of values in an answer. */
-const shape = (value) => Array.isArray(value) ? [shape(value[0])] : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([name, one]) => [name, shape(one)])) : typeof value;
 
 // ---- What the pages say -------------------------------------------------------
 const pages = fs.readdirSync(built, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
@@ -36,7 +34,7 @@ for (const page of pages) {
   const said = Object.fromEntries([...text.matchAll(/^(\d{3}):\n\n```json\n([^]*?)\n```/gm)].map(([, status, json]) => [status, JSON.parse(json)]));
   const first = /^### (2\d\d)$/m.exec(text)[1];
   assert.equal(String(good.status), first, page);
-  if (said[first]) assert.deepEqual(shape(good.body), shape(said[first]), page); else assert.equal(good.body, "", page);
+  if (said[first]) assert.deepEqual(good.body, said[first], page); else assert.equal(good.body, "", page);
   for (const [status, { error }] of Object.entries(said)) if (status >= 400) assert.ok(source.includes(`refuse(${status}, '${error}'`), `${page} says that ${status} is “${error}”`);
   // Before such a request, a browser asks whether it may send it.
   const asked = await ask(url, { method: "OPTIONS" });
@@ -51,13 +49,20 @@ for (const [status, url, options] of [
   [404, "/planets/pluto"], [404, "/planets/mars/moons"], [404, "/"], [404, "/stars"], [404, "/planets/constructor"],
   [401, "/planets", { ...planet({ name: "X" }), key: "" }], [401, "/planets/mars", { method: "DELETE", key: "no" }], [405, "/planets", { method: "PUT", body: "{}" }], [405, "/planets/mars", { method: "POST", body: "{}" }],
   [400, "/planets", planet("{")], [422, "/planets", planet("null")], [422, "/planets", planet("[]")], [422, "/planets", planet({})], [422, "/planets", planet({ name: 5 })], [422, "/planets", planet({ name: "x".repeat(41) })],
-  [422, "/planets", planet({ name: "X", year: 1.5 })], [422, "/planets", planet({ name: "X", rings: "no" })], [422, "/planets", planet({ name: "X", kind: "ice" })], [409, "/planets", planet({ name: " MARS " })],
+  [422, "/planets", planet({ name: "X", year: 1.5 })], [422, "/planets", planet({ name: "X", year: 0 })], [422, "/planets", planet({ name: " " })], [422, "/planets", planet({ name: "X", rings: "no" })], [422, "/planets", planet({ name: "X", kind: "ice" })], [409, "/planets", planet({ name: " MARS " })],
   [201, "/planets", planet({ name: "Ünï <b>" })], [413, "/planets", { ...planet({ name: "x".repeat(3000) }) }],
 ]) {
   const { status: got, body } = await ask(url, options);
   assert.equal(got, status, url + " " + JSON.stringify(options ?? {}));
   if (status >= 400) assert.equal(typeof body.error, "string");
 }
+const ids = async (query) => { const { planets, total } = (await ask("/planets" + query)).body; return [planets.map((one) => one.id).join(" "), total]; };
+assert.deepEqual(await ids("?kind=giant&limit=3"), ["jupiter saturn uranus", 4]);
+assert.deepEqual(await ids("?kind=rocky"), ["mercury venus earth mars", 4]);
+assert.deepEqual(await ids("?limit=1"), ["mercury", 8]);
+assert.deepEqual((await ask("/planets", planet({ name: "New One" }))).body, { id: "new-one", name: "New One", year: 365, rings: false, kind: "rocky" });
+const head = await ask("/planets/mars", { method: "HEAD" });
+assert.deepEqual([head.status, head.body, head.headers.get("Content-Type")], [200, "", "application/json"]);
 // Nothing is kept.
 assert.equal((await ask("/planets/mars", { method: "DELETE", key: "demo" })).status, 204);
 assert.equal((await ask("/planets")).body.total, 8);
