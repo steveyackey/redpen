@@ -1116,6 +1116,7 @@ priv fn emit_html(b: SiteBuild, mut out: SiteOutput, rel: str, move html: str) n
         }
         html = path.html(html, from)
     }
+    if b.has_playground { html = with_play_names(html, top) }
     if b.has_api { html = with_prompt_addresses(html, if out.at_top { "${b.path.origin}${site_path(b.cfg.base_url)}" } else { b.path.origin }) }
     emit(b, mut out, rel, html)?
 }

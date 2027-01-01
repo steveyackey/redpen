@@ -30,7 +30,7 @@
 
 ## Runtime / Lighthouse performance
 
-- **JavaScript is opt-in**: `/search/` (`search_ui: true`) has one small inline script and also renders its full list as HTML; `page_script: true` adds one deferred script to pages; `playground: true` adds one of less than 4 KB compressed to the pages of an API's endpoints only. With either of the last two, those pages also have one of less than 1 KB that remembers the language of the examples and copies the prompt for an agent, which the start page has too.
+- **JavaScript is opt-in**: `/search/` (`search_ui: true`) has one small inline script and also renders its full list as HTML; `page_script: true` adds one deferred script to pages; `playground: true` adds one of less than 4 KB compressed to the start page and the endpoints of an API only. With either of the last two, those pages also have one of less than 1 KB that remembers the language of the examples and copies the prompt for an agent, which the start page has too.
 - **Inline tiny critical CSS** in `<head>` (`theme/static/style.css` embedded or linked); system font stack; no web fonts.
 - **Semantic accessible HTML5:** `lang`, viewport, single `<h1>`, landmarks (`header`/`main`/`footer`), skip link, visible focus styles, color contrast, `prefers-color-scheme` dark mode, reduced motion respected (no animation needed), `aria-current` docs sidebar, `rel="prev"`/`rel="next"` pager, CSS-only `<details>` for mobile sidebar/TOC.
 - **SEO/agent metadata:** charset, viewport, title, meta description, canonical, Open Graph, Twitter card, article published/modified time, tags, RSS autodiscovery, `<link rel="alternate" type="text/markdown">`, JSON-LD (`BlogPosting`, `WebSite` on the home page, docs `TechArticle` + `BreadcrumbList`).
@@ -55,7 +55,7 @@
 - Targets to assert in tests (hardware-dependent, generous ceilings for CI):
   - 100 synthetic posts build in < 2 s in `blood test --release` (native dev build in tests may be slower; use ratio/page ceiling).
   - per-page overhead stays roughly linear; 2× posts should not exceed ~3× time.
-  - output HTML has zero executable `<script>` tags (default theme; `/search/` only when `search_ui: true`, one deferred tag when `page_script: true`, and on the pages of an API's endpoints one when `playground: true`, and one for the language of the examples and the prompt for an agent, on the start page too, when either is on), one CSS block, meta/canonical/JSON-LD present.
+  - output HTML has zero executable `<script>` tags (default theme; `/search/` only when `search_ui: true`, one deferred tag when `page_script: true`, and on the start page and the endpoints of an API one when `playground: true`, and one for the language of the examples and the prompt for an agent, on the start page too, when either is on), one CSS block, meta/canonical/JSON-LD present.
   - Markdown mirrors, feed, sitemap, llms files, and search-index written with expected contents.
 - New v2/v3 code paths (`links.rewrite_md_links`, `search_index_json`, TOC extraction, pagination, `code_meta` fence-title parsing, manifest prune, topics/`posts_by_year`) should stay linear in content/output size; add focused unit timing or size sanity where cheap, not brittle wall-clock assertions.
 
