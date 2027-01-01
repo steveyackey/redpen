@@ -42,8 +42,8 @@ let compiled = null;
 
 export class Site {
   /**
-   * `place` is `{ id, api, repo, branch, dir, head, tree, files, rules, outside, sent }`: what was opened, the branch as
-   * it was then, and the commits of each Publish whose end nobody knows yet. `now` has each file as redpen has it, and
+   * `place` is `{ id, api, repo, branch, dir, head, tree, files, rules, outside, sent, online }`: what was opened, the branch as
+   * it was then, and the commits of each Publish whose end nobody knows yet. `online` is the list that went online last. `now` has each file as redpen has it, and
    * `changes` what was written since, as it is stored. `turn` counts changes. `tell` is called with news for the open pages.
    */
   constructor(place, token, tell) { Object.assign(this, { place, tell, github: new GitHub({ ...place, token }), now: new Map(), changes: new Map(), turn: 0, busy: Promise.resolve(), notes: [], unkept: false, dead: false }); }
@@ -198,7 +198,13 @@ export class Site {
   /** One at a time. */
   alone(job) { const mine = this.busy.then(job, job); this.busy = mine.catch(() => {}); return mine; }
 
-  publish(asked) { return this.alone(() => asked.bring ? this.join(asked.bring, asked.sides) : this.putOnline(asked.token)); }
+  publish(asked) { return this.alone(() => asked.bring ? this.bringIn(asked) : this.putOnline(asked.token)); }
+
+  /** The sides were chosen for the branch as it was at `bring`. */
+  async bringIn({ bring, sides }) {
+    const head = await this.github.head(this.place.branch);
+    return this.join(head, head === bring ? sides : {});
+  }
 
   /** The branch's files with `changes` in them. */
   withChanges(changes) {
@@ -217,7 +223,7 @@ export class Site {
     if (head === before) return null;
     const mine = sent.find((one) => one.sha === head);
     if (!mine) return this.join(head);
-    await this.settle({ head, tree: mine.tree, files: this.withChanges(mine.changes) });
+    await this.settle({ head, tree: mine.tree, files: this.withChanges(mine.changes), online: mine.list });
     return null;
   }
 
@@ -232,6 +238,8 @@ export class Site {
     }
     const found = await this.differences(), list = await this.list(found);
     if (!token) return list;
+    // The browser may have stopped this after GitHub was done, or another tab was faster with the same list.
+    if (token === this.place.online) return { end: 'online' };
     if (token !== list.token) return { end: 'moved' };
     const head = await this.github.head(this.place.branch);
     if (head !== this.place.head) return this.join(head);
@@ -245,7 +253,7 @@ export class Site {
     const first = changes[0].path, title = docs.find((doc) => doc.path === first)?.title, more = changes.length - 1;
     const message = 'Update ' + (title ? `“${title}”` : first) + (more ? ` and ${more} more ${more === 1 ? 'file' : 'files'}` : '');
     const made = await this.github.commit({ ...this.place, changes: changes.map((one) => ({ ...one, path: this.inRepository(one.path) })), message });
-    const sent = { ...made, changes: changes.map(({ path, mode, sha }) => ({ path, mode, sha })) }, before = this.place, place = { ...before, sent: [...before.sent ?? [], sent] };
+    const sent = { ...made, list: token, changes: changes.map(({ path, mode, sha }) => ({ path, mode, sha })) }, before = this.place, place = { ...before, sent: [...before.sent ?? [], sent] };
     await this.stored(() => ({ put: [['place', place]] }));
     this.place = place;
     try { if (!await this.github.move(place.branch, made.sha)) return { end: 'moved' }; } catch (error) {
@@ -260,7 +268,7 @@ export class Site {
       if (lost) return lost;
       return this.place.head === made.sha ? { end: 'online' } : { end: 'failed', why: error.message };
     }
-    try { await this.settle({ head: made.sha, tree: made.tree, files: this.withChanges(sent.changes) }, changes.filter((one) => one.bytes).map(({ sha, bytes }) => ['blob:' + sha, bytes])); } catch (error) { return { end: 'unsure', why: 'The changes are online. But: ' + error.message }; }
+    try { await this.settle({ head: made.sha, tree: made.tree, files: this.withChanges(sent.changes), online: token }, changes.filter((one) => one.bytes).map(({ sha, bytes }) => ['blob:' + sha, bytes])); } catch (error) { return { end: 'unsure', why: 'The changes are online. But: ' + error.message }; }
     return { end: 'online' };
   }
 

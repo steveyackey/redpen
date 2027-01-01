@@ -349,6 +349,21 @@ try {
   await page.locator("#dialog").getByText("so it may be online or not").waitFor();
   await page.keyboard.press("Escape");
 
+  // The same, with the window closed.
+  await everything(); await save(file, (text) => text + "\nWindow closed.\n");
+  await go(); await cut("token"); const gate = held(/^PATCH/);
+  await putOnline(); await gate.here; await page.keyboard.press("Escape"); gate.go();
+  await page.locator(".toast", { hasText: "so it may be online or not" }).waitFor();
+  await page.evaluate(() => document.querySelectorAll(".toast").forEach((one) => one.remove()));
+  await everything();
+
+  // A choice for an older state of the branch doesn't count any more.
+  await save(file, (text) => text.replace("Window closed.", "Window closed. Choose one."));
+  theirs(file, (text) => text.replace("Window closed.", "Window closed. Choose another."));
+  const asked = await publish({ token: (await publish()).token }), choice = { bring: asked.head, sides: { [file]: "mine" } };
+  const chosen = [(await publish(choice)).end, (await everything())[1], (await publish(choice)).end];
+  expect("an old choice takes nothing back", [asked.end, chosen, at(file).includes("Choose one."), (await ask("doc?path=" + encodeURIComponent(file))).source.includes("Choose one.")], ["clash", ["joined", "online", "joined"], true, true]);
+
   // Storage that fails. Only Chromium lets a test into the worker.
   if (engine === "chromium") {
     const worker = context.serviceWorkers()[0];
@@ -388,7 +403,7 @@ try {
       const { end } = await publish({ token });
       await save(file, (text) => text.replace("\n\nTo take back " + word + ".", "") + "\nAfter.\n");
       const [listed, then] = await everything();
-      expect(`stopped at ${on.source}, ${done ? "done" : "not done"} at GitHub: nothing is lost or put online twice`, [["online", "moved", "unsure"].includes(end), listed, then, at(file).includes(word), at(file).includes("To take back " + word), at(file).split(word).length, log().length - commits], [true, ["changed " + file], "online", true, false, 2, end === "online" || on.source === "^PATCH" && done ? 2 : 1]);
+      expect(`stopped at ${on.source}, ${done ? "done" : "not done"} at GitHub: nothing is lost or put online twice`, [end, listed, then, at(file).includes(word), at(file).includes("To take back " + word), at(file).split(word).length, log().length - commits], ["online", ["changed " + file], "online", true, false, 2, 2]);
     }
     await stopper.detach();
 
