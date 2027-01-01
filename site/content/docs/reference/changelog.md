@@ -6,6 +6,13 @@ llms: false
 toc_short: true
 ---
 
+## [0.37.1](https://github.com/steveyackey/redpen/compare/v0.37.0...v0.37.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* the "Try it" buttons can be read in themes without an accent color ([#74](https://github.com/steveyackey/redpen/issues/74)) ([f090c54](https://github.com/steveyackey/redpen/commit/f090c54e48df0da4a9c7eba448086bc320e4afbf))
+
 ## [0.37.0](https://github.com/steveyackey/redpen/compare/v0.36.0...v0.37.0) (2027-01-01)
 
 
