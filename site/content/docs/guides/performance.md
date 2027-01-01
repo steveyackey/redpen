@@ -68,7 +68,7 @@ What to expect:
 
 ## Caching
 
-*New in 0.27*
+*New in 0.27. Before, only sites with [`fingerprint: true`](#keep-files-for-a-year) had this*
 
 When you change a stylesheet, a script, an icon, or an image and keep its name, readers get the new one on their next visit. There is nothing to set up: a build writes a version after the address of each file that a page loads.
 
