@@ -44,10 +44,12 @@
       <p id="none" hidden></p>
       <div id="open">
         <details><summary>Another branch or folder</summary><div>
-          <label>Branch <small>Empty for the main one.</small><input name="branch" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+          <label>Branch <select name="branch" aria-describedby="unlisted"></select></label>
+          <label id="make" hidden>Name of the new branch <small></small><input name="make" placeholder="new-look" required disabled autocomplete="off" autocapitalize="none" spellcheck="false"></label>
           <label>Folder of the site <small>Empty when site.yaml is at the top.</small><input name="dir" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
         </div></details>
         <button class="primary">Open</button>
+        <p id="unlisted" role="status" hidden></p>
       </div>
     </form>
   </div>

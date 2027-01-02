@@ -186,6 +186,11 @@ const github = http.createServer(async (req, res) => {
       return send(201, { sha: line(["write-tree"]) });
     }
     if (at === "/git/commits") return send(201, { sha: line(["commit-tree", body.tree, "-p", body.parents[0], "-m", body.message]) });
+    if (at === "/git/refs") {
+      if (spawnSync("git", ["show-ref", "--verify", "--quiet", body.ref], { cwd: bare }).status === 0) return send(422, { message: "Reference already exists" });
+      try { run(["check-ref-format", body.ref]); run(["update-ref", body.ref, body.sha, "0".repeat(40)]); } catch { return send(422, { message: "Reference update failed" }); }
+      return send(201, { ref: body.ref });
+    }
     if (m = at.match(/^\/git\/refs\/heads\/(.+)$/)) {
       const old = line(["rev-parse", "refs/heads/" + m[1]]);
       try { if (!body.force) run(["merge-base", "--is-ancestor", old, body.sha]); } catch { return send(422, { message: "Update is not a fast forward" }); }
@@ -282,8 +287,16 @@ try {
   await sign("good");
   await page.waitForURL("**/_redpen/edit*"); await page.locator("#tree").getByText("Documentation").first().waitFor();
   console.log("     the first opening took", Date.now() - from, "ms and", calls.length, "requests");
-  await page.locator("#branch + select").waitFor();
-  expect("the branch is shown (A3)", await page.locator("#branch + select option:checked").textContent(), "main");
+  await page.locator("#branches select").waitFor();
+  expect("the branch is shown (A3)", await page.locator("#branches select option:checked").textContent(), "main");
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 860 });
+    if (width < 761 && !await page.locator("#branches").isVisible()) await page.click("#toggle-sidebar");
+    await page.locator("#branches select").waitFor();
+    const sizes = await page.evaluate(() => { const [branch, find, fresh] = ["#branches select", "#filter", "#new"].map((one) => document.querySelector(one).getBoundingClientRect()); return [branch.height === find.height && branch.width === find.width, branch.height >= (innerWidth < 761 ? 44 : 24), branch.top >= fresh.bottom && branch.bottom <= find.top]; });
+    expect(`the list of branches is as large as the other fields, and covers nothing, at ${width} px`, sizes, [true, true, true]);
+    await shot("branches-" + width);
+  }
   await page.getByText("don’t run in a browser").waitFor();
   console.log("ok   the hooks that don't run are named (F4)");
   await openPage(file);
@@ -572,8 +585,8 @@ try {
 
   // A3: another branch, which has to wait for what is not published.
   await page.reload();
-  await page.locator("#branch + select option", { hasText: "new-look" }).waitFor({ state: "attached" });
-  await page.selectOption("#branch + select", "new-look");
+  await page.locator("#branches select option", { hasText: "new-look" }).waitFor({ state: "attached" });
+  await page.selectOption("#branches select", "new-look");
   await page.getByText("that are not published yet").waitFor();
   await page.goto(home + "/_web/");
   await page.getByText("2 files are not published yet.").waitFor();
@@ -584,9 +597,9 @@ try {
   await page.click("#keep"); await page.click("#close"); await page.click("#really");
   await page.locator("#old").waitFor({ state: "hidden" });
   await sign("good"); await page.waitForURL("**/_redpen/edit*");
-  await page.locator("#branch + select option", { hasText: "new-look" }).waitFor({ state: "attached" });
-  await page.selectOption("#branch + select", "new-look");
-  await page.waitForFunction(() => document.querySelector("#branch + select")?.selectedOptions[0].textContent === "new-look" && !document.querySelector("#branch + select").disabled);
+  await page.locator("#branches select option", { hasText: "new-look" }).waitFor({ state: "attached" });
+  await page.selectOption("#branches select", "new-look");
+  await page.waitForFunction(() => document.querySelector("#branches select")?.selectedOptions[0].textContent === "new-look" && !document.querySelector("#branches select").disabled);
   head = git(bare, "rev-parse", "main");
   await openPage(index);
   await type(" On a branch.");
@@ -596,15 +609,93 @@ try {
   // A page of the other branch is still open.
   await openPage(index);
   await tab(async () => {
-    await page.goto(home + "/_redpen/edit"); await page.locator("#branch + select option", { hasText: "main" }).waitFor({ state: "attached" });
-    await page.selectOption("#branch + select", "main");
-    await page.waitForFunction(() => document.querySelector("#branch + select")?.selectedOptions[0].textContent === "main" && !document.querySelector("#branch + select").disabled);
+    await page.goto(home + "/_redpen/edit"); await page.locator("#branches select option", { hasText: "main" }).waitFor({ state: "attached" });
+    await page.selectOption("#branches select", "main");
+    await page.waitForFunction(() => document.querySelector("#branches select")?.selectedOptions[0].textContent === "main" && !document.querySelector("#branches select").disabled);
   });
   const p = canvas().locator("[contenteditable] p, p[contenteditable]").first(); await p.click(); await page.keyboard.type("Wrong place. ");
   await page.getByText("Another site or branch, or a newer editor, was opened in this browser").first().waitFor();
   expect("a page of another branch says so, and writes nothing", [(await page.locator("button", { hasText: "Keep mine" }).count()), await tab(async () => { await page.goto(home + "/_redpen/edit"); return (await publish()).files; })], [0, []]);
   await sign(""); await page.waitForURL("**/_redpen/edit*", { waitUntil: "commit" });
   expect("opening a site again keeps its token", (await publish()).end, "listed");
+
+  // A new branch. What is not published goes along, and nothing is lost on the way.
+  const mainHead = () => git(bare, "rev-parse", "main"), shownBranch = () => page.locator("#branches option:checked").textContent();
+  const ownNew = async (name) => { await page.selectOption("#branches select", { label: "New branch…" }); await page.locator("#dialog input").fill(name); await page.locator("#dialog button.primary").click(); };
+  await openPage(file); await type(" For a draft."); head = mainHead();
+  await ownNew("new look");
+  await page.getByText("There is already a branch “new-look”.").waitFor();
+  await page.locator("#dialog input").fill("a..b"); await page.locator("#dialog button.primary").click();
+  await page.getByText("can’t be the name of a branch").waitFor();
+  await page.locator("#dialog input").fill("main"); await page.locator("#dialog button.primary").click();
+  await page.getByText("There is already a branch “main”.").waitFor();
+  expect("a branch that is there stays as it is, and a wrong name makes none", [git(bare, "branch", "--list", "a*"), await shownBranch()], ["", "main"]);
+  await shot("new-branch");
+  await tab(async () => {
+    await openPage(index);
+    const later = page; page = context.pages().find((one) => one !== later && one.url().includes("#" + encodeURIComponent(file)));
+    // Its answer is lost, and it is there all the same.
+    hold = held(/^POST .git.refs$/); trap.lose = true;
+    await Promise.all([page.waitForNavigation(), (async () => { await page.locator("#dialog input").fill("drafts/one"); await page.locator("#dialog button.primary").click();
+      await hold.here; await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); await sleep(100);
+      expect("the window stays while a branch is made, and takes no second click", [await page.locator("#dialog").evaluate((one) => one.open), await page.locator("#dialog form").evaluate((one) => one.inert)], [true, true]);
+      hold.go();
+    })()]);
+    await page.waitForFunction(() => document.querySelector("#branches select")?.selectedOptions[0].textContent === "drafts/one");
+    page = later;
+    const q = canvas().locator("[contenteditable] p, p[contenteditable]").first(); await q.click(); await page.keyboard.type("Too late. ");
+    await page.getByText("Another site or branch, or a newer editor, was opened in this browser").first().waitFor();
+  });
+  expect("a new branch begins where the old one was", [git(bare, "rev-parse", "drafts/one") === head, (await publish()).files.map((one) => one.path)], [true, [file]]);
+  await everything();
+  expect("and gets what was not published, while the old one stays", [at(file, "drafts/one").includes("For a draft."), at(index, "drafts/one").includes("Too late."), mainHead() === head], [true, false, true]);
+  const own = (action, body) => page.evaluate(async ([action, body]) => { const reply = await fetch("/_web/api/" + action, { method: "POST", body: JSON.stringify(body), headers: { "X-Redpen-Edit": "1" } }); return { status: reply.status, ...await reply.json() }; }, [action, body]);
+  const siteId = () => page.evaluate(async () => (await (await fetch("/_redpen/edit/app.js")).text()).match(/const SITE = '(.*)'/)[1]);
+  // A Publish that waits while another tab makes a branch.
+  await save(file, (text) => text + "\nWaits.\n");
+  const ticket = (await publish()).token, oldId = await siteId(), tip = git(bare, "rev-parse", "drafts/one");
+  hold = held(/^POST .git.refs$/);
+  const making = own("branch", { make: "drafts/three", id: oldId }); await hold.here;
+  const waiting = publish({ token: ticket }), twice = own("branch", { make: "drafts/three", id: oldId }); await sleep(200); hold.go();
+  expect("a new branch that is asked for twice is made once", [(await making).status, (await twice).status], [200, 200]);
+  expect("a Publish that waited goes to no branch", [(await waiting).end, git(bare, "rev-parse", "drafts/one") === tip, git(bare, "rev-parse", "drafts/three") === tip], ["failed", true, true]);
+  expect("an old page makes no branch of what is open now", [(await own("branch", { make: "drafts/four", id: oldId })).error?.includes("Another site or branch"), git(bare, "branch", "--list", "drafts/four")], [true, ""]);
+  await openPage(file);
+  expect("what it had is still there to publish", (await everything())[0], ["changed " + file]);
+  trap = { on: /^PATCH/, drop: () => {} };
+  await save(file, (text) => text + "\nMaybe.\n"); await publish({ token: (await publish()).token });
+  expect("no new branch while it is not known how a Publish ended", [(await own("branch", { make: "drafts/two", id: await siteId() })).error?.includes("Press Publish again first"), git(bare, "branch", "--list", "drafts/two")], [true, ""]);
+  await everything();
+  await save(file, (text) => text + "\nStays.\n");
+
+  // On the page with the sites.
+  await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}`); await page.locator("#token").waitFor();
+  await page.fill("[name=repo]", "me/site"); await page.fill("[name=token]", "good"); await page.click("summary"); await page.fill("[name=dir]", "site");
+  await page.locator("[name=branch] option", { hasText: "new-look" }).waitFor({ state: "attached" });
+  expect("the branches are a list, the default one first", await page.locator("[name=branch] option").allTextContents(), ["main (default)", "drafts/one", "drafts/three", "new-look", "New branch…"]);
+  // The default one is meant, and not the one that is open.
+  await page.selectOption("[name=branch]", { label: "main (default)" }); await page.getByRole("button", { name: "Open", exact: true }).click();
+  await page.getByText("There are changes to me/site (drafts/three)").waitFor();
+  trap = { on: /^GET .branches/, refuse: [500, {}] };
+  await page.reload(); await page.locator("#token").waitFor(); await page.fill("[name=repo]", "me/site"); await page.fill("[name=token]", "good"); await page.click("summary"); await page.fill("[name=dir]", "site");
+  await page.locator("#unlisted").waitFor();
+  await page.selectOption("[name=branch]", { label: "Default branch" }); await page.getByRole("button", { name: "Open", exact: true }).click();
+  await page.getByText("There are changes to me/site (drafts/three)").waitFor();
+  console.log("ok   the default branch is meant even when the list did not come");
+  await page.fill("[name=token]", "bad"); await page.press("[name=token]", "Tab"); await page.locator("#unlisted").waitFor();
+  await page.fill("[name=token]", "good"); await page.press("[name=token]", "Tab"); await page.locator("#unlisted").waitFor({ state: "hidden" });
+  await page.click("summary"); await page.click("summary");
+  await page.selectOption("[name=branch]", { label: "New branch…" }); await page.fill("[name=make]", "new-look");
+  expect("the name of a branch that is there is not taken", await page.locator("[name=make]").evaluate((one) => [one.checkValidity(), one.validationMessage.includes("already")]), [false, true]);
+  await page.click("#close"); await page.locator("#really:enabled").click(); await page.locator("#old").waitFor({ state: "hidden" });
+  await page.selectOption("[name=branch]", { label: "New branch…" }); await page.fill("[name=make]", ""); await page.locator("[name=make]").pressSequentially("from main");
+  await shot("new-branch-start");
+  trap = { on: /^GET .git.trees/, refuse: [500, {}] };
+  await page.getByRole("button", { name: "Create and open" }).click(); await page.getByText("GitHub does not answer").waitFor();
+  expect("a site that does not open gets no branch", git(bare, "branch", "--list", "from-main"), "");
+  await page.getByRole("button", { name: "Create and open" }).click(); await page.waitForURL("**/_redpen/edit*");
+  await page.waitForFunction(() => document.querySelector("#branches select")?.selectedOptions[0].textContent === "from-main");
+  expect("a new branch on the page with the sites is a copy of the default one", git(bare, "rev-parse", "from-main") === mainHead(), true);
 
   // N3 and N4.
   const view = await context.newPage();
@@ -622,7 +713,8 @@ try {
   await front.waitForLoadState("domcontentloaded"); const landed = new URL(front.url()).pathname; await front.reload({ waitUntil: "domcontentloaded" });
   expect("the plain address opens the editor, and the name of the site its home page", [new URL(view.url()).pathname, landed, new URL(front.url()).pathname], ["/_redpen/edit", "/", "/"]);
   await front.close();
-  expect("Cloudflare is told to add none", /no-transform/.test(sure["cache-control"]), true);
+  const rules = Object.fromEntries(fs.readFileSync(path.join(app, "_headers"), "utf8").split(/^(?=\/)/m).slice(1).map((rule) => [rule.split("\n")[0], rule.includes("no-transform")]));
+  expect("Cloudflare is told to add none to pages, and may compress the rest", rules, { "/*": false, "/": true, "/_web/": true });
   expect("nothing answers without the header (N4)", await page.evaluate(async () => [(await fetch("/_web/api/place")).status, (await fetch("/_redpen/api/publish", { method: "POST", body: "{}" })).status]), [403, 403]);
 
   // Many files in one answer of Git, and one by one where the editor has no server of its own.
@@ -677,7 +769,8 @@ try {
   expect("a crash says its cause", [crash({ rp_list() { throw new Error("unreachable"); } }), crash({})].map(([dead, why]) => [dead, why.split("The cause: ")[1]]), [[true, "unreachable (rp_list)."], [true, "parts of two versions (rp_list)."]]);
 
   // A newer editor. The browser would show the older one until all tabs are closed, and then once more.
-  await view.close();
+  // A browser counts a closed tab a little longer.
+  await view.close(); await sleep(1000);
   const inUse = () => page.evaluate(() => caches.keys()), waits = () => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting), until = async (name) => { for (let i = 0; i < 100 && String(await inUse().catch(() => "")) !== "redpen-" + name; i++) await sleep(100); for (;;) try { return await inUse(); } catch { await sleep(200); } };
   await openPage(file); await save(file, (text) => text + "\nWritten in the older editor.\n");
   await page.goto("about:blank"); served = "newer";
@@ -687,18 +780,17 @@ try {
   await openPage(file);
   expect("with what was written in the older one", (await publish()).files.map((one) => one.path), [file]);
   const coming = async (name) => { served = name; await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update().catch(() => {}); }); for (let i = 0; i < 100 && !await waits().catch(() => false); i++) await sleep(100); };
-  const shown = (one) => one.frameLocator("#page").locator("main h1, article h1").first().waitFor();
+  const drawn = (one) => one.frameLocator("#page").locator("main h1, article h1").first().waitFor();
   await openPage(file); await page.evaluate(() => { globalThis.changed = 0; navigator.serviceWorker.addEventListener("controllerchange", () => { changed++; }); });
   served = "mixed"; await page.evaluate(async () => { const all = await navigator.serviceWorker.getRegistration(), end = new Promise((done) => all.addEventListener("updatefound", () => { const one = all.installing; one.addEventListener("statechange", () => done()); })); await all.update().catch(() => {}); await end; });
   expect("a version whose files are not all its own is not used", await waits(), false);
   await coming("newest");
-  const second = await context.newPage(); second.setDefaultTimeout(15000); await second.goto(`${home}/_redpen/edit#${encodeURIComponent(index)}`); await shown(second); await sleep(1500);
+  const second = await context.newPage(); second.setDefaultTimeout(15000); await second.goto(`${home}/_redpen/edit#${encodeURIComponent(index)}`); await drawn(second); await sleep(1500);
   expect("but not while another tab has the older one", [await page.evaluate(() => changed), (await inUse()).includes("redpen-newer"), await waits()], [0, true, true]);
-  await save(file, (text) => text + "\nAlso in the older editor.\n"); await page.reload(); await shown(page); await second.reload(); await shown(second);
+  await save(file, (text) => text + "\nAlso in the older editor.\n"); await page.reload(); await drawn(page); await second.reload(); await drawn(second);
   await page.goto(home + "/_web/"); await page.locator("#version").filter({ hasText: "Version newer" }).waitFor(); await sleep(1000);
   expect("also when the other one shows the page for opening a site", [(await inUse()).includes("redpen-newer"), await waits()], [true, true]);
-  await shown(second);
-  // WebKit counts the tab a little longer.
+  await drawn(second);
   await second.close(); await sleep(3000);
   await page.goto(`${home}/_redpen/edit#${encodeURIComponent(file)}`);
   expect("then the next page that is loaded brings it", await until("newest"), ["redpen-newest"]);
@@ -765,27 +857,28 @@ try {
     visitor = "me"; await enter();
     await page.locator("#list").waitFor();
     await shot("signed-in");
-    expect("an organization that closed itself to redpen is named, and hides nothing else", await page.locator("[role=status]").textContent(), "GitHub does not show what closed has: This installation has been suspended.");
-    expect("then a list of what may be changed, with what the address asked for", [await listed(), await page.inputValue("#list :checked"), await page.inputValue("[name=dir]"), await visible("#token"), await page.locator("#more").getAttribute("href"), new URL(page.url()).search.includes("signin")], [["me/site", "me/another"], "me/site", "site", false, "https://github.com/apps/redpen-test/installations/new", false]);
+    expect("an organization that closed itself to redpen is named, and hides nothing else", await page.locator("#said p").textContent(), "GitHub does not show what closed has: This installation has been suspended.");
+    expect("then a list of what may be changed, with what the address asked for", [await listed(), await page.inputValue("#list [name=repo]:checked"), await page.inputValue("[name=dir]"), await visible("#token"), await page.locator("#more").getAttribute("href"), new URL(page.url()).search.includes("signin")], [["me/site", "me/another"], "me/site", "site", false, "https://github.com/apps/redpen-test/installations/new", false]);
     expect("who is signed in is shown", await page.locator("#who").textContent(), "me");
 
     // Choosing one in a long list, as on a phone and with the keyboard.
     letIn.me.push(...Array.from({ length: 8 }, (_, i) => "team-with-a-long-name/website-number-" + i));
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await page.locator("#find").waitFor();
-    expect("what was chosen stays while the list grows", [(await listed()).length, await page.inputValue("#list :checked"), await page.inputValue("[name=dir]")], [10, "me/site", "site"]);
+    expect("what was chosen stays while the list grows", [(await listed()).length, await page.inputValue("#list [name=repo]:checked"), await page.inputValue("[name=dir]")], [10, "me/site", "site"]);
     const shown = () => page.locator("#list li:visible b").allTextContents();
     // Somebody pushes, or adds a repository, while this person writes.
-    await page.evaluate(() => { document.querySelector("details").open = true; }); await page.fill("[name=branch]", "new-");
+    await page.evaluate(() => { document.querySelector("details").open = true; }); await page.locator("[name=branch] option", { hasText: "New branch" }).waitFor({ state: "attached" });
+    await page.selectOption("[name=branch]", { label: "New branch…" }); await page.fill("[name=make]", "new-");
     letIn.me.push("me/more"); await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await page.locator("#list [value='me/more']").waitFor(); await page.keyboard.type("look");
-    expect("who writes goes on while the list changes", await page.inputValue("[name=branch]"), "new-look");
+    expect("who writes goes on while the list changes", await page.inputValue("[name=make]"), "new-look");
     await page.fill("#find", "me/site"); await page.press("#find", "Enter");
-    expect("Enter keeps the chosen one when it fits", [await page.inputValue("#list :checked"), await page.inputValue("[name=branch]")], ["me/site", "new-look"]);
+    expect("Enter keeps the chosen one when it fits", [await page.inputValue("#list [name=repo]:checked"), await page.inputValue("[name=make]")], ["me/site", "new-look"]);
     await page.fill("#find", "team 5");
     expect("the words of a search may be anywhere, and the chosen one stays", await shown(), ["site", "website-number-5"]);
     await page.press("#find", "Enter");
-    expect("Enter chooses what was found, and opens nothing", [await page.inputValue("#list :checked"), await page.inputValue("[name=dir]"), new URL(page.url()).pathname], ["team-with-a-long-name/website-number-5", "", "/_web/"]);
+    expect("Enter chooses what was found, and opens nothing", [await page.inputValue("#list [name=repo]:checked"), await page.inputValue("[name=dir]"), new URL(page.url()).pathname], ["team-with-a-long-name/website-number-5", "", "/_web/"]);
     await page.fill("#find", "nowhere");
     await page.getByText("No repository has “nowhere” in its name.").waitFor();
     await page.fill("#find", "");
@@ -910,11 +1003,11 @@ try {
     await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}&repo=you%2Fsecond&dir=docs`);
     const cannot = page.getByText("redpen can’t open you/second."), again = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await cannot.waitFor();
-    expect("another one is not chosen in its place", await page.locator("#list :checked").count(), 0);
+    expect("another one is not chosen in its place", await page.locator("#list [name=repo]:checked").count(), 0);
     await again(); await sleep(300);
     expect("what the address asked for is still missing after coming back", await cannot.count(), 1);
     letIn.you.push("you/second"); await again(); await page.locator("#list [value='you/second']").waitFor();
-    expect("and chosen once it is there, with its folder", [await page.inputValue("#list :checked"), await page.inputValue("[name=dir]"), await cannot.count()], ["you/second", "docs", 0]);
+    expect("and chosen once it is there, with its folder", [await page.inputValue("#list [name=repo]:checked"), await page.inputValue("[name=dir]"), await cannot.count()], ["you/second", "docs", 0]);
     expect("the name is that of this person", await page.locator("#who").textContent(), "you");
     trap = { on: /^GET .user$/, refuse: [403, { message: "Not now" }] };
     await again(); await page.getByText("This installation has been suspended. GitHub does not say who you are: Not now.").waitFor();
@@ -929,7 +1022,7 @@ try {
     }
   }
   expect("no error in the page", errors, []);
-} catch (error) { failed++; console.log("FAIL", String(error.stack).slice(0, 900), errors, await page?.evaluate(() => document.querySelector("[role=status], #status")?.textContent).catch(() => "")); await shot("failed"); }
+} catch (error) { failed++; console.log("FAIL", String(error.stack).slice(0, 900), errors, await page?.evaluate(() => document.querySelector("#said p, #status")?.textContent).catch(() => "")); await shot("failed"); }
 await context?.close(); await signin?.dispose(); github.closeAllConnections(); host.closeAllConnections();
 console.log(failed ? failed + " failed" : "all ok");
 finish(failed ? 1 : 0);
