@@ -8523,8 +8523,8 @@ async function startPage(kind = kindOfNew(), section = app.site.docs.find((doc) 
     // The page before could not be saved, or somebody went elsewhere meanwhile.
     if (app.doc?.path !== path) {
       const text = await typed();
-      if (app.dirty || text) toast('No page was made.' + (app.dirty ? ' The one that is open is not saved yet.' : '') + text);
       await api('discard', { path, base: await hashOf(path) });
+      if (app.dirty || text) toast('No page was made.' + (app.dirty ? ' The one that is open is not saved yet.' : '') + text);
       await app.loadSite();
       return;
     }
