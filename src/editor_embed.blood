@@ -19,7 +19,7 @@ const EDITOR_HTML: str = r#"<!doctype html>
 <nav id="sidebar" aria-label="Site">
   <header>
     <div><a id="site-title" href="/" target="_blank" title="Open the site"></a><small id="branch" hidden></small></div>
-    <button id="new" class="primary">New</button>
+    <button id="new">New</button>
   </header>
   <div class="search"><input id="filter" type="search" placeholder="Find a page" aria-label="Find a page" autocomplete="off"><div class="row" hidden><small id="found"></small><button id="as-list" class="quiet" title="Show the results in the middle, with filters">Open as a list</button><button id="replace" class="quiet" aria-haspopup="dialog" title="Put other words in their place, in all pages">Replace…</button></div></div>
   <button id="language" class="quiet" aria-haspopup="menu" aria-label="Language" hidden><span></span></button>
@@ -88,8 +88,9 @@ const EDITOR_CSS: str = r#":root {
   --accent-fill: var(--mark);
   --accent-press: #a81723;
   --on-accent: #fff;
-  --accent-soft: var(--red-soft);
-  --shadow: 0 1px 2px light-dark(#0000000f, #0006), 0 8px 28px light-dark(#0000001f, #0009);
+  /* Red on a calm ground. A red ground says that something is wrong. */
+  --accent-soft: light-dark(#e4e7ec, #30333a);
+  --shadow: 0 1px 2px light-dark(#0000000a, #0006), 0 1rem 2.5rem light-dark(#1a1c2024, #0009);
   --saved: light-dark(#2f9e5b, #5fcf8b);
   --unsaved: light-dark(#d98a00, #f2b544);
   --pressed: light-dark(#ffffff, #494d56);
@@ -102,20 +103,21 @@ const EDITOR_CSS: str = r#":root {
   --paper: #fff;
   /* Text sizes */
   --t-xs: .75rem; --t-s: .8125rem; --t-m: .9375rem; --t-l: 1rem; --t-xl: 1.75rem;
-  /* Height of buttons and fields; larger below for fingers. */
-  --control: 1.875rem;
-  --radius: 6px; --radius-s: 4px; --radius-l: 8px; --pill: 99px;
+  /* Height of buttons and fields, and of what stands in a list or inside of them; larger below for fingers. */
+  --control: 2rem; --control-s: 1.75rem; --row: 1.75rem;
+  --bar: 3rem;
+  --radius: 8px; --radius-s: 6px; --radius-l: 12px; --pill: 99px;
   --list: 13.5rem;
   --panel: 16.5rem;
 }
 /* Fingers need more room than a mouse. */
-@media (max-width: 760px), (pointer: coarse) { :root { --control: 2.75rem; } }
+@media (max-width: 760px), (pointer: coarse) { :root { --control: 2.75rem; --control-s: 2.75rem; --row: 2.5rem; --bar: 3.5rem; } }
 @media (prefers-contrast: more) { :root { --muted: var(--text); --line: var(--field); --page-muted: light-dark(#1a1c20, #eceef1); } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
 /* The text size is set here and not on :root, so that 1rem stays the 16 px that the sizes below assume. */
-body { display: grid; grid-template-columns: var(--list) minmax(0, 1fr) var(--panel); font: 400 var(--t-s)/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--chrome); color: var(--text); overflow: hidden; }
+body { display: grid; grid-template-columns: var(--list) minmax(0, 1fr) var(--panel); font: 400 var(--t-s)/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--chrome); color: var(--text); overflow: hidden; -webkit-font-smoothing: antialiased; }
 body.no-sidebar { grid-template-columns: 0 minmax(0, 1fr) var(--panel); }
 body.no-details { grid-template-columns: var(--list) minmax(0, 1fr) 0; }
 body.no-sidebar.no-details { grid-template-columns: 0 minmax(0, 1fr) 0; }
@@ -133,13 +135,16 @@ svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width:
 
 button, .button { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-height: var(--control); padding: 0 .75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; }
 button:hover, .button:hover { background: var(--hover); }
+/* One button in the color of the theme at a time: this one is always there, so only its sign has it. */
+#new { padding-left: .5rem; }
+#new svg { color: var(--accent); stroke-width: 2; }
 button:disabled { opacity: .4; cursor: default; }
 button.primary[aria-disabled="true"], button.primary[aria-disabled="true"]:hover { background: none; border-color: var(--line); color: var(--muted); cursor: default; }
 .skip { position: fixed; z-index: 50; top: .5rem; left: .5rem; }
 .skip:not(:focus) { clip-path: inset(50%); }
 button.primary { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); }
 button.primary:hover { background: var(--accent-press); }
-button.small { min-height: 1.625rem; padding: 0 .625rem; }
+button.small { min-height: var(--control-s); padding: 0 .625rem; }
 button.quiet, .button.quiet, button.icon { border-color: transparent; background: none; }
 button.quiet, .button.quiet { color: var(--muted); }
 button.quiet:hover, button.icon:hover { background: var(--hover); color: var(--text); }
@@ -149,15 +154,18 @@ button.danger:not(.primary) { color: var(--red); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 input:not([type="checkbox"], [type="radio"], [type="color"]), textarea, select { width: 100%; min-height: var(--control); padding: .25rem .5rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
+/* Two strokes of a line that changes its color with the theme, which a picture could not. */
+select { appearance: none; padding-right: 1.75rem; background: linear-gradient(45deg, transparent 50%, var(--muted) 50%) right .875rem center / .25rem .25rem no-repeat, linear-gradient(-45deg, transparent 50%, var(--muted) 50%) right .625rem center / .25rem .25rem no-repeat, var(--surface); text-overflow: ellipsis; }
 textarea { resize: vertical; padding: .5rem .5rem; display: block; }
 input[type="radio"] { border-radius: 50%; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offset: -1px; }
 input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent-fill); }
+::-webkit-search-cancel-button { filter: grayscale(1); }
 ::placeholder { color: var(--muted); opacity: 1; }
 .mono { font: var(--t-s)/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 
 #sidebar { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
-#sidebar > header { display: flex; align-items: center; gap: .5rem; height: 3rem; padding: 0 .75rem 0 1rem; }
+#sidebar > header { display: flex; align-items: center; gap: .5rem; height: var(--bar); padding: 0 .75rem 0 1rem; }
 #sidebar > header > div { flex: 1; min-width: 0; }
 #branch { display: flex; align-items: center; gap: .25rem; }
 #branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -166,7 +174,9 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 #site-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* A list that scrolls cuts off what stands outside of its rows. */
 #tree :focus-visible, #menu :focus-visible, .rows :focus-visible { outline-offset: -2px; }
-.search { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: 0 .75rem .25rem; }
+.search { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: 0 .75rem .25rem; }
+.search > svg { position: absolute; top: calc(var(--control) / 2 - .5rem); left: 1.25rem; color: var(--muted); pointer-events: none; }
+#filter { padding-left: 1.875rem; }
 .search .row { gap: 0; }
 #found { flex: 1; align-self: center; min-width: 0; padding-left: .25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #as-list, #replace { flex: none; padding: 0 .25rem; }
@@ -196,13 +206,15 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 .into { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
 #tree .doors + section, #tree section + .doors { margin-top: .75rem; }
 .door small { margin-left: auto; }
-button.group { width: 100%; justify-content: space-between; min-height: var(--control); padding: 0 .5rem; border: 0; background: none; color: var(--muted); font-weight: 600; }
+button.group { width: 100%; justify-content: space-between; min-height: var(--row); padding: 0 .5rem; border: 0; background: none; color: var(--muted); font-weight: 600; }
 button.group:hover { background: none; color: var(--text); }
 button.group::before { content: ''; flex: none; width: .375rem; height: .375rem; margin-right: .125rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 button.group[aria-expanded="true"]::before { transform: translateY(-1px) rotate(45deg); }
+/* Pages stand under the name of their group. */
+#tree .head ~ :is(.page, .gap, .more) { padding-left: 1.375rem; }
 #tree .kind { padding: 1rem .5rem 0; font-size: var(--t-xs); color: var(--muted); }
 #tree b { color: var(--text); font-weight: 650; }
-.page { display: flex; align-items: center; gap: .5rem; min-height: var(--control); padding: .25rem .5rem; border-radius: var(--radius); text-decoration: none; }
+.page { position: relative; display: flex; align-items: center; gap: .5rem; min-height: var(--row); padding: .25rem .5rem; border-radius: var(--radius); text-decoration: none; }
 .page span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page:hover { background: var(--hover); }
 /* The whole title, with what tells it from others under it. */
@@ -213,8 +225,10 @@ button.page { width: 100%; border: 0; background: none; font-weight: inherit; te
 button.page:hover { background: var(--hover); }
 .missing span { color: var(--muted); font-style: italic; }
 .page[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 550; }
+/* A mark in the margin. */
+.page[aria-current]::before { content: ''; position: absolute; inset: .375rem auto .375rem 0; width: 3px; border-radius: var(--pill); background: var(--accent); }
 #sidebar > footer { padding: .5rem; border-top: 1px solid var(--line); }
-#sidebar > footer button { padding: 0 calc(.5rem - 1px); }
+#sidebar > footer button { gap: .5rem; padding: 0 calc(.5rem - 1px); }
 #trash small, #broken small { margin-left: auto; }
 #sidebar > .away { display: none; }
 #selection { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: .5rem; border-top: 1px solid var(--line); }
@@ -226,7 +240,7 @@ label.page input { flex: none; }
 #tree section > h2 { padding: .5rem; color: var(--muted); font-weight: 600; }
 
 #stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); border-inline: 1px solid var(--line); }
-#bar { display: flex; align-items: center; gap: .375rem; height: 3rem; padding: 0 .5rem; border-bottom: 1px solid var(--line); }
+#bar { display: flex; align-items: center; gap: .375rem; height: var(--bar); padding: 0 .5rem; border-bottom: 1px solid var(--line); }
 #where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 #status { flex: none; padding: 0 .5rem; border: 0; border-radius: var(--pill); background: none; color: var(--muted); font-weight: 400; }
 #status:hover { background: var(--hover); }
@@ -235,10 +249,10 @@ label.page input { flex: none; }
 #status::before { content: ''; flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--saved); }
 #status[data-state="dirty"]::before { background: var(--unsaved); }
 .segments { display: inline-flex; padding: 2px; border-radius: var(--radius); background: var(--hover); }
-.segments button { min-height: 1.625rem; padding: 0 .625rem; border: 0; border-radius: var(--radius-s); background: none; color: var(--muted); }
+.segments button { min-height: calc(var(--control) - 4px); padding: 0 .625rem; border: 0; border-radius: var(--radius-s); background: none; color: var(--muted); }
 .segments button[aria-pressed="true"] { background: var(--pressed); color: var(--text); box-shadow: 0 1px 2px var(--shade); }
-.segments.wide { display: flex; }
-.segments.wide button { flex: 1; }
+.segments.wide { display: flex; flex-wrap: wrap; }
+.segments.wide button { flex: 1 1 auto; padding-inline: .25rem; }
 #notice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; background: var(--red-soft); }
 #above { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; border-bottom: 1px solid var(--line); box-shadow: inset 0 3px var(--unsaved); }
 #notice span, #hooks span, #above span { flex: 1 1 14rem; overflow-wrap: anywhere; }
@@ -259,11 +273,14 @@ iframe { color-scheme: light dark; }
 #welcome:not(.wide) > div { width: 100%; max-width: 30rem; margin: 0 auto; }
 #offer { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
 #offer span { flex: 1 1 14rem; }
-#welcome h1 { margin-bottom: 1rem; font-size: var(--t-xl); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
-#welcome h2 { margin-bottom: .25rem; color: var(--muted); }
-#welcome:not(.wide) a:not(.button) { display: block; padding: .5rem 0; border-bottom: 1px solid var(--line); font-size: var(--t-m); text-decoration: none; }
-#welcome:not(.wide) a small { margin-left: .5rem; }
-#welcome a:not(.button):hover { color: var(--accent); }
+#welcome h1 { margin-bottom: 1rem; font-size: var(--t-xl); font-weight: 750; letter-spacing: -.03em; line-height: 1.15; }
+#welcome h2 { margin-bottom: .5rem; }
+/* A box with a line between its rows. */
+#welcome:not(.wide) a:not(.button) { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; padding: .625rem .875rem; border: 1px solid var(--line); border-bottom-width: 0; font-size: var(--t-m); font-weight: 500; text-decoration: none; }
+#welcome:not(.wide) h2 + a { border-radius: var(--radius-l) var(--radius-l) 0 0; }
+#welcome:not(.wide) a:not(.button, :has(+ a:not(.button))) { border-bottom-width: 1px; border-bottom-left-radius: var(--radius-l); border-bottom-right-radius: var(--radius-l); }
+#welcome:not(.wide) a:not(.button):hover { background: var(--hover); }
+#welcome:not(.wide) a small { flex: none; }
 #welcome:not(.wide) .muted { margin-bottom: 1rem; }
 #welcome:not(.wide) .quiet { margin: .25rem 0 0 -.75rem; }
 
@@ -275,7 +292,7 @@ iframe { color-scheme: light dark; }
 .listing .narrow > input { flex: 1 1 14rem; max-width: 20rem; }
 .listing .filters { flex-wrap: wrap; }
 .listing select { width: auto; max-width: 12rem; }
-.listing select.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 550; }
+.listing select.on { border-color: var(--accent); background-color: var(--accent-soft); color: var(--accent); font-weight: 550; }
 /* It stays in sight, and is as high without a selection as with one, so that no row moves under the mouse. */
 .listing .choice { position: sticky; z-index: 2; top: 0; height: 3.25rem; flex: none; background: var(--surface); }
 .listing .choice [role="status"] { display: grid; min-width: max-content; margin-right: .5rem; }
@@ -318,16 +335,16 @@ iframe { color-scheme: light dark; }
 .needs { color: var(--red); }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem; gap: .5rem; }
 .row { display: flex; gap: .375rem; }
-.toggle { display: flex; align-items: center; justify-content: space-between; min-height: 1.75rem; font-weight: 500; color: var(--muted); }
+.toggle { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-s); font-weight: 500; color: var(--muted); }
 .languages { display: flex; flex-wrap: wrap; gap: 0 .875rem; margin: .5rem 0 0; padding: 0; border: 0; }
 .languages legend { padding: 0; font-weight: 500; color: var(--muted); }
-.languages label { display: inline-flex; align-items: center; gap: .25rem; min-height: 1.75rem; }
+.languages label { display: inline-flex; align-items: center; gap: .25rem; min-height: var(--control-s); }
 .removable { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem; align-items: end; }
 @media (hover: hover) { .removable .icon { opacity: 0; } }
 .removable:hover .icon, .removable .icon:focus-visible { opacity: 1; }
 #details .quiet { justify-self: start; margin-left: -.75rem; }
 .thumb { max-width: 100%; max-height: 8rem; border: 1px solid var(--line); border-radius: var(--radius); object-fit: contain; }
-.size { display: flex; align-items: center; gap: .5rem; min-height: 1.625rem; }
+.size { display: flex; align-items: center; gap: .5rem; min-height: var(--control-s); }
 #details .size .quiet { margin: 0; }
 .size:empty { display: none; }
 .chips { display: flex; flex-wrap: wrap; align-items: center; min-height: var(--control); gap: .25rem; padding: .125rem .25rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--surface); }
@@ -339,7 +356,7 @@ iframe { color-scheme: light dark; }
 .chip svg { width: .75rem; height: .75rem; }
 
 #handle { --muted: var(--page-muted); --accent: var(--page-accent); position: fixed; z-index: 10; display: flex; color-scheme: light dark; }
-#handle button { width: 1.5rem; min-height: 1.75rem; }
+#handle button { width: 1.5rem; min-height: var(--control-s); }
 #handle.narrow { flex-direction: column; }
 #handle.narrow button { width: 1.125rem; min-height: 1.5rem; }
 #grip { cursor: grab; touch-action: none; }
@@ -361,7 +378,7 @@ iframe { color-scheme: light dark; }
 #tools .note small { color: var(--muted); }
 #tools .broken { padding: 0 .5rem; font-weight: 600; color: var(--red); }
 #menu { position: fixed; z-index: 30; width: 17.5rem; max-height: 21rem; overflow-y: auto; padding: .25rem; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); box-shadow: var(--shadow); scrollbar-width: thin; }
-#menu button { width: 100%; justify-content: space-between; gap: 1rem; padding: 0 .5rem; border: 0; background: none; }
+#menu button { border-radius: var(--radius); width: 100%; justify-content: space-between; gap: 1rem; padding: 0 .5rem; border: 0; background: none; }
 #menu button span, #menu button small { overflow: hidden; text-overflow: ellipsis; }
 #menu button span { flex-shrink: 0; max-width: 75%; }
 #menu.full { width: min(24rem, calc(100vw - 1rem)); }
@@ -374,9 +391,9 @@ iframe { color-scheme: light dark; }
 #toasts { position: fixed; z-index: 40; bottom: 1rem; left: 50%; display: grid; gap: .5rem; justify-items: center; transform: translateX(-50%); }
 .toast { display: flex; align-items: center; gap: .75rem; padding: .5rem .875rem; border-radius: var(--radius-l); background: var(--note); color: var(--on-note); box-shadow: var(--shadow); }
 .toast a { color: inherit; text-underline-offset: 3px; }
-.toast button { min-height: 1.5rem; padding: 0 .25rem; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.toast button { min-height: var(--control-s); padding: 0 .25rem; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 
-dialog { width: min(26rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); color: var(--text); box-shadow: var(--shadow); }
+dialog { width: min(26rem, calc(100vw - 2rem)); padding: 1.5rem; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); color: var(--text); box-shadow: var(--shadow); }
 dialog.wide { width: min(40rem, calc(100vw - 2rem)); }
 dialog.full { width: calc(100vw - 2rem); max-width: none; height: calc(100vh - 2rem); max-height: none; }
 dialog.full .labels { display: flex; flex-direction: column; height: 100%; }
@@ -385,16 +402,25 @@ dialog.full select { width: auto; max-width: 20rem; }
 dialog.full details ul { max-height: 30vh; margin: .5rem 0 0; overflow-y: auto; }
 dialog.full iframe { flex: 1; width: 100%; min-height: 12rem; border: 1px solid var(--line); border-radius: var(--radius); }
 dialog.full .wrong { padding: .5rem .75rem; border-radius: var(--radius); background: var(--red-soft); }
-.themes { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-.themes button { justify-content: flex-start; white-space: normal; text-align: start; }
-.themes button:first-child { grid-column: 1 / -1; }
-.themes button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
-.swatch { flex: none; width: 1.25rem; height: 1.25rem; border: 1px solid var(--field); border-radius: 50%; background: radial-gradient(circle, var(--dot) 34%, transparent 38%), var(--back); }
+.themes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
+.themes button { flex-direction: column; align-items: stretch; gap: .5rem; padding: .375rem .375rem .5rem; text-align: start; }
+.themes button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft); color: var(--accent); }
+/* The list with the button and the chosen page, and the page beside it. */
+.sketch { display: grid; grid-template-columns: 2fr 3fr; height: 4.5rem; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface); overflow: hidden; }
+.sketch > i { display: grid; align-content: start; gap: .375rem; padding: .5rem; }
+.sketch > i:first-child { border-right: 1px solid var(--line); background: var(--chrome); }
+.sketch :is(b, i i) { height: .25rem; border-radius: var(--pill); background: var(--muted); }
+.sketch i > b { height: .625rem; border-radius: var(--radius-s); background: var(--accent-fill); }
+.sketch i > b + i { box-shadow: 0 0 0 .1875rem var(--accent-soft); background: var(--accent); }
+.sketch i i:last-child { width: 60%; }
+.sketch > i + i i:first-child { width: 75%; height: .5rem; background: var(--text); }
+.how { display: flex; align-items: center; min-height: var(--control); }
 .own-colors { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+input[type="color"] { width: 3rem; height: var(--control); padding: .125rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
 .own-colors label { display: flex; align-items: center; gap: .5rem; }
 dialog::backdrop { background: var(--shade); }
 dialog form, .labels { display: grid; gap: 1rem; }
-dialog h2 { font-size: var(--t-l); }
+dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
 .output { max-height: 50vh; margin: 0; padding: .75rem; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; }
 .labels code { overflow-wrap: anywhere; }
 .labels .side { display: grid; gap: .25rem; width: 100%; }
@@ -402,6 +428,7 @@ dialog h2 { font-size: var(--t-l); }
 .labels header { display: flex; align-items: center; justify-content: space-between; }
 .labels section { display: grid; gap: .5rem; justify-items: start; padding-top: 1rem; border-top: 1px solid var(--line); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+.actions button { min-width: 5rem; }
 .problem { color: var(--red); }
 .names { padding-left: 1.25rem; overflow-wrap: anywhere; }
 .choices { display: grid; gap: .5rem; }
@@ -424,7 +451,7 @@ dialog h2 { font-size: var(--t-l); }
 .in-text small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .restored { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .moves { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-.fold summary { display: flex; align-items: center; gap: .5rem; min-height: 1.5rem; color: var(--muted); cursor: pointer; }
+.fold summary { display: flex; align-items: center; gap: .5rem; min-height: var(--control-s); color: var(--muted); cursor: pointer; }
 .fold summary::-webkit-details-marker { display: none; }
 .fold summary::before { content: ''; flex: none; width: .375rem; height: .375rem; margin-left: .125rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 .fold[open] summary::before { transform: translateY(-1px) rotate(45deg); }
@@ -446,7 +473,7 @@ dialog h2 { font-size: var(--t-l); }
   /* The details lie over the page. */
   body, body.no-details { grid-template-columns: var(--list) minmax(0, 1fr) 0; }
   body.no-sidebar, body.no-sidebar.no-details { grid-template-columns: 0 minmax(0, 1fr) 0; }
-  #details { position: fixed; z-index: 15; inset: 3rem 0 0 auto; width: var(--panel); background: var(--chrome); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
+  #details { position: fixed; z-index: 15; inset: var(--bar) 0 0 auto; width: var(--panel); background: var(--chrome); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
 }
 @media (max-width: 760px) {
   /* There is no room side by side. */
@@ -458,15 +485,16 @@ dialog h2 { font-size: var(--t-l); }
   #source { padding: 1rem; }
   #welcome:not(.wide) { padding: 2rem 1.25rem; }
   .listing { padding: 1rem; }
-  #sidebar { position: fixed; z-index: 15; inset: 3rem auto 0 0; width: 17rem; background: var(--chrome); border-right: 1px solid var(--line); box-shadow: var(--shadow); }
+  #sidebar { position: fixed; z-index: 15; inset: var(--bar) auto 0 0; width: min(20rem, 85vw); background: var(--chrome); border-right: 1px solid var(--line); box-shadow: var(--shadow); }
   #where, #redo, #publish.over, #bar:has(#publish:not([hidden], .over)) #view { display: none; }
   #toasts { width: calc(100vw - 1rem); bottom: .5rem; }
   body:not(.no-sidebar) #toasts { bottom: calc(var(--foot, 0px) + .5rem); }
 }
 @media (max-width: 380px) { #undo { display: none; } }
-@media (max-width: 500px) {
+@media (max-width: 520px) {
+  .themes { grid-template-columns: 1fr 1fr; }
   #bar { gap: .125rem; padding-inline: .125rem; }
-  #bar button, #bar .button { padding-inline: .5rem; }
+  #bar button, #bar .button { padding-inline: .5rem; font-size: var(--t-s); }
   #bar button.icon { min-width: 2.25rem; padding: 0; }
   /* A dot takes over from the words where nothing else fits; the notice then says what is wrong. */
   #bar #status { display: block; flex: 0 1 auto; min-width: 1.25rem; padding-inline: 0; font-size: var(--t-xs); overflow: hidden; text-overflow: ellipsis; }
@@ -475,17 +503,30 @@ dialog h2 { font-size: var(--t-l); }
   #view span { display: none; }
   #view svg { display: block; }
 }
+/* A tablet with the list open has no more room for the bar than a phone. */
+@media (max-width: 900px) and (pointer: coarse) { #redo, #publish.over, #bar:has(#publish:not([hidden], .over)) #view { display: none; } }
 @media (prefers-reduced-motion: no-preference) {
   button, .page { transition: background-color .12s; }
   #menu:not([hidden]), #tools:not([hidden]) { animation: appear .1s ease-out; }
   @keyframes appear { from { opacity: 0; } }
 }
 @media (max-width: 760px), (pointer: coarse) {
-  .page, button.small, button.group, #tools button { min-height: var(--control); }
-  .segments button { min-height: 2.5rem; }
+  button, .button, .page, .toggle, .languages, .choices { font-size: var(--t-m); }
+  /* The name of the site, New, and the search stand apart from each other and from the list. */
+  #sidebar > header { height: auto; padding-block: .5rem; }
+  #site-title { font-size: var(--t-l); }
+  .search { padding-bottom: .5rem; }
+  #tree section > h2 { font-size: var(--t-s); padding-block: .5rem .25rem; }
+  /* The bar has a lot to hold. */
+  .segments button, #bar :is(button, .button) { font-size: var(--t-s); }
+  input[type="color"] { width: var(--control); height: var(--control); }
+  #welcome:not(.wide) a:not(.button) { min-height: var(--control); }
+  #tools button { min-height: var(--control); }
   button.icon, #tools button { min-width: var(--control); }
-  #handle:not(.narrow) button, #tree .options { width: var(--control); min-height: var(--control); }
-  .toast button { min-width: var(--control); min-height: var(--control); }
+  #handle:not(.narrow) button { width: var(--control); min-height: var(--control); }
+  #tree .options { width: var(--control); min-height: var(--row); }
+  .toast button { min-width: var(--control); }
+  .chip button { min-width: 2.25rem; min-height: 2.25rem; }
   /* Safari zooms in on smaller text fields. */
   input:not([type="checkbox"], [type="radio"], [type="color"]), textarea, select, #source { font-size: var(--t-l); }
 }
@@ -493,6 +534,8 @@ dialog h2 { font-size: var(--t-l); }
 @media (forced-colors: active) {
   :is(.segments, .tabs, .themes, #tools) button[aria-pressed="true"], .page[aria-current], #menu button.at { forced-color-adjust: none; background: Highlight; color: HighlightText; outline-color: CanvasText; }
   #status::before { forced-color-adjust: none; }
+  /* And gradients, so the browser draws the arrow. */
+  select { appearance: auto; }
   .toast, dialog, #menu, #tools { border: 1px solid CanvasText; }
 }
 .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -4872,6 +4915,9 @@ const ICONS = {
   redo: 'M10.5 3 13 5.5 10.5 8M13 5.5H7a3.75 3.75 0 0 0 0 7.5h3',
   link: 'M6.5 9.5l3-3M7 4.5l1.2-1.2a2.8 2.8 0 0 1 4 4L11 8.5M9 11.5l-1.2 1.2a2.8 2.8 0 0 1-4-4L5 7.5',
   close: 'M4 4l8 8M12 4l-8 8',
+  search: 'M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9M10.25 10.25 13.5 13.5',
+  tag: 'M2.5 3v4.5l6 6 5-5-6-6H3a.5.5 0 0 0-.5.5M5.5 5.5v.01',
+  trash: 'M3 4.5h10M6 4.5v-2h4v2M4.25 4.5l.5 9h6.5l.5-9M7 7v4M9 7v4',
   branch: 'M4.5 5v6M4.5 5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3M4.5 14a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3M11.5 6.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3M11.5 6.5c0 2.5-7 1.5-7 4.5',
   view: 'M7 3.5H3.5v9h9V9M9.5 3h3.5v3.5M13 3 7.5 8.5',
   code: 'M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5',
@@ -5875,16 +5921,40 @@ function labelsDialog(field = 'tags') {
   if (!dialog.open) dialog.showModal();
 }
 
-// The colors of the editor: those of the computer, a ready theme, or two colors of your own. Everything else
-// is worked out from the two, so that text can be read whatever somebody picks. The site is not touched.
+// The colors of the editor: a theme, which is light or dark like the computer or as somebody says, or two colors of
+// your own. Whatever is picked, colors that would be hard to read are moved until they can be. The site is not touched.
 
-/** The background of the lists and bars, and the color of buttons and of what is chosen. */
+/**
+ * Themes that many people know from the programs where they write, each in light and dark: the background of the lists,
+ * of the middle, and of what lies over it, lines, text, quiet text, buttons and what is chosen, then red, green, and yellow.
+ * The colors are those of their makers, whom guides/editor.md names; only Nord and the light Tokyo Night have a ground
+ * between two of theirs or above them, so that the middle stands out from the lists.
+ */
+const PARTS = ['chrome', 'surface', 'raised', 'line', 'text', 'muted', 'accent', 'red', 'saved', 'unsaved'];
 const THEMES = {
-  Paper: ['#f4ecdc', '#9c4a1a'],
-  Sage: ['#e4ebe2', '#2f6b4a'],
-  Midnight: ['#151b2b', '#7aa2f7'],
-  Forest: ['#17211c', '#86c79b'],
-  Plum: ['#241a2b', '#d59ae0'],
+  Flexoki: [
+    '#f2f0e5 #fffcf0 #fffcf0 #dad8ce #100f0f #6f6e69 #bc5215 #af3029 #66800b #ad8301',
+    '#100f0f #1c1b1a #282726 #343331 #cecdc3 #9f9d96 #da702c #d14d41 #879a39 #d0a215'],
+  Everforest: [
+    '#f2efdf #fffbef #fffbef #e8e5d5 #5c6a72 #829181 #35a77c #f85552 #8da101 #dfa000',
+    '#232a2e #2d353b #343f44 #475258 #d3c6aa #9da9a0 #a7c080 #e67e80 #a7c080 #dbbc7f'],
+  Nord: [
+    '#e5e9f0 #eceff4 #ffffff #d8dee9 #2e3440 #4c566a #5e81ac #bf616a #a3be8c #ebcb8b',
+    '#2e3440 #353c4a #3b4252 #4c566a #eceff4 #d8dee9 #88c0d0 #bf616a #a3be8c #ebcb8b'],
+  'Tokyo Night': [
+    '#e6e7ed #f3f4f8 #f3f4f8 #d6d8df #343b59 #707280 #2959aa #8c4351 #385f0d #8f5e15',
+    '#16161e #1a1b26 #24283b #292e42 #c0caf5 #a9b1d6 #7aa2f7 #f7768e #9ece6a #e0af68'],
+  Catppuccin: [
+    '#e6e9ef #eff1f5 #eff1f5 #ccd0da #4c4f69 #6c6f85 #8839ef #d20f39 #40a02b #df8e1d',
+    '#181825 #1e1e2e #313244 #45475a #cdd6f4 #a6adc8 #cba6f7 #f38ba8 #a6e3a1 #f9e2af'],
+  'Rosé Pine': [
+    '#faf4ed #fffaf3 #fffaf3 #dfdad9 #464261 #797593 #286983 #b4637a #56949f #ea9d34',
+    '#191724 #1f1d2e #26233a #403d52 #e0def4 #908caa #ebbcba #eb6f92 #9ccfd8 #f6c177'],
+};
+/** What could be chosen before themes had a light and a dark version, and what comes nearest now. */
+const EARLIER = {
+  light: ['', 'light'], dark: ['', 'dark'], Paper: ['Flexoki', 'light'], Sage: ['Everforest', 'light'],
+  Midnight: ['Tokyo Night', 'dark'], Forest: ['Everforest', 'dark'], Plum: ['Rosé Pine', 'dark'],
 };
 
 const parts = (color) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
@@ -5899,71 +5969,95 @@ const contrast = (a, b) => { const [low, high] = [light(a), light(b)].sort((x, y
 /** Black or white, whichever reads better there. At least one always has 4.5. */
 const inkOn = (color) => contrast(color, '#ffffff') >= contrast(color, '#000000') ? '#ffffff' : '#000000';
 
-/** Every color of app.css from the two that somebody picked. */
-function themeColors(back, accent) {
+/**
+ * Every color of app.css from a background and a color for buttons. A theme gives more of them in `own`, and then only
+ * those change that can't be read.
+ */
+function themeColors(back, accent, own = {}) {
   const ink = inkOn(back);
-  const other = ink === '#ffffff' ? '#000000' : '#ffffff';
   const dark = ink === '#ffffff';
+  const other = dark ? '#000000' : '#ffffff';
+  // With some of the background in it, so that what is mixed from it keeps its tone and doesn't get muddy.
+  const soft = own.text ?? blend(ink, back, .12);
   // Fields and buttons stand out from the background. A middle tone has no room towards the text, so they go away from it.
   const room = contrast(ink, blend(back, ink, .22)) >= 4.6;
-  const step = (share) => blend(back, room ? ink : other, share);
-  const surface = dark ? step(.05) : blend(back, other, .75);
-  const raised = dark ? step(.09) : surface;
+  const step = (share) => blend(back, room ? soft : other, share);
+  const surface = own.surface ?? (dark ? step(.05) : blend(back, other, .75));
+  const raised = own.raised ?? (dark ? step(.09) : surface);
   /** A ground with a touch of a color, as far as text can be read on it. */
   const tint = (color) => { let share = .16; while (share > 0 && contrast(ink, blend(surface, color, share)) < 4.6) share -= .02; return blend(surface, color, Math.max(share, 0)); };
-  const [hover, pressed] = [step(.08), dark ? step(.22) : surface];
-  const danger = dark ? '#ff6b70' : '#c71f2d';
+  const [hover, pressed] = [step(.08), dark ? step(.22) : raised];
+  const danger = own.red ?? (dark ? '#ff6b70' : '#c71f2d');
   const [accentSoft, redSoft] = [tint(accent), tint(danger)];
   const grounds = [back, surface, raised, hover, pressed, accentSoft, redSoft];
   /** The color, moved towards the text until it has this contrast on every ground. */
   const clear = (color, least) => { let share = 0; while (share < 1 && grounds.some((ground) => contrast(blend(color, ink, share), ground) < least)) share += .04; return blend(color, ink, Math.min(share, 1)); };
-  const fill = clear(accent, 3);
+  const words = clear(accent, 4.5);
+  // In a light theme, buttons have white words. Your own button keeps the color that was picked.
+  const fill = own.text && !dark ? words : clear(accent, 3);
   const onFill = inkOn(fill);
-  const text = clear(blend(ink, back, .08), 4.5);
+  // What is read most stays well apart from quiet text.
+  const text = clear(soft, 7);
   return {
     chrome: back, surface, raised, hover, pressed, text,
-    line: step(.16), field: clear(blend(ink, back, .55), 3), muted: clear(blend(ink, back, .4), 4.5),
-    accent: clear(accent, 4.5), 'accent-fill': fill, 'accent-press': blend(fill, onFill === '#ffffff' ? '#000000' : '#ffffff', .15), 'on-accent': onFill, 'accent-soft': accentSoft,
+    line: own.line ?? step(.16), field: clear(blend(soft, back, .75), 3), muted: clear(own.muted ?? blend(soft, back, .35), 4.5),
+    accent: words, 'accent-fill': fill, 'accent-press': blend(fill, onFill === '#ffffff' ? '#000000' : '#ffffff', .15),
+    'on-accent': onFill === '#000000' && contrast(back, fill) >= 7 ? back : onFill, 'accent-soft': accentSoft,
     red: clear(danger, 4.5), 'red-soft': redSoft,
-    saved: clear(dark ? '#5fcf8b' : '#2f9e5b', 3), unsaved: clear(dark ? '#f2b544' : '#d98a00', 3),
+    saved: clear(own.saved ?? (dark ? '#5fcf8b' : '#2f9e5b'), 3), unsaved: clear(own.unsaved ?? (dark ? '#f2b544' : '#d98a00'), 3),
     note: text, 'on-note': back,
   };
 }
 
-/** What is chosen: '' for the colors of the computer, 'light', 'dark', the name of a theme, or two colors. */
-let chosenColors = '';
+/** A theme in light and in dark. */
+const versions = (name) => THEMES[name].map((colors) => { const own = Object.fromEntries(colors.split(' ').map((color, i) => [PARTS[i], color])); return themeColors(own.chrome, own.accent, own); });
+
+/** What is chosen: a theme ('' for the colors of redpen) and 'light', 'dark', or '' for what the computer has, or two colors. */
+let chosenColors = { theme: '', mode: '' };
 const isColor = (value) => /^#[0-9a-f]{6}$/i.test(value);
+const isPair = (value) => Array.isArray(value) && value.length === 2 && value.every(isColor);
+
+/** The colors for the stylesheet. Each has both versions, so that the computer can change from light to dark at any time. */
+function colorsOf(chosen) {
+  const [day, night] = isPair(chosen) ? [themeColors(...chosen)] : chosen.theme ? versions(chosen.theme) : [{}];
+  if (day.text && matchMedia('(prefers-contrast: more)').matches) for (const one of [day, night]) if (one) Object.assign(one, { muted: one.text, line: one.field });
+  return Object.entries(day).map(([name, color]) => ['--' + name, night ? `light-dark(${color}, ${night[name]})` : color]);
+}
 
 /** Show what is chosen. Anything else, such as from another version, is as if nothing was. */
 function useColors(chosen) {
-  const own = Array.isArray(chosen) && chosen.length === 2 && chosen.every(isColor);
-  chosenColors = own || chosen === 'light' || chosen === 'dark' || (typeof chosen === 'string' && Object.hasOwn(THEMES, chosen)) ? chosen : '';
+  if (typeof chosen === 'string' && Object.hasOwn(EARLIER, chosen)) chosen = { theme: EARLIER[chosen][0], mode: EARLIER[chosen][1] };
+  const known = chosen && (chosen.theme === '' || (typeof chosen.theme === 'string' && Object.hasOwn(THEMES, chosen.theme))) && ['', 'light', 'dark'].includes(chosen.mode);
+  chosenColors = isPair(chosen) ? chosen : known ? { theme: chosen.theme, mode: chosen.mode } : { theme: '', mode: '' };
   const look = document.documentElement.style;
   look.cssText = '';
-  const pair = own ? chosen : THEMES[chosenColors];
-  if (!pair) { look.colorScheme = chosenColors; return; }
-  const colors = themeColors(...pair);
-  if (matchMedia('(prefers-contrast: more)').matches) Object.assign(colors, { muted: colors.text, line: colors.field });
-  look.colorScheme = inkOn(pair[0]) === '#ffffff' ? 'dark' : 'light';
-  for (const [name, color] of Object.entries(colors)) look.setProperty('--' + name, color);
+  look.colorScheme = isPair(chosenColors) ? (inkOn(chosenColors[0]) === '#ffffff' ? 'dark' : 'light') : chosenColors.mode;
+  for (const [name, color] of colorsOf(chosenColors)) look.setProperty(name, color);
 }
-try { useColors(JSON.parse(localStorage.getItem('redpen.colors')) ?? ''); } catch { useColors(''); }
+try { useColors(JSON.parse(localStorage.getItem('redpen.colors'))); } catch { useColors(null); }
 matchMedia('(prefers-contrast: more)').addEventListener('change', () => useColors(chosenColors));
 
 /** The last two colors of your own, also while another theme is chosen. */
 function lastOwn() {
-  try { const own = JSON.parse(localStorage.getItem('redpen.own-colors')); return Array.isArray(own) && own.length === 2 && own.every(isColor) ? own : null; } catch { return null; }
+  try { const own = JSON.parse(localStorage.getItem('redpen.own-colors')); return isPair(own) ? own : null; } catch { return null; }
 }
 
 function colorsDialog() {
   const dialog = $('dialog');
   const close = h('button', { className: 'icon', 'aria-label': 'Close', onclick: () => dialog.close() }, icon('close'));
+  const isOwn = () => Array.isArray(chosenColors);
+  /** Light or dark stays when another theme is chosen, also after a look at your own colors. */
+  let mode = isOwn() ? '' : chosenColors.mode;
   const choose = (chosen) => {
     useColors(chosen);
-    if (chosenColors) localStorage.setItem('redpen.colors', JSON.stringify(chosenColors)); else localStorage.removeItem('redpen.colors');
-    for (const [button, value] of choices) button.setAttribute('aria-pressed', String(value === chosenColors || (value === null && Array.isArray(chosenColors))));
-    if (Array.isArray(chosenColors)) localStorage.setItem('redpen.own-colors', JSON.stringify(chosenColors));
-    own.hidden = !Array.isArray(chosenColors);
+    if (isOwn()) localStorage.setItem('redpen.own-colors', JSON.stringify(chosenColors)); else mode = chosenColors.mode;
+    if (isOwn() || chosenColors.theme || mode) localStorage.setItem('redpen.colors', JSON.stringify(chosenColors)); else localStorage.removeItem('redpen.colors');
+    for (const [button, theme] of themes) button.setAttribute('aria-pressed', String(isOwn() ? theme === null : theme === chosenColors.theme));
+    for (const [button, value] of modes) button.setAttribute('aria-pressed', String(value === mode));
+    [own.hidden, light.hidden] = [!isOwn(), isOwn()];
+    // What a click on it would give.
+    start();
+    paint(themes.at(-1)[0], colorsOf([back.value, accent.value]));
   };
   const shown = (name) => {
     // The browser turns names and light-dark() into numbers.
@@ -5979,28 +6073,37 @@ function colorsDialog() {
   const accent = field('Buttons and links');
   const own = h('div', { className: 'own-colors' }, h('label', {}, back, 'Background'), h('label', {}, accent, 'Buttons and links'));
   // Your own are the last ones, or start with what is there.
-  const start = () => { [back.value, accent.value] = Array.isArray(chosenColors) ? chosenColors : lastOwn() ?? THEMES[chosenColors] ?? [shown('chrome'), shown('accent-fill')]; };
-  const choice = (label, value, colors) => {
-    const swatch = h('span', { className: 'swatch', 'aria-hidden': 'true' });
-    const [ground, dot] = colors ?? ['linear-gradient(90deg, #f4c542, #4aa3df)', '#ffffff'];
-    swatch.style.setProperty('--back', ground);
-    swatch.style.setProperty('--dot', dot);
-    return [h('button', { onclick: () => { if (value === null) { start(); choose([back.value, accent.value]); } else choose(value); } }, swatch, label), value];
+  const start = () => { [back.value, accent.value] = isOwn() ? chosenColors : lastOwn() ?? [shown('chrome'), shown('accent-fill')]; };
+
+  /** A small editor in the colors of a theme, light or dark like the one around it. */
+  const paint = (button, colors) => { for (const [name, color] of colors) button.firstChild.style.setProperty(name, color); };
+  const theme = (label, value, colors) => {
+    const sketch = h('span', { className: 'sketch', 'aria-hidden': 'true' }, h('i', {}, h('b', {}), h('i', {}), h('i', {}), h('i', {})), h('i', {}, h('i', {}), h('i', {}), h('i', {})));
+    const button = h('button', { onclick: () => { if (value === null) { start(); choose([back.value, accent.value]); } else choose({ theme: value, mode }); } }, sketch, label);
+    paint(button, colors);
+    return [button, value];
   };
-  const choices = [
-    choice('Like this computer', '', ['linear-gradient(90deg, #f3f4f6 50%, #17181b 50%)', '#c71f2d']), choice('Light', 'light', ['#f3f4f6', '#c71f2d']), choice('Dark', 'dark', ['#17181b', '#c71f2d']),
-    ...Object.entries(THEMES).map(([name, colors]) => choice(name, name, colors)),
-    choice('Your own', null)];
-  dialog.className = '';
+  // The colors of redpen are those of the stylesheet, which a chosen theme covers.
+  const covering = document.documentElement.style.cssText;
+  document.documentElement.style.cssText = '';
+  const plain = getComputedStyle(document.documentElement);
+  const redpen = ['chrome', 'surface', 'line', 'text', 'muted', 'accent', 'accent-fill', 'accent-soft'].map((name) => ['--' + name, plain.getPropertyValue('--' + name)]);
+  document.documentElement.style.cssText = covering;
+  const themes = [
+    theme('Redpen', '', redpen),
+    ...Object.keys(THEMES).map((name) => theme(name, name, colorsOf({ theme: name }))),
+    theme('Your own', null, [])];
+  const modes = [['Like this computer', ''], ['Light', 'light'], ['Dark', 'dark']].map(([label, value]) => [h('button', { onclick: () => choose({ theme: chosenColors.theme, mode: value }) }, label), value]);
+  const light = h('div', { className: 'segments', role: 'group', 'aria-label': 'Light or dark' }, modes.map(([button]) => button));
+  dialog.className = 'wide';
   dialog.replaceChildren(h('div', { className: 'labels' },
     h('header', {}, h('h2', { id: 'dialog-title' }, 'Editor colors'), close),
-    h('div', { className: 'themes', role: 'group', 'aria-labelledby': 'dialog-title' }, choices.map(([button]) => button)),
-    own,
+    h('div', { className: 'themes', role: 'group', 'aria-labelledby': 'dialog-title' }, themes.map(([button]) => button)),
+    h('div', { className: 'how' }, light, own),
     h('p', { className: 'muted' }, 'Only for this editor, in this browser. Your site stays as it is.')));
-  start();
   choose(chosenColors);
   dialog.showModal();
-  dialog.querySelector('[aria-pressed="true"]').focus();
+  dialog.querySelector('.themes [aria-pressed="true"]').focus();
 }
 
 // The page list: finding, filtering and grouping the pages of a site.
@@ -10216,6 +10319,8 @@ frame.addEventListener('load', () => {
 });
 
 for (const [id, name] of [['toggle-sidebar', 'sidebar'], ['undo', 'undo'], ['redo', 'redo'], ['toggle-details', 'details'], ['add-block', 'plus'], ['grip', 'grip'], ['view', 'view']]) $(id).append(icon(name));
+for (const [id, name] of [['new', 'plus'], ['labels', 'tag'], ['broken', 'link'], ['trash', 'trash']]) $(id).prepend(icon(name));
+$('filter').before(icon('search'));
 const panels = () => { for (const name of ['sidebar', 'details']) $('toggle-' + name).setAttribute('aria-expanded', String(!document.body.classList.contains('no-' + name))); };
 new MutationObserver(panels).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 panels();

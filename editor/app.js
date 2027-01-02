@@ -1986,6 +1986,8 @@ frame.addEventListener('load', () => {
 });
 
 for (const [id, name] of [['toggle-sidebar', 'sidebar'], ['undo', 'undo'], ['redo', 'redo'], ['toggle-details', 'details'], ['add-block', 'plus'], ['grip', 'grip'], ['view', 'view']]) $(id).append(icon(name));
+for (const [id, name] of [['new', 'plus'], ['labels', 'tag'], ['broken', 'link'], ['trash', 'trash']]) $(id).prepend(icon(name));
+$('filter').before(icon('search'));
 const panels = () => { for (const name of ['sidebar', 'details']) $('toggle-' + name).setAttribute('aria-expanded', String(!document.body.classList.contains('no-' + name))); };
 new MutationObserver(panels).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 panels();
