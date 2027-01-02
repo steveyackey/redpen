@@ -173,6 +173,8 @@ try {
   }
 
   // ---- Back to the computer's ------------------------------------------------------------------------------
+  // The start page is drawn again after it opened, and the button moves.
+  await sleep(300);
   await click(button("Editor colors…", "#welcome"));
   await click(button("Dark", "#dialog"));
   expect("dark on a light computer", await ground(), "rgb(23, 24, 27)");
