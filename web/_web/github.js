@@ -5,7 +5,18 @@ import { get } from './store.js';
 
 const API = 'https://api.github.com', decoder = new TextDecoder();
 const lost = () => Object.assign(new Error('GitHub does not answer. Check the connection.'), { lost: true });
-const LIMIT = 'GitHub allows no more requests for now. ';
+/**
+ * What to say about a limit of GitHub, or null when `response` is about something else. There is one for an hour, which all
+ * apps of a person share, and one for many requests within a minute.
+ */
+function limited(response, message, key) {
+  const { headers, status } = response, hour = headers.get('x-ratelimit-remaining') === '0' && (status === 429 || /rate limit/i.test(message));
+  if (!hour && status !== 429 && !/secondary rate limit/i.test(message)) return null;
+  if (hour && !key) return 'GitHub allows no more requests for now. It allows many more when you are signed in.';
+  const wait = Number(headers.get('retry-after')) || 0, at = wait ? Date.now() + wait * 1000 : hour ? Number(headers.get('x-ratelimit-reset')) * 1000 : 0;
+  const when = at ? `after ${new Date(Math.ceil(at / 60000) * 60000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'in a few minutes';
+  return `${hour ? 'GitHub’s limit for one hour is reached. All your apps and tools at GitHub share it.' : 'GitHub got too many requests within a short time.'} Try again ${when}.`;
+}
 const REFUSED = { 401: 'GitHub does not accept the access token. It may have ended. Open the site again with a new one: your changes are kept.', 404: 'GitHub has no such repository or branch, or you have not let redpen into it.' };
 const branchPath = (branch) => branch.split('/').map(encodeURIComponent).join('/');
 
@@ -39,7 +50,7 @@ export class GitHub {
     };
     const why = [], lists = await Promise.all((await pages('/user/installations', 'installations')).map(({ id, account }) => pages(`/user/installations/${id}/repositories`, 'repositories').catch((error) => {
       // One that is closed to redpen, such as an organization that suspended it, says nothing about the others.
-      if (error.status !== 403 && error.status !== 404) throw error;
+      if (error.limit || error.status !== 403 && error.status !== 404) throw error;
       why.push(`GitHub does not show what ${account?.login} has: ${error.said || error.message}`);
       return [];
     })));
@@ -59,10 +70,8 @@ export class GitHub {
     } catch { throw lost(); }
     if (response.status >= 500) throw lost();
     const { message = '' } = await response.json().catch(() => ({}));
-    const soon = /secondary rate limit/i.test(message), limit = soon || response.headers.get('x-ratelimit-remaining') === '0' || response.status === 429;
-    const why = limit ? LIMIT + (soon ? 'Try again in a few minutes.' : key ? 'Try again in an hour.' : 'It allows many more when you are signed in.')
-      : REFUSED[response.status] ?? 'GitHub refused this: ' + message;
-    throw Object.assign(new Error(why), { status: response.status, said: message });
+    const limit = limited(response, message, key), why = limit ?? REFUSED[response.status] ?? 'GitHub refused this: ' + message;
+    throw Object.assign(new Error(why), { status: response.status, said: limit ?? message, limit: !!limit });
   }
 
   /**
@@ -92,7 +101,7 @@ export class GitHub {
       if (!from) throw new Error(`The editor’s own server does not work now (error ${response.status}). Try again later.`);
       if (from === 'refused') throw Object.assign(new Error(JSON.parse(decoder.decode(all)).error), { status: response.status });
       if (response.status >= 500) throw lost();
-      if (!response.ok) throw Object.assign(new Error(response.status === 429 ? LIMIT + 'Try again in a few minutes.' : REFUSED[response.status] ?? 'GitHub refused this: ' + decoder.decode(all).slice(0, 200)), { status: response.status });
+      if (!response.ok) throw Object.assign(new Error(limited(response, '', key) ?? REFUSED[response.status] ?? 'GitHub refused this: ' + decoder.decode(all).slice(0, 200)), { status: response.status });
       // Each piece begins with its length. One with files begins with 1, one with an error with 3.
       const pack = [], said = [];
       for (let at = 0; at < all.length;) {

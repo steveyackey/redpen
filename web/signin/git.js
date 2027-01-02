@@ -17,5 +17,6 @@ export async function git(request, env) {
   let answer;
   try { answer = await fetch(`${env.GITHUB ?? 'https://github.com'}/${repo}.git/git-upload-pack`, { method: 'POST', headers, body: request.body, duplex: 'half', redirect: 'manual' }); } catch { return refuse(502, 'GitHub does not answer.'); }
   if (answer.status >= 300 && answer.status < 400) return refuse(502, 'The repository has another name or owner now. Open it by that one.');
-  return new Response(answer.body, { status: answer.status, headers: { 'Content-Type': 'application/x-git-upload-pack-result', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store, no-transform', 'X-Redpen-Git': 'github' } });
+  const wait = answer.headers.get('Retry-After');
+  return new Response(answer.body, { status: answer.status, headers: { ...wait && { 'Retry-After': wait }, 'Content-Type': 'application/x-git-upload-pack-result', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store, no-transform', 'X-Redpen-Git': 'github' } });
 }
