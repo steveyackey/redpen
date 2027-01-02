@@ -2,6 +2,11 @@
 
 const $ = (id) => document.getElementById(id);
 
+/** Change the text on a button. Safari drops a click when the text under it is another one at its end, even with the same words. */
+function writeIn(button, text) {
+  if (button.firstChild?.nodeType === 3) button.firstChild.nodeValue = text; else button.textContent = text;
+}
+
 /** An element with properties, listeners (on...) and children. */
 function h(tag, props = {}, ...children) {
   const element = document.createElement(tag);
@@ -337,6 +342,9 @@ $('details').addEventListener('change', (event) => { if (stale) event.stopPropag
 
 const sidebarName = (text) => labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) }));
 
+/** Say again what is below an empty description, when the page says something else in its place. */
+let drawAbout = () => {};
+
 function drawAll(panel, doc) {
   if (!doc) return panel.replaceChildren();
   const block = drawBlock();
@@ -354,8 +362,12 @@ function drawAll(panel, doc) {
   const uses = (name) => app.site.fields[name] !== undefined || fields[name] !== undefined || declared.includes(name);
 
   const description = h('textarea', { rows: 3, value: text('description') || text('summary'), oninput: (event) => { app.set('description', event.target.value || null); count(); } });
-  const left = h('small');
-  const count = () => { left.textContent = description.value.length ? description.value.length + ' characters. Search results often cut it near 160' : 'Missing. Search results and lists show it; without it they pick a sentence from the page'; };
+  const left = h('small', { dir: 'auto' });
+  const count = drawAbout = () => {
+    const about = app.doc?.about;
+    left.textContent = description.value.length ? description.value.length + ' characters. Search results often cut it near 160'
+      : about ? 'Without one, search results show: “' + about + '”' : 'Missing';
+  };
   count();
 
   const state = stateOf(fields);

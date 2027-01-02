@@ -1459,12 +1459,12 @@ function hint() {
 
 // ---- Title and lead ------------------------------------------------------
 
-/** Edit the title and description where the theme shows them. */
-function bindTitles(titles) {
+/** Edit the title and description where the theme shows them. `known` has what they can be on the page. */
+function bindTitles(known) {
   const free = [...page.querySelectorAll('h1, p, h2')].filter((node) => !root.contains(node) && !node.closest('nav, footer, aside, li'));
-  const same = (node, text) => text && node.textContent.trim().replace(/\s+/g, ' ') === text.trim().replace(/\s+/g, ' ');
-  const title = free.find((node) => node.tagName === 'H1' && same(node, titles.title)) ?? free.find((node) => same(node, titles.title));
-  const lead = free.find((node) => node.tagName === 'P' && same(node, titles.description));
+  const same = (node, field) => node.textContent.trim() && known.some((one) => plainLine(one[field]) === plainLine(node.textContent));
+  const title = free.find((node) => node.tagName === 'H1' && same(node, 'title')) ?? free.find((node) => same(node, 'title'));
+  const lead = free.find((node) => node.tagName === 'P' && same(node, 'description'));
   for (const [node, field, label] of [[title, 'title', 'Untitled'], [lead, 'description', 'Description']]) {
     if (!node) continue;
     node.dataset.rpTitle = label;
@@ -1556,12 +1556,23 @@ async function redrawComponents() {
   if (different && past.length) past[past.length - 1] = { ...past.at(-1), html: root.innerHTML };
 }
 
-/** Take over everything around the content from a new rendering: date, tags, contents and so on. */
-async function refreshAround(path, titles) {
+/** The page as the site shows it now, or null when it can't. */
+async function renderedPage(path) {
   const response = await fetch('/_redpen/edit/page?path=' + encodeURIComponent(path));
   const text = await response.text();
-  if (!response.ok || !root?.isConnected || app.viewing) return;
-  const fresh = new DOMParser().parseFromString(text, 'text/html');
+  return response.ok ? new DOMParser().parseFromString(text, 'text/html') : null;
+}
+
+const plainLine = (text) => text.trim().replace(/\s+/g, ' ');
+
+/** What a page tells search engines in place of a description. Only its template knows. Empty when the page can have one of `known`, maybe shortened by the template. */
+function standIn(rendered, known) {
+  return known.some((one) => one.description) ? '' : plainLine(rendered.querySelector('meta[name="description"]')?.content ?? '');
+}
+
+/** Take over everything around the content from a new rendering: date, tags, contents and so on. */
+function refreshAround(fresh, titles) {
+  if (!root?.isConnected || app.viewing) return;
   let there = findMark(fresh);
   let here = root;
   if (!there) return;
@@ -5186,6 +5197,11 @@ function bringPictures(pictures, path) {
 
 const $ = (id) => document.getElementById(id);
 
+/** Change the text on a button. Safari drops a click when the text under it is another one at its end, even with the same words. */
+function writeIn(button, text) {
+  if (button.firstChild?.nodeType === 3) button.firstChild.nodeValue = text; else button.textContent = text;
+}
+
 /** An element with properties, listeners (on...) and children. */
 function h(tag, props = {}, ...children) {
   const element = document.createElement(tag);
@@ -5521,6 +5537,9 @@ $('details').addEventListener('change', (event) => { if (stale) event.stopPropag
 
 const sidebarName = (text) => labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) }));
 
+/** Say again what is below an empty description, when the page says something else in its place. */
+let drawAbout = () => {};
+
 function drawAll(panel, doc) {
   if (!doc) return panel.replaceChildren();
   const block = drawBlock();
@@ -5538,8 +5557,12 @@ function drawAll(panel, doc) {
   const uses = (name) => app.site.fields[name] !== undefined || fields[name] !== undefined || declared.includes(name);
 
   const description = h('textarea', { rows: 3, value: text('description') || text('summary'), oninput: (event) => { app.set('description', event.target.value || null); count(); } });
-  const left = h('small');
-  const count = () => { left.textContent = description.value.length ? description.value.length + ' characters. Search results often cut it near 160' : 'Missing. Search results and lists show it; without it they pick a sentence from the page'; };
+  const left = h('small', { dir: 'auto' });
+  const count = drawAbout = () => {
+    const about = app.doc?.about;
+    left.textContent = description.value.length ? description.value.length + ' characters. Search results often cut it near 160'
+      : about ? 'Without one, search results show: “' + about + '”' : 'Missing';
+  };
   count();
 
   const state = stateOf(fields);
@@ -8341,7 +8364,7 @@ function drawLanguage() {
   const { languages } = app.site;
   const button = $('language');
   button.hidden = !languages.length;
-  if (languages.length) button.firstElementChild.textContent = languageName(app.language);
+  if (languages.length) writeIn(button.firstElementChild, languageName(app.language));
 }
 
 $('language').onclick = () => openMenu(app.site.languages.map(({ code, name }, i) => ({ label: name, hint: i ? '' : 'Main', run: () => { if (code !== app.language) chooseLanguage(code); } })), $('language').getBoundingClientRect());
@@ -8473,8 +8496,8 @@ function drawVersion() {
   drawAbove();
   if (!versions.length) return;
   button.classList.toggle('old', !!app.docs);
-  button.firstElementChild.textContent = 'Docs ' + (app.docs || versions[0].name);
-  button.lastElementChild.textContent = app.docs ? 'Older' : 'Current';
+  writeIn(button.firstElementChild, 'Docs ' + (app.docs || versions[0].name));
+  writeIn(button.lastElementChild, app.docs ? 'Older' : 'Current');
 }
 
 /** The line above a page of an older version, and above a translation whose original changed since. */
@@ -9165,7 +9188,7 @@ const app = {
     const same = JSON.stringify(found) === JSON.stringify(this.broken);
     this.broken = found;
     $('broken').hidden = !found.length;
-    $('broken').lastElementChild.textContent = String(found.length);
+    writeIn($('broken').lastElementChild, String(found.length));
     $('labels').parentElement.hidden = $('trash').hidden && $('labels').hidden && $('broken').hidden;
     this.markBroken();
     if (!same && $('dialog').open && $('dialog').querySelector('[data-broken]')) brokenDialog();
@@ -9358,9 +9381,9 @@ const app = {
     if (root?.isConnected && !app.viewing) redrawDiagrams();
     if (this.listing) Object.assign(this.listing, { docs: this.docs, lang: this.language });
     this.findBroken();
-    $('site-title').textContent = this.site.title;
+    writeIn($('site-title'), this.site.title);
     $('trash').hidden = !this.site.trash;
-    $('trash').lastElementChild.textContent = String(this.site.trash);
+    writeIn($('trash').lastElementChild, String(this.site.trash));
     $('labels').hidden = !this.site.docs.some((doc) => doc.kind === 'post' || doc.tags.length || doc.categories.length);
     $('labels').parentElement.hidden = $('trash').hidden && $('labels').hidden;
     drawTree();
@@ -9545,7 +9568,8 @@ const app = {
     // A heading that was renamed here when the same page came back still has links to look after. One that
     // another program renames is that program's to follow.
     const waiting = this.doc?.path === doc.path && headingLines(this.before) !== headingLines(this.doc.source);
-    this.doc = { ...doc, fields: doc.fields ?? {}, set: {} };
+    // `filed` has the details as they are in the file, and `fields` as they are on the screen.
+    this.doc = { ...doc, fields: doc.fields ?? {}, filed: { ...doc.fields }, set: {} };
     if (!waiting) this.before = doc.source;
     this.heading = null;
     this.dirty = false;
@@ -9559,7 +9583,8 @@ const app = {
     if (this.mode === 'visual') {
       // Until the new page is there, nothing on the screen belongs to this document.
       root = null;
-      if (!await openPage(doc.path, doc.body, this.titles())) return;
+      if (!await openPage(doc.path, doc.body, [this.titles()])) return;
+      this.doc.about = standIn(page, [this.titles()]);
       page.defaultView.scrollTo(0, place);
       savedBody = regionMarkdown(root, region.first, region.tail);
       resetHistory();
@@ -9567,6 +9592,7 @@ const app = {
       const at = $('source').selectionStart;
       $('source').value = doc.source;
       if (keepPlace) $('source').setSelectionRange(at, at);
+      this.refreshPage();
     }
     this.arrived?.();
     this.markBroken();
@@ -9580,8 +9606,8 @@ const app = {
     if (waiting) setTimeout(() => this.followHeading());
   },
 
-  titles() {
-    const { title, description, summary } = this.doc.fields;
+  titles(fields = this.doc.fields) {
+    const { title, description, summary } = fields;
     return { title: String(title || (this.site.docs.find((doc) => doc.path === this.doc.path)?.title ?? '')), description: String(description ?? summary ?? '') };
   },
 
@@ -9967,6 +9993,7 @@ const app = {
         if ($('source').value === text) this.fill(doc.source); else fields.length = 0;
       }
       for (const name of fields) if (doc.set[name] === change.set[name]) delete doc.set[name];
+      doc.filed = { ...saved.fields ?? doc.filed, ...change.set };
       if (change.source !== undefined && this.doc === doc) this.takeFields(saved.fields);
       const moved = saved.url !== doc.url;
       doc.url = saved.url;
@@ -10030,15 +10057,28 @@ const app = {
   },
 
   async refreshPage() {
+    const { doc } = this;
     // The view of changes stands beside the content, and would go.
-    if (this.mode !== 'visual' || !root || this.viewing) return;
-    await refreshAround(this.doc.path, this.titles()).catch(() => {});
+    if (!doc || this.viewing || (this.mode === 'visual' && !root)) return;
+    // Someone may type on meanwhile. The page has what was saved before or during that, or, with autosave off, what was on the screen.
+    const titles = () => [this.titles(doc.filed), this.titles()];
+    const before = titles();
+    const fresh = await renderedPage(doc.path).catch(() => null);
+    if (this.doc !== doc) return;
+    const known = [...before, ...titles()];
+    if (fresh) { doc.about = standIn(fresh, known); drawAbout(); }
+    if (this.mode !== 'visual') return;
+    if (fresh) {
+      refreshAround(fresh, known);
+      if (doc.fields.title) showField('title', String(doc.fields.title));
+      showField('description', this.titles().description);
+    }
     if (this.doc && this.mode === 'visual') await redrawComponents().catch(() => {});
   },
 
   status(text) {
     const status = $('status');
-    status.textContent = text ?? (!this.doc ? '' : this.conflict ? 'Not saved' : this.dirty ? (this.autosave ? 'Editing' : 'Unsaved') : 'Saved');
+    writeIn(status, text ?? (!this.doc ? '' : this.conflict ? 'Not saved' : this.dirty ? (this.autosave ? 'Editing' : 'Unsaved') : 'Saved'));
     status.dataset.state = this.dirty || this.conflict ? 'dirty' : 'saved';
     if (this.doc && !this.dirty && !text) say('Saved');
     drawCount();
@@ -10158,7 +10198,7 @@ const app = {
     const { set } = doc;
     const fresh = JSON.stringify(doc.fields) !== JSON.stringify(there.fields ?? {}) || !$('details').contains(document.activeElement) || (settingsFor && !settingsFor.isConnected);
     if (this.mode === 'visual') for (const name of ['title', 'description']) if (doc.fields[name] !== there.fields?.[name]) forceField(name, String(there.fields?.[name] ?? ''));
-    Object.assign(doc, there, { fields: there.fields ?? {}, set });
+    Object.assign(doc, there, { fields: there.fields ?? {}, filed: { ...there.fields }, set });
     this.markBroken();
     drawBar();
     if (fresh) this.showDetails();
@@ -10403,7 +10443,7 @@ function drawBar() {
   const done = !!app.published && !online.on;
   // What waits for its time goes along with the rest, and only that needs the button then.
   button.hidden = !online.on && state !== 'Draft' && !done;
-  button.textContent = done ? 'Published' : 'Publish';
+  writeIn(button, done ? 'Published' : 'Publish');
   button.setAttribute('aria-disabled', String(done));
   button.classList.toggle('over', false);
   $('new').title = 'New ' + KINDS[kindOfNew()].toLowerCase();

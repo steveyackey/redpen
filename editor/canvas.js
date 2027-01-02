@@ -345,12 +345,12 @@ function hint() {
 
 // ---- Title and lead ------------------------------------------------------
 
-/** Edit the title and description where the theme shows them. */
-function bindTitles(titles) {
+/** Edit the title and description where the theme shows them. `known` has what they can be on the page. */
+function bindTitles(known) {
   const free = [...page.querySelectorAll('h1, p, h2')].filter((node) => !root.contains(node) && !node.closest('nav, footer, aside, li'));
-  const same = (node, text) => text && node.textContent.trim().replace(/\s+/g, ' ') === text.trim().replace(/\s+/g, ' ');
-  const title = free.find((node) => node.tagName === 'H1' && same(node, titles.title)) ?? free.find((node) => same(node, titles.title));
-  const lead = free.find((node) => node.tagName === 'P' && same(node, titles.description));
+  const same = (node, field) => node.textContent.trim() && known.some((one) => plainLine(one[field]) === plainLine(node.textContent));
+  const title = free.find((node) => node.tagName === 'H1' && same(node, 'title')) ?? free.find((node) => same(node, 'title'));
+  const lead = free.find((node) => node.tagName === 'P' && same(node, 'description'));
   for (const [node, field, label] of [[title, 'title', 'Untitled'], [lead, 'description', 'Description']]) {
     if (!node) continue;
     node.dataset.rpTitle = label;
@@ -442,12 +442,23 @@ async function redrawComponents() {
   if (different && past.length) past[past.length - 1] = { ...past.at(-1), html: root.innerHTML };
 }
 
-/** Take over everything around the content from a new rendering: date, tags, contents and so on. */
-async function refreshAround(path, titles) {
+/** The page as the site shows it now, or null when it can't. */
+async function renderedPage(path) {
   const response = await fetch('/_redpen/edit/page?path=' + encodeURIComponent(path));
   const text = await response.text();
-  if (!response.ok || !root?.isConnected || app.viewing) return;
-  const fresh = new DOMParser().parseFromString(text, 'text/html');
+  return response.ok ? new DOMParser().parseFromString(text, 'text/html') : null;
+}
+
+const plainLine = (text) => text.trim().replace(/\s+/g, ' ');
+
+/** What a page tells search engines in place of a description. Only its template knows. Empty when the page can have one of `known`, maybe shortened by the template. */
+function standIn(rendered, known) {
+  return known.some((one) => one.description) ? '' : plainLine(rendered.querySelector('meta[name="description"]')?.content ?? '');
+}
+
+/** Take over everything around the content from a new rendering: date, tags, contents and so on. */
+function refreshAround(fresh, titles) {
+  if (!root?.isConnected || app.viewing) return;
   let there = findMark(fresh);
   let here = root;
   if (!there) return;

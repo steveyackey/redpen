@@ -25,7 +25,7 @@ const title = (file) => /^title: "?(.*?)"?$/m.exec(read(file))?.[1];
 try {
   await size(1280, 800);
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
-  await reach(["app"]);
+  await reach(["app", "drawBar"]);
   await open(site);
   const before = files();
 
@@ -184,7 +184,11 @@ try {
   await run(inFrame('const t = page.querySelector("[data-rp-field=title]"); document.querySelector("#page").contentWindow.focus(); t.focus(); page.getSelection().selectAllChildren(t)'));
   await press("Backspace", "Backspace", 8);
   await soon("the title is gone", () => !title("posts/tea.md"));
-  await publish();
+  // A save that ends during the press writes the bar again. Safari's engine dropped the click then.
+  const at = await run('const r = document.querySelector("#publish").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }');
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, button: "left", clickCount: 1 });
+  await run("inside.drawBar(); inside.app.status(); return 1");
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, button: "left", clickCount: 1 });
   await until("Publish asks for it", inTitle);
   expect("it is still a draft", /^draft: true$/m.test(read("posts/tea.md")), true);
   await type("Tea");
@@ -324,6 +328,70 @@ try {
   await until("a press on the left doesn't keep the start page old", `return ${rows}[0].querySelector(".start").textContent === "Ferry times. More of it."`);
   await during(rows + "[1]", "newer.md", "\nAnd more.\n");
   await until("a press opens the draft", 'return document.querySelector("#where").title.endsWith("older.md")');
+
+  // ---- Below an empty description: what search results show in its place --------------------------------
+  await settled("content/posts/older.md");
+  const field = '[...document.querySelectorAll("#details label")].find((one) => one.textContent.startsWith("Description"))';
+  const note = `return ${field}.querySelector("small").textContent`;
+  const shows = (text) => until("the details say: " + text, `return ${field}?.querySelector("small").textContent === ${JSON.stringify(text)}`);
+  await shows("Without one, search results show: “Why do <b>all</b> my tomatoes split?”");
+  await run('document.body.classList.remove("no-details"); return 1');
+  await click(field + '.querySelector("textarea")');
+  await run("window.field = document.activeElement; return 1");
+  fs.writeFileSync(path.join(site, "content/posts/older.md"), read("posts/older.md").replace("Why do", "How can"));
+  await shows("Without one, search results show: “How can <b>all</b> my tomatoes split?”");
+  expect("whoever is in the field stays there", await run("return document.activeElement === window.field && window.field.isConnected && window.field.value"), "");
+  await type("Too much rain");
+  await until("what is typed counts", note + '.startsWith("13 characters")');
+  await soon("the description is in the file", () => /^description: "?Too much rain"?$/m.test(read("posts/older.md")));
+  await run('window.field.value = ""; window.field.dispatchEvent(new Event("input", { bubbles: true })); return 1');
+  await shows("Without one, search results show: “How can <b>all</b> my tomatoes split?”");
+  // Whoever types on in the title while the page is fetched sees it on the page too.
+  await run('window.realFetch = window.fetch; window.fetched = 0; window.fetch = async (url, options) => { const answer = await realFetch(url, options); if (/edit\\/page/.test(url)) { window.fetched++; await new Promise((done) => setTimeout(done, 600)); } return answer; }; return 1');
+  const named = (text) => run(`const field = [...document.querySelectorAll("#details label")].find((one) => one.textContent.startsWith("Title")).querySelector("input"); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event("input", { bubbles: true })); return 1`);
+  await named("On");
+  await sleep(200);
+  await named("One");
+  await until("the page is fetched", "return window.fetched > 0");
+  await named("One two");
+  await sleep(700);
+  await named("One two three");
+  expect("the title on the page", await run('const title = document.querySelector("#page").contentDocument.querySelector("[data-rp-field=title]"); return [title?.textContent, title?.isContentEditable]'), ["One two three", true]);
+  await run("window.fetch = realFetch; return 1");
+  await soon("the title is saved", () => title("posts/older.md") === "One two three");
+
+  // In Markdown too, and with a template that says something else, as those of sites from before 0.41 do.
+  await click(button("Markdown"));
+  await until("the Markdown is there", 'return !document.querySelector("#source").hidden');
+  fs.writeFileSync(path.join(site, "content/posts/older.md"), read("posts/older.md").replace("How can", "When do"));
+  await shows("Without one, search results show: “When do <b>all</b> my tomatoes split?”");
+  // A description that only the text on the screen lacks is not called what stands in for it.
+  fs.writeFileSync(path.join(site, "content/posts/older.md"), read("posts/older.md").replace(/^description:.*\n/m, "").replace("draft: true", "draft: true\ndescription: Old one"));
+  await until("the description is in the field", `return ${field}.querySelector("textarea").value === "Old one"`);
+  await sleep(300);
+  await run('inside.app.autosave = false; const source = document.querySelector("#source"); source.value = source.value.replace("description: Old one\\n", ""); for (const type of ["input", "change"]) source.dispatchEvent(new Event(type, { bubbles: true })); return 1');
+  await shows("Missing");
+  await sleep(500);
+  await shows("Missing");
+  await run("inside.app.autosave = true; return inside.app.save()");
+  await shows("Without one, search results show: “When do <b>all</b> my tomatoes split?”");
+  const base = path.join(site, "templates/base.html"), now = fs.readFileSync(base, "utf8");
+  // Nor is one that the template shortens.
+  fs.writeFileSync(base, now.replace('<meta name="description" content="{{ about }}">', '<meta name="description" content="{{ about | truncate(20) }}">'));
+  const long = "All about tomatoes, rain, and what to do in August";
+  fs.writeFileSync(path.join(site, "content/posts/older.md"), read("posts/older.md").replace("draft: true", "draft: true\ndescription: " + long));
+  await until("the long description is in the field", `return ${field}.querySelector("textarea").value === ${JSON.stringify(long)}`);
+  await sleep(300);
+  await run(`inside.app.autosave = false; const area = ${field}.querySelector("textarea"); area.value = ""; area.dispatchEvent(new Event("input", { bubbles: true })); return 1`);
+  await shows("Missing");
+  await sleep(500);
+  await shows("Missing");
+  await run("inside.app.autosave = true; return inside.app.save()");
+  await until("the shortened beginning", note + '.startsWith("Without one, search results show: “When do")');
+  const old = now.replaceAll("page.meta_description | default(page.description)", "page.description");
+  expect("the template reads the beginning of the text", old !== now, true);
+  fs.writeFileSync(base, old);
+  await shows("Without one, search results show: “A fast, accessible static site built with redpen.”");
 } catch (error) {
   failures.push(String(error.stack ?? error));
   failures.push("toasts: " + await run('return document.querySelector("#toasts").textContent').catch(() => ""));

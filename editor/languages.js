@@ -10,7 +10,7 @@ function drawLanguage() {
   const { languages } = app.site;
   const button = $('language');
   button.hidden = !languages.length;
-  if (languages.length) button.firstElementChild.textContent = languageName(app.language);
+  if (languages.length) writeIn(button.firstElementChild, languageName(app.language));
 }
 
 $('language').onclick = () => openMenu(app.site.languages.map(({ code, name }, i) => ({ label: name, hint: i ? '' : 'Main', run: () => { if (code !== app.language) chooseLanguage(code); } })), $('language').getBoundingClientRect());

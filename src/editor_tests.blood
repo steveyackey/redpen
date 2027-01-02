@@ -229,6 +229,37 @@ test "editor: the start page gets the drafts that were written last, and what wa
     }
 }
 
+priv fn ed_head(page: str) -> str {
+    let from = page.find("<meta name=\"description\"") ?? 0u64
+    page[from..find_from(page, from, "\n") ?? page.len()].clone()
+}
+
+test "editor: the page in the editor tells search engines what the published one does" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-edit-about")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        write_text_file(root, "templates/post.html", "<meta name=\"description\" content=\"{{ page.meta_description | default(\"The site\") }}\">\n{{ page.excerpt }}{{ page.description }}{{ page.content }}")?
+        let cases = [
+            ("plain", "", "Rain & *then* sun.\n\nMore.", "Rain &amp; then sun."),
+            ("type", "", "A `Vec<T>` holds them.", "A Vec&lt;T&gt; holds them."),
+            ("markup", "raw_html: true", "<b>Bold</b> text.", "The site"),
+            ("own", "excerpt: Mine <b>", "Text.", "Mine &lt;b&gt;"),
+            ("table", "", "| a | b |\n| --- | --- |\n| 1 | 2 |", "The site"),
+            ("nothing", "", "", "The site"),
+            ("said", "description: Said", "A `Vec<T>`.", "Said"),
+        ]
+        for (name, more, body, _) in cases { pv_write(root, "posts/$name.md", "title: $name\ndate: 2025-01-01\n$more", body)? }
+        let p = Preview.open(root, true)
+        for (name, _, _, want) in cases {
+            let edited = edit_page(mut p, .Post, "content/posts/$name.md")? ?? ""
+            assert "$name: ${ed_head(edited)}" == "$name: <meta name=\"description\" content=\"$want\">"
+            assert ed_head(Preview.render(mut p, "blog/$name/index.html")? ?? "") == ed_head(edited)
+        }
+    }
+}
+
 test "editor: without times of files the order of the site stays, after what was written" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-edit-order")?
