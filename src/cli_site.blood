@@ -340,6 +340,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.s
         for i in 0u64..later.len() { errors.append_move(later_problems(cfg, ts, content, later[i], names)) }
         if errors.len() > 0u64 { return check_failed(json, errors) }
         let warnings = config_warnings(cfg)
+        if !posts_pub.is_empty() && feed_address_problem(cfg) is .Some(why) { warnings.push(AuditWarning { message: why, pages: ["site.yaml"] }) }
         if edit_url_warning(cfg, ts) is .Some(why) { warnings.push(AuditWarning { message: why, pages: ["site.yaml"] }) }
         warnings.append_move(schedule_warnings(cfg, content.every(), std.sys.Clock.wall()))
         let tags = collect_tags(posts_pub)
@@ -394,6 +395,12 @@ priv fn config_warnings(cfg: SiteConfig) -> Vec<AuditWarning> {
     for entry in cfg.allowed_scripts { if allowed_script_problem(entry) is .Some(why) { out.push(AuditWarning { message: why.clone(), pages: ["site.yaml"] }) } }
     for why in theme_problems(cfg.raw) { out.push(AuditWarning { message: why.clone(), pages: ["site.yaml"] }) }
     out
+}
+
+/// Only for `check`: as a warning of `audit --strict`, it would stop sites that publish today.
+priv fn feed_address_problem(cfg: SiteConfig) -> Option<str> {
+    if cfg.feed_path.is_empty() || cfg.base_url.starts_with("https://") || cfg.base_url.starts_with("http://") { return .None }
+    .Some("`base_url` is `${cfg.base_url}`, which is not a full address, so the links in the feed lead nowhere in an email or a feed reader. Write the full address of the site, such as `https://example.com`")
 }
 
 /// Pages named after a warning before the rest become a number.

@@ -11,7 +11,8 @@ Prices and limits below are from January 2027. Look them up before you choose.
 
 ## Before you start
 
-- Set `base_url` in `site.yaml` to the real address of your site. Every link in the feed starts with it.
+- [Update](updating.md) to redpen 0.41 or later. Before that, links and pictures in the feed had short addresses such as `/about/`, which lead nowhere in an email.
+- Set `base_url` in `site.yaml` to the real address of your site. Every link in the feed starts with it, and `redpen check` warns when it is not a full address.
 - Open `https://your-site/feed.xml` and look for your newest post. When `feed_path` is `""` in `site.yaml`, the site has no feed.
 - Give each post a `date`. Services use it to tell new posts from old ones.
 
@@ -32,7 +33,7 @@ An ordinary HTML form is enough. This one is for Buttondown and shows below each
 
 ```html
 {% if page.kind == "post" %}
-<form class="container" action="https://buttondown.com/api/emails/embed-subscribe/YOUR-NAME" method="post">
+<form class="container" action="https://buttondown.com/api/emails/embed-subscribe/YOUR-NAME" method="post" style="margin-bottom: 2rem">
   <label for="subscribe-email">Get new posts by email</label>
   <input id="subscribe-email" type="email" name="email" autocomplete="email" required>
   <input type="hidden" name="embed" value="1">
@@ -47,7 +48,7 @@ Other services give you a form to copy. Take only its `<form>`. When it also bri
 
 | Service | Where it posts |
 | --- | --- |
-| [Micro.blog](https://help.micro.blog/t/posting-to-external-blogs/4368) | Mastodon, Bluesky, Threads, LinkedIn, Tumblr, and others. Your blog stays where it is: add its feed under **Sources**. Needs the [paid plan](https://help.micro.blog/t/pricing/19) |
+| [Micro.blog](https://help.micro.blog/t/pricing/19) | Mastodon, Bluesky, Threads, LinkedIn, Tumblr, and others. Your blog stays where it is: add its feed under **Sources**. Needs the plan for $5 a month, not the smaller one |
 | [Buttondown](https://docs.buttondown.com/crossposting) | Mastodon, Bluesky, LinkedIn, and X, for each email it sends. Needs a higher plan than the emails alone |
 
 Both post the title with a link. Under the link, most networks show the title, the description, and the picture of your page: [share images](seo-and-agents.md#share-image) says how to set them.

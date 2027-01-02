@@ -456,7 +456,7 @@ The parts before [Put it online](#put-it-online) are for a person who asks for a
 | "I don't like how it looks" | Change `theme` in `site.yaml` first; see **Change the look** in `SKILL.md`. Show one or two choices rather than asking for colors in numbers |
 | "Can we have it in Spanish too?" | See **Translations** in `content.md`. Ask which pages matter, translate those, and have someone who speaks the language read them before they go online. Say that the other docs show the original with a note |
 | "Undo that" | Reverse your own edit by hand when it isn't committed: restoring the whole file also loses other changes in it. Before a change to many files, keep a copy |
-| "Send my posts by email" or "share them" | A service reads the feed and does it; the site needs no script. Follow <https://use-redpen.dev/docs/guides/sharing/>. They make the account, and the first email goes only to them. Mind afterwards that a post with a new address is sent again |
+| "Send my posts by email" or "share them" | A service reads the feed and does it; the site needs no script. It takes redpen 0.41 or later: the feed of older ones has links that lead nowhere in an email. Follow <https://use-redpen.dev/docs/guides/sharing/>. They make the account, and the first email goes only to them. Mind afterwards that a post with a new address is sent again |
 | "Is it up to date?" | `redpen update --check`, tell them what it says, then `--yes` after their yes; see **Install and update** in `cli.md`. Show them the site after the update, before it goes online |
 
 ## A last look
