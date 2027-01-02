@@ -144,7 +144,10 @@ const github = http.createServer(async (req, res) => {
   if (at === "/graphql") {
     // As GitHub does it: no bytes, no long texts, and only a part of the answer when it is too much.
     const asked = [...body.query.matchAll(/(f\d+): object\(oid: "(\w+)"\)/g)];
-    if (batches === "down") return send(502, {});
+    if (batches === "down" || batches === "busy" && asked.length > 30) return send(502, {});
+    if (batches === "soon") return send(403, { message: "You have exceeded a secondary rate limit. Please wait a few minutes before you try again." });
+    if (batches === "limit") return send(200, { data: null, errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] });
+    if (batches === "ended") return send(401, { message: "Bad credentials" });
     const all = spawnSync("git", ["cat-file", "--batch"], { cwd: bare, input: asked.map(([, , sha]) => sha + "\n").join(""), maxBuffer: 1e9 }).stdout, repository = {};
     let from = 0;
     for (const [, name] of asked) {
@@ -593,17 +596,31 @@ try {
   fs.mkdirSync(inSite("content/posts"), { recursive: true });
   for (let i = 0; i < posts; i++) fs.writeFileSync(inSite(`content/posts/many-${i}.md`), `---\ntitle: Post ${i}\ndescription: Number ${i}.\ndate: 2026-01-0${1 + i % 9}\n---\n\n` + `Words of post ${i} with **bold** ones. `.repeat(40) + "\n");
   for (const [name, bytes] of Object.entries(odd)) fs.writeFileSync(inSite("static/" + name), bytes);
+  const texts = Object.fromEntries(Array.from({ length: posts }, (_, i) => [`content/posts/many-${i}.md`, fs.readFileSync(inSite(`content/posts/many-${i}.md`), "utf8")]));
   git(other, "add", "-A"); git(other, "commit", "-qm", "many"); git(other, "push", "-q", "-f", "origin", "large"); git(other, "checkout", "-q", "main");
-  const change = async (branch) => page.evaluate(async (branch) => { const from = performance.now(), reply = await fetch("/_web/api/branch", { method: "POST", headers: { "X-Redpen-Edit": "1" }, body: JSON.stringify({ branch }) }); return [reply.status, performance.now() - from]; }, branch);
-  for (const down of ["", "down"]) {
-    await page.goto(home + "/_web/"); await everything(); await change("main");
-    if (down) await page.evaluate(() => new Promise((done) => { const ask = indexedDB.open("redpen-editor"); ask.onsuccess = () => { const change = ask.result.transaction("kept", "readwrite"); change.objectStore("kept").delete(IDBKeyRange.bound("blob:", "blob;")); change.oncomplete = () => { ask.result.close(); done(); }; }; }));
-    calls.length = 0; batches = down;
-    const [status, took] = await change("large"); batches = "";
-    const same = await page.evaluate(async (odd) => { const wrong = []; for (const [name, bytes] of Object.entries(odd)) if (String(new Uint8Array(await (await fetch("/" + name)).arrayBuffer())) !== String(bytes)) wrong.push(name); return wrong; }, Object.fromEntries(Object.entries(odd).map(([name, bytes]) => [name, [...bytes]])));
-    const many = calls.filter((one) => one.endsWith("/graphql")).length, single = calls.filter((one) => one.startsWith("GET /git/blobs/")).length;
+  const change = async (branch) => page.evaluate(async (branch) => { const from = performance.now(), reply = await fetch("/_web/api/branch", { method: "POST", headers: { "X-Redpen-Edit": "1" }, body: JSON.stringify({ branch }) }); return [reply.status, performance.now() - from, (await reply.json()).error]; }, branch);
+  const forget = () => page.evaluate(() => new Promise((done) => { const ask = indexedDB.open("redpen-editor"); ask.onsuccess = () => { const change = ask.result.transaction("kept", "readwrite"); change.objectStore("kept").delete(IDBKeyRange.bound("blob:", "blob;")); change.oncomplete = () => { ask.result.close(); done(); }; }; }));
+  const counted = () => [calls.filter((one) => one.endsWith("/graphql")).length, calls.filter((one) => one.startsWith("GET /git/blobs/")).length];
+  await page.goto(home + "/_web/"); await everything();
+  // GitHub refuses, or does not answer: the person reads why, and no flood of single requests follows.
+  for (const [mode, words] of [["down", "GitHub does not answer"], ["soon", "Try again in a few minutes"], ["limit", "Try again in an hour"], ["ended", "does not accept the access token"]]) {
+    calls.length = 0; batches = mode;
+    const [status, , why] = await change("large");
+    expect("no answer for many files, " + mode, [status, why.includes(words), counted()[1]], [409, true, 0]);
+  }
+  for (const mode of ["", "busy"]) {
+    await change("main"); await forget();
+    calls.length = 0; batches = mode;
+    const [status, took] = await change("large"), [many, single] = counted();
+    batches = "";
+    const wrong = await page.evaluate(async ([odd, posts]) => {
+      const wrong = [];
+      for (const [name, bytes] of Object.entries(odd)) if (String(new Uint8Array(await (await fetch("/" + name)).arrayBuffer())) !== String(bytes)) wrong.push(name);
+      for (const [path, text] of Object.entries(posts)) if ((await (await fetch("/_redpen/api/doc?path=" + path, { headers: { "X-Redpen-Edit": "1" } })).json()).source !== text) wrong.push(path);
+      return wrong;
+    }, [Object.fromEntries(Object.entries(odd).map(([name, bytes]) => [name, [...bytes]])), texts]);
     console.log(`     opening ${posts} posts more took ${Math.round(took)} ms, ${many} requests for many files and ${single} for one`);
-    expect("many files at once are the same as one by one" + (down ? ", and come that way when GitHub gives no answer" : ""), [status, same, (await publish()).files, down ? single > posts : single < posts / 5], [200, [], [], true]);
+    expect("many files at once are the ones at GitHub" + (mode && ", also when it wants fewer at once"), [status, wrong, (await publish()).files, single < 12], [200, [], [], true]);
   }
   await change("main");
 

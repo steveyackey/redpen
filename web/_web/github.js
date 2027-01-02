@@ -4,6 +4,7 @@ import { renew } from './session.js';
 import { get } from './store.js';
 
 const API = 'https://api.github.com', encoder = new TextEncoder();
+const SOON = 'GitHub allows no more requests for now. Try again in a few minutes.';
 const branchPath = (branch) => branch.split('/').map(encodeURIComponent).join('/');
 
 export class GitHub {
@@ -45,13 +46,13 @@ export class GitHub {
     const lost = () => Object.assign(new Error('GitHub does not answer. Check the connection.'), { lost: true });
     let response;
     try {
-      response = await fetch((/^\/(user\/|graphql$)/.test(path) ? this.api : this.base) + path, { method, headers, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(60000) });
+      response = await fetch((/^\/(user\/|graphql$)/.test(path) ? this.api : this.base) + path, { method, headers, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(path === '/graphql' ? 20000 : 60000) });
       if (response.ok) return raw ? new Uint8Array(await response.arrayBuffer()) : await response.json();
     } catch { throw lost(); }
-    if (response.status >= 500) throw lost();
+    if (response.status >= 500) throw Object.assign(lost(), { status: response.status });
     const { message = '' } = await response.json().catch(() => ({}));
-    const limit = response.headers.get('x-ratelimit-remaining') === '0' || response.status === 429;
-    const why = limit ? 'GitHub allows no more requests for now. ' + (key ? 'Try again in an hour.' : 'It allows many more when you are signed in.')
+    const soon = /secondary rate limit/i.test(message), limit = soon || response.headers.get('x-ratelimit-remaining') === '0' || response.status === 429;
+    const why = soon ? SOON : limit ? 'GitHub allows no more requests for now. ' + (key ? 'Try again in an hour.' : 'It allows many more when you are signed in.')
       : { 401: 'GitHub does not accept the access token. It may have ended. Open the site again with a new one: your changes are kept.', 404: 'GitHub has no such repository or branch, or you have not let redpen into it.' }[response.status] ?? 'GitHub refused this: ' + message;
     throw Object.assign(new Error(why), { status: response.status, said: message });
   }
@@ -100,15 +101,16 @@ export class GitHub {
   }
 
   /**
-   * The texts of many files in one request, by their id. What is missing in the answer has to be asked for with `blob`:
-   * GitHub gives no bytes and no long files here, and stops when a request is too much for it. Needs a token.
+   * The texts of many files in one request, by their id. `null` is a file that has to be asked for with `blob`, because
+   * GitHub gives no bytes and no long files here. One that is missing was too much for this request. Needs a token.
    */
   async texts(shas) {
     const [owner, name] = this.repo.split('/');
     const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${shas.map((sha, i) => `f${i}: object(oid: "${sha}") { ... on Blob { text isBinary isTruncated } }`).join(' ')} } }`;
-    const { data } = await this.call('/graphql', { method: 'POST', body: { query, variables: { owner, name } } });
+    const { data, errors } = await this.call('/graphql', { method: 'POST', body: { query, variables: { owner, name } } });
+    if (errors?.some((one) => one.type === 'RATE_LIMITED')) throw new Error('GitHub allows no more requests for now. Try again in an hour.');
     const found = new Map();
-    shas.forEach((sha, i) => { const one = data?.repository?.['f' + i]; if (one && !one.isBinary && !one.isTruncated && one.text !== null) found.set(sha, encoder.encode(one.text)); });
+    shas.forEach((sha, i) => { const one = data?.repository?.['f' + i]; if (one) found.set(sha, one.isBinary || one.isTruncated || one.text === null ? null : encoder.encode(one.text)); });
     return found;
   }
 

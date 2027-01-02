@@ -3,7 +3,7 @@
 import { Engine } from './engine.js';
 import { GitHub } from './github.js';
 import { attributes, ignoring } from './rules.js';
-import { allChanges, asset, blobKeys, getAll, putAll, step } from './store.js';
+import { allChanges, asset, blobKeys, get, getAll, putAll, step } from './store.js';
 
 const LATER = /\.(png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp4|webm|mov|mp3|wav|pdf|zip)$/i;
 const TRASH = '.redpen-trash/';
@@ -101,12 +101,18 @@ export class Site {
     if (missing.length > FEW && await this.github.key()) {
       const groups = [];
       for (let i = 0; i < missing.length; i += MANY) groups.push(missing.slice(i, i + MANY));
-      await each(4, groups, async (group) => {
-        // A group that GitHub does not answer, or a text that is not the file byte for byte, is asked for again below.
-        const some = await this.github.texts(group).catch((error) => { if (error.status === 401) throw error; return new Map(); });
-        for (const [sha, bytes] of some) if (await nameOf(bytes) !== sha) some.delete(sha);
+      const load = async (group) => {
+        let some;
+        // What is too much for one request can be asked for in halves. Any other error is one for the person: asking for
+        // each file instead would only bring GitHub's limits closer. What is here by then stays for the next try.
+        try { some = await this.github.texts(group); } catch (error) { if (!(error.status >= 500) || group.length <= FEW) throw error; some = new Map(); }
+        const left = group.filter((sha) => !some.has(sha));
+        // A text that is not the file byte for byte is asked for below.
+        for (const [sha, bytes] of some) if (!bytes || await nameOf(bytes) !== sha) some.delete(sha);
         if (some.size) await store(some);
-      });
+        if (left.length > 1) for (const half of [left.slice(0, left.length / 2), left.slice(left.length / 2)]) await load(half);
+      };
+      await each(4, groups, load);
     }
     await each(16, missing.filter((sha) => !here.has(sha)), async (sha) => store(new Map([[sha, await this.github.blob(sha, at, pathOf.get(sha))]])));
     return new Map(wanted.map(([path, sha]) => [path, here.get(sha)]));
