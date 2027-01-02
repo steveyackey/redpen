@@ -6,7 +6,7 @@ section_order: 2
 section_icon: book
 section_hint: "How to do one thing at a time"
 order: 1
-updated: "2027-01-01"
+updated: "2027-01-02"
 ---
 
 These guides cover the work after your first build: writing Markdown, editing templates, setting up docs and blogs, and publishing the output.
@@ -29,6 +29,7 @@ These guides cover the work after your first build: writing Markdown, editing te
 | [Blogs](blogs.md) | Posts, pagination, tags, topics, archives, related posts, series |
 | [Search](search.md) | Search index, `/search/` page, search box on every page, CLI search, ranking |
 | [SEO and agents](seo-and-agents.md) | Search engines, AI crawlers, share images, RSS, sitemap, robots, JSON-LD, `llms*.txt`, mirrors, `_headers`, `_redirects` |
+| [Email and social media](sharing.md) | New posts by email, on Mastodon, Bluesky, and LinkedIn, from the feed |
 | [Theming](theming.md) | Theme structure, CSS tokens, inline styles, sync script |
 | [Hooks](hooks.md) | Your own programs before and after a build: Tailwind, pages from code, diagrams, PDFs |
 | [Scheduled posts](scheduling.md) | Posts that go online by themselves, with Cloudflare or GitHub Actions |

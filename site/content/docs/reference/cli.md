@@ -189,6 +189,7 @@ redpen check [DIR] [--json]
 - Code blocks whose language is misspelled, such as `pyhton`, also as warnings.
 - [Footnotes](../guides/writing.md#footnotes) without a note, notes that no number leads to, and two notes with one name, also as warnings.
 - A file of a [page in HTML](../guides/writing.md#pages-in-html) that is not published, and why, also as a warning.
+- A `base_url` that is not a full address, when the site has a feed with posts: its links would lead nowhere in an email. Also as a warning.
 
 Frontmatter that can't be read stops `check`, like every command that loads the site. The message names each such file with the line and the column: `content/pages/about.md:3:16: yaml error: …`.
 

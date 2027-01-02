@@ -2,7 +2,7 @@
 title: "Generated outputs"
 description: "Every file and path a redpen build writes, including Markdown mirrors, feeds, llms bundles, search index, headers, redirects, and manifest pruning."
 order: 6
-updated: "2026-12-31"
+updated: "2027-01-02"
 ---
 
 A redpen build writes HTML pages, Markdown mirrors, feed and crawler files, agent indexes, hosting files, static assets, and `.redpen-manifest.json`. All paths are relative to the output directory (`public/` by default, or `output_dir` / `-o OUT`).
@@ -70,7 +70,7 @@ Mirror contents:
 
 | Path | Toggle | Contents |
 | --- | --- | --- |
-| `<feed_path>` (default `feed.xml`) | `feed_path` non-empty | RSS 2.0: channel title, home link, description, language, managing editor, `atom:link`, `lastBuildDate`, and items with title, absolute link, `guid`, `pubDate`, excerpt description, full `content:encoded` in CDATA, and tag categories |
+| `<feed_path>` (default `feed.xml`) | `feed_path` non-empty | RSS 2.0: channel title, home link, description, language, managing editor, `atom:link`, `lastBuildDate`, and items with title, absolute link, `guid`, `pubDate`, excerpt description, full `content:encoded` in CDATA with full addresses for its links and pictures (*New in 0.41*; links within the post stay short), and tag categories |
 | `sitemap.xml` | `sitemap: true` | Every indexable page at its canonical address, with `lastmod` from `updated`, else `date`; listings use their newest post. No drafts, hidden docs, `noindex` pages, `/search/`, or `404.html`. Past 50,000 addresses or 50 MB it lists `sitemap-1.xml`, `sitemap-2.xml`, … |
 | `robots.txt` | `robots: true` | `User-agent: *` + `Allow: /`, an `Allow` or `Disallow` for each AI crawler (`allow_ai_training`, `allow_ai_search`, `allow_ai_crawlers`), and `Sitemap: <base_url>/sitemap.xml` when `sitemap` is true |
 
