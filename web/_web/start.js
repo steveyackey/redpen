@@ -36,7 +36,7 @@ details.open = asked.has('branch') || asked.has('dir');
 
 /** Look for a newer editor, and load this page again with it, unless somebody did something here already or another tab is open. */
 let touched = !!end;
-for (const name of ['pointerdown', 'keydown']) addEventListener(name, () => { touched = true; }, { once: true });
+for (const name of ['pointerdown', 'keydown', 'input']) addEventListener(name, () => { touched = true; }, { once: true });
 function newest(worker) {
   const wait = (newer) => newer?.addEventListener('statechange', () => { if (newer.state === 'installed' && !touched) location.reload(); });
   worker.addEventListener('updatefound', () => wait(worker.installing));

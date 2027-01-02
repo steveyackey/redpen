@@ -818,7 +818,7 @@ try {
   for (let i = 0; i < 100 && !await waits().catch(() => false); i++) await sleep(100);
   await openPage(file);
   await forget();
-  expect("files of an older version that were left are not used", [(await change("new-look"))[0], (await change("main"))[0], await page.evaluate(async () => (await (await fetch("/_web/start.css")).text()) !== "old"), await inUse()], [200, 200, true, ["redpen-a", "redpen-late", "redpen-kept"]]);
+  expect("files of an older version that were left are not used", [(await change("new-look"))[0], (await change("main"))[0], await page.evaluate(async () => (await (await fetch("/_web/start.css")).text()) !== "old"), (await inUse()).sort()], [200, 200, true, ["redpen-a", "redpen-kept", "redpen-late"]]);
   served = "last"; await page.goto(home + "/_web/");
   expect("and go with the next version", await until("last"), ["redpen-last"]);
   served = "";
