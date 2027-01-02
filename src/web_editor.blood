@@ -85,6 +85,13 @@ pub fn web_new() -> u64 {
     }
 }
 
+/// Files have no time on this disk, and redpen takes one of the same length for the same. So a file that comes once
+/// the site is `open` gets a time.
+priv fn web_store(root: str, rel: str, data: Vec<u8>, open: bool) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    write_file_vec(root, rel, data)?
+    if open { std.sys.Fs.set_times("$root/$rel", .Omit, .At { value: std.sys.Clock.wall() })? }
+}
+
 /// Write a file of the site, as it is in the repository.
 @export("rp_put")
 pub fn web_put(at: u64, path: [u8], data: [u8]) -> i32 {
@@ -94,7 +101,7 @@ pub fn web_put(at: u64, path: [u8], data: [u8]) -> i32 {
             defer std.sys.VolumeSwap.swap(mut s.disk)
             let rel = std.text.from_utf8_slice(path) ?? ""
             try {
-                write_file_vec(WEB_ROOT, rel, data.to_vec())?
+                web_store(WEB_ROOT, rel, data.to_vec(), s.source.site.version > 0u64)?
                 0i32
             } catch { std.sys.IoError { .. } => 1i32 }
         })
@@ -142,7 +149,7 @@ pub fn web_open(at: u64) {
     }
 }
 
-/// Say which files somebody wrote before the site was opened, one path a line, the oldest first. Files have no time here.
+/// Say which files somebody wrote before the site was opened: a line for each, with the time in milliseconds and the path.
 @export("rp_written")
 pub fn web_written(at: u64, paths: [u8]) {
     std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| { note_written(mut s.source.site, std.text.from_utf8_slice(paths) ?? "") })

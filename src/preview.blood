@@ -346,10 +346,14 @@ priv fn scan_touched(p: Preview) -> SiteFiles needs { std.sys.Fs } {
     files
 }
 
-/// Take over what was written before the site was opened, one path a line, the oldest first. All later changes come after it.
-priv fn note_written(mut p: Preview, paths: str) {
-    let all = paths.split("\n")
-    for i in 0u64..all.len() { p.written.insert(all[i].clone(), i.to_i64() - all.len().to_i64()) }
+/// Take over what was written before the site was opened: a line for each, with the time in milliseconds and the path.
+/// All later changes come after it.
+priv fn note_written(mut p: Preview, lines: str) {
+    for line in lines.split("\n") {
+        let gap = line.find(" ") ?? continue
+        let at = line[0..gap].parse_i64() ?? continue
+        p.written.insert(line[gap + 1u64..line.len()].clone(), at - 9000000000000000i64)
+    }
 }
 
 priv fn note_recent(mut p: Preview, place: DocPlace, rel: str) {

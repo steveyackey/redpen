@@ -568,6 +568,9 @@ try {
     expect("the draft that was written in last is first", await begun(), last);
     await cdp.send("ServiceWorker.stopAllWorkers");
     expect("also after the browser stopped the editor", await begun(), last);
+    await everything(); expect("and after a Publish", await begun(), last);
+    await cdp.send("ServiceWorker.stopAllWorkers");
+    expect("and when it is stopped then", await begun(), last);
     for (const path of made) await ask("trash", { path });
   }
   await everything();

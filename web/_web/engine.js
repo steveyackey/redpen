@@ -39,8 +39,8 @@ export class Engine {
   put(path, bytes) { if (this.call('rp_put', path, bytes)) throw new Error('could not store ' + path); }
   /** Returns why the site can't be opened, or an empty text. */
   open() { return decoder.decode(this.call('rp_open')); }
-  /** Say which files were written before, the oldest first. */
-  written(paths) { if (paths.length) this.call('rp_written', paths.join('\n')); }
+  /** Say when files were written before the site was opened: path → milliseconds. */
+  written(times) { if (times.size) this.call('rp_written', [...times].map(([path, at]) => at + ' ' + path).join('\n')); }
   /** Returns why a site with this `site.yaml` can't be opened, or an empty text. */
   usable(config) { return decoder.decode(this.call('rp_usable', config)); }
   read(path) { return this.call('rp_read', path); }

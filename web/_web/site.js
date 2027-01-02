@@ -42,6 +42,8 @@ async function nameOf(bytes) {
 }
 
 const isTrash = (path) => path.startsWith(TRASH);
+/** When the files of these changes were written. An older editor didn't store it. */
+const timesOf = (changes) => [...changes].filter(([, { bytes, at }]) => bytes && at).map(([path, { at }]) => [path, at]);
 const entryOf = (bytes) => ({ bytes, stamp: crypto.randomUUID(), at: Date.now() });
 let compiled = null;
 
@@ -168,7 +170,7 @@ export class Site {
     const why = this.engine.open();
     if (why) throw new Error('This site can’t be opened: ' + why);
     // The start page puts first what was written last, also after the browser stopped this.
-    this.engine.written([...this.changes].filter(([, { bytes }]) => bytes).sort(([, a], [, b]) => (a.at ?? 0) - (b.at ?? 0)).map(([path]) => path));
+    this.engine.written(new Map([...Object.entries(place.written ?? {}), ...timesOf(this.changes)]));
     return this;
   }
 
@@ -329,6 +331,8 @@ export class Site {
     for (const entry of [...this.changes.values()]) if (entry.bytes) ids.set(entry, await nameOf(entry.bytes));
     const place = this.place = { ...this.place, ...next, sent: undefined };
     const done = [...this.changes].filter(([path, entry]) => entry.bytes ? !isTrash(path) && ids.has(entry) && ids.get(entry) === place.files.get(path)?.sha : !place.files.has(path));
+    // What was written last stays first on the start page, which shows no more than this.
+    place.written = Object.fromEntries([...Object.entries(place.written ?? {}).filter(([path]) => place.files.has(path)), ...timesOf(done)].sort(([, a], [, b]) => a - b).slice(-50));
     for (const [path] of done) this.changes.delete(path);
     await this.stored((changes) => ({ put: [['place', place], ...pairs], gone: done.filter(([path, { stamp }]) => changes.get(path)?.stamp === stamp).map(([path]) => 'change:' + path) }));
   }

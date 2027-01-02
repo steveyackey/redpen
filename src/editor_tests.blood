@@ -242,8 +242,12 @@ test "editor: without times of files the order of the site stays, after what was
         }
         let p = Preview.open(root, true)
         assert ed_start_list(mut p, "drafts") == ed_lines(["zulu", "middle", "alpha"])
-        note_written(mut p, "content/posts/middle.md\ncontent/posts/alpha.md")
+        note_written(mut p, "1799157600002 content/posts/alpha.md\n1799157600001 content/posts/middle.md")
         assert ed_start_list(mut p, "drafts") == ed_lines(["alpha", "middle", "zulu"])
+        // At the same time, the order of the site stays.
+        note_written(mut p, "1799157600003 content/posts/alpha.md\n1799157600003 content/posts/middle.md")
+        assert ed_start_list(mut p, "drafts") == ed_lines(["middle", "alpha", "zulu"])
+        note_written(mut p, "1799157600004 content/posts/alpha.md")
         pv_write(root, "posts/middle.md", "draft: true\ndate: 2026-06-01\ntags: [a]", "Text.")?
         ed_set_time(root, "posts/middle.md", 1000)?
         let _ = Preview.refresh(mut p)
