@@ -453,8 +453,8 @@ readIndex(index).catch(() => readIndex("/search-index.json", { cache: "no-cache"
 };
 "##
 
-const PAGE_JS: str = r#"(() => {
-const { search, index } = document.currentScript.dataset;
+const PAGE_JS: str = r##"(() => {
+const { src, dataset: { search, index } } = document.currentScript;
 const style = document.documentElement.style;
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const switches = document.querySelectorAll(".scheme-switch");
@@ -470,6 +470,21 @@ try { style.colorScheme = localStorage.scheme || ""; } catch {}
 name();
 dark.onchange = name;
 }
+try {
+const key = "redpenEdit:" + src.split("_assets/")[0].replace(`/${document.documentElement.lang}/`, "/");
+const editor = "https://edit.use-redpen.dev/";
+const [, mine] = location.hash.split("#redpen-edit:");
+if (mine ? document.referrer.startsWith(editor) : mine === "") {
+localStorage[key] = mine;
+history.replaceState(null, "", location.pathname + location.search);
+}
+if (localStorage[key] && document.querySelector("link[type='text/markdown']")) {
+const link = document.createElement("a");
+link.textContent = "Edit this page";
+link.href = `${editor}_web/?${localStorage[key]}&page=${encodeURIComponent(location.pathname)}`;
+document.querySelector("h1").after(link);
+}
+} catch {}
 const panel = document.getElementById("search-panel");
 const button = document.querySelector("[popovertarget=search-panel]");
 const field = document.getElementById("search-input");
@@ -520,7 +535,7 @@ say(copy, "Not copied", "Not copied");
 }
 });
 })();
-"#
+"##
 
 const PLAYGROUND_JS: str = r#"(() => {
 const box = document.querySelector(".api-play:not(.api-auth)");

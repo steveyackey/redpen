@@ -1,6 +1,6 @@
 // The only script on pages: shortcuts, copy buttons, and loading search when it is wanted.
 (() => {
-  const { search, index } = document.currentScript.dataset;
+  const { src, dataset: { search, index } } = document.currentScript;
   // The reader's own choice of light or dark, on sites that have the switch.
   const style = document.documentElement.style;
   const dark = matchMedia("(prefers-color-scheme: dark)");
@@ -18,6 +18,23 @@
     name();
     dark.onchange = name;
   }
+  // Who comes from the editor edits this site, and gets a link back to it on each page from then on. Several
+  // sites can share an address, so each keeps its own, with all its languages.
+  try {
+    const key = "redpenEdit:" + src.split("_assets/")[0].replace(`/${document.documentElement.lang}/`, "/");
+    const editor = "https://edit.use-redpen.dev/";
+    const [, mine] = location.hash.split("#redpen-edit:");
+    if (mine ? document.referrer.startsWith(editor) : mine === "") {
+      localStorage[key] = mine;
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+    if (localStorage[key] && document.querySelector("link[type='text/markdown']")) {
+      const link = document.createElement("a");
+      link.textContent = "Edit this page";
+      link.href = `${editor}_web/?${localStorage[key]}&page=${encodeURIComponent(location.pathname)}`;
+      document.querySelector("h1").after(link);
+    }
+  } catch {}
   const panel = document.getElementById("search-panel");
   const button = document.querySelector("[popovertarget=search-panel]");
   const field = document.getElementById("search-input");

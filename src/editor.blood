@@ -177,6 +177,7 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     m.insert("title", Value.Str(p.cfg.title.clone()))
     m.insert("at", Value.Str(p.site.path.at.clone()))
     let origin = live_origin(p.cfg.base_url)
+    m.insert("page_script", Value.Bool(p.cfg.page_script))
     m.insert("live", Value.Str(if origin.is_empty() { "" } else { "$origin${p.site.path.at}" }))
     m.insert("docs", Value.List(docs))
     m.insert("version", Value.UInt(p.version))

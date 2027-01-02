@@ -55,14 +55,17 @@ async function whatToWatch(files, first) {
   return null;
 }
 
+/** The address of a page on the site, for who edits it. The editor in a browser adds the way back to it. */
+let forMe = (address) => address;
+
 /** What the editor looks for on the site. Each Publish takes the place of the one before. */
 let watched = null;
 async function untilLive(seen) {
   const from = Date.now();
   watched = seen;
-  const say = (message, words) => {
+  const say = (message, words, href = seen.address) => {
     watched = null;
-    const note = toast([message + ' ', h('a', { href: seen.address, target: '_blank', rel: 'noopener' }, words)], null, true);
+    const note = toast([message + ' ', h('a', { href, target: '_blank', rel: 'noopener' }, words)], null, true);
     note.append(h('button', { onclick: () => note.remove() }, 'Close'));
   };
   for (;;) {
@@ -73,7 +76,7 @@ async function untilLive(seen) {
     // As at the start: a host may not let others read that a new page isn't there, while the home page answers.
     if (now === null && !seen.before && time >= PATIENCE) now = await onSite(app.site.live + '/').then(() => '', () => null);
     if (watched !== seen) return;
-    if (now === seen.text) return say(seen.title + ' is live.', 'See it');
+    if (now === seen.text) return say(seen.title + ' is live.', 'See it', forMe(seen.address));
     // No answer says nothing about the page: this computer may have no connection.
     if (now === null ? time < NO_ANSWER : time < PATIENCE) continue;
     return say(now === null ? 'The editor can’t reach your site, so it doesn’t know whether ' + seen.title + ' is there.'

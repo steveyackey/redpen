@@ -301,6 +301,7 @@ priv fn script_in(script: str, ui: Map<str, str>) -> str {
         ("say(last, \"Copy\", \"Copy code\")", "copy copy_code", ""),
         ("say(copy, \"Copied\", \"Copied\")", "copied copied", ""),
         ("say(copy, \"Not copied\", \"Not copied\")", "not_copied not_copied", ""),
+        ("\"Edit this page\"", "edit_page", ""),
         ("\"Results did not load. Press Enter to open the search page.\"", "results_failed", ""),
         ("\"Loading…\"", "loading", ""),
         ("\"Nothing found. Check the spelling or try another word.\"", "nothing_found", ""),

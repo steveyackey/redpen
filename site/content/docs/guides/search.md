@@ -87,7 +87,7 @@ page_script: true
 - **Search** in the header opens a panel. So do {{< kbd >}}/{{< /kbd >}} and {{< kbd >}}Ctrl K{{< /kbd >}} ({{< kbd >}}⌘ K{{< /kbd >}} on a Mac). Results appear as you type, in the same order as on `/search/`.
 - The arrow keys choose a result, {{< kbd >}}Enter{{< /kbd >}} opens it, and {{< kbd >}}Esc{{< /kbd >}} closes the panel. On a phone the panel fills the screen.
 - The browser opens and closes the panel itself, and the field is a normal form. With JavaScript off, {{< kbd >}}Enter{{< /kbd >}} opens `/search/`. In a browser without [popover](https://developer.mozilla.org/en-US/docs/Web/API/Popover_API) support, Search stays a link.
-- Pages load one deferred script of less than 1 KB compressed. The search code (less than 4 KB) and the index load when a reader is about to search.
+- Pages load one deferred script of about 1.3 KB compressed. The search code (less than 4 KB) and the index load when a reader is about to search.
 
 The default theme and new sites include it. In a theme of your own, add two includes to `base.html`, and the button to the header:
 

@@ -48,8 +48,13 @@ To put it online, run the workflow "web editor" on `main`. It needs, once:
 | `signin/git.js` | Passes on what the editor asks GitHub for in Git's own language |
 | `_web/rules.js` | `.gitignore` and `.gitattributes` |
 | `_web/engine.js` | Runs redpen as WebAssembly |
-| `_web/edit.js` | What the editor has more here: the list of branches |
+| `_web/edit.js` | What the editor has more here: the list of branches, and the way back from the site |
 | `_web/index.html`, `_web/start.css`, `_web/start.js` | The page where one signs in and opens a site. Its pen and icon come from `site/static/` |
+
+The link to a live page that the editor shows after Publish ends in `#redpen-edit:` with the repository, the branch, and the
+folder. The page script of the site (`client/loader.js`, with `page_script: true`) keeps that when it comes from this
+address, and from then on shows **Edit this page** in that browser. It leads to `/_web/?repo=…&page=/blog/hello/`, which opens the site
+and the page. Such an address may come from anyone, so it opens things and does nothing else.
 
 What is missing, compared with `redpen edit`:
 

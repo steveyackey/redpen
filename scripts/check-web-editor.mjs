@@ -308,6 +308,18 @@ try {
   const thought = await page.evaluate(async () => { const path = document.querySelector("#where").title, { source } = await (await fetch("/_redpen/api/doc?path=" + encodeURIComponent(path), { headers: { "X-Redpen-Edit": "1" } })).json(); return [path, source.split("---\n").at(-1).trim(), document.querySelector("#notice").hidden]; });
   expect("what New starts has its name and its text", thought.slice(1), ["Before it is gone.", true]);
   await ask("trash", { path: thought[0] });
+  // The link that authors see on their site leads to the page in the editor.
+  const fromSite = (page, more = "") => `${home}/_web/?api=${encodeURIComponent(api)}&repo=me%2Fsite&branch=main&dir=site&page=${encodeURIComponent(page)}${more}`, message = () => page.locator("#said p").textContent();
+  await page.goto(fromSite("/docs/guides/components/")); await page.waitForURL(/_redpen.edit#/);
+  await canvas().locator("main h1, article h1").first().waitFor();
+  expect("the link on the site opens that page", decodeURIComponent(new URL(page.url()).hash), "#" + file);
+  await page.goto(home + "/_web/start.css"); await page.goto(fromSite("/docs/guides/components/")); await page.waitForURL(/_redpen.edit#/);
+  await page.goBack(); await sleep(500);
+  expect("Back leads to where the link was", page.url(), home + "/_web/start.css");
+  for (const wrong of ["/docs/gone/", "//evil.example/", "https://evil.example/docs/", "//", "/_redpen/edit", "/auth/start", "/style.css"]) {
+    await page.goto(fromSite(wrong)); await page.getByText("has no file of its own in me/site (main)").waitFor();
+    expect("a link to no page of the site says so: " + wrong, [(await message()).startsWith("The page " + wrong), new URL(page.url()).pathname, await page.locator("#old").isVisible()], [true, "/_web/", true]);
+  }
   await openPage(file);
   await type(" Written in a browser.");
   await shot("editor");
@@ -918,6 +930,42 @@ try {
     await go(); await putOnline(); await online();
     expect("Publish works with the sign-in", at(file).includes("Signed in."), true);
 
+    const again = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    // The link on the site, when nothing is open in this browser: the site opens by itself.
+    await own("close", { seen: [] });
+    await page.goto(fromSite("/docs/guides/components/")); await page.waitForURL(/_redpen.edit#/);
+    expect("the link on the site opens the site and the page", decodeURIComponent(new URL(page.url()).hash), "#" + file);
+    // With something that is not published, another site doesn't take its place.
+    await save(file, (text) => text + "\nNot yet.\n");
+    await page.goto(fromSite("/docs/").replace("me%2Fsite", "me%2Fanother")); await page.getByText("Press Open to edit /docs/.").waitFor();
+    await again(); await sleep(300);
+    expect("another site that is open stays until somebody presses Open", [new URL(page.url()).pathname, (await message()).startsWith("Press Open to edit /docs/. That closes me/site (main), which is open now.")], ["/_web/", true]);
+    await page.locator("#open button.primary").click(); await page.getByText("that are not published yet. Publish them").waitFor();
+    await sleep(300);
+    expect("a link gives nothing up", [await page.locator("#old h2").textContent(), await page.locator("#old .state").textContent()], ["me/site", "1 file is not published yet."]);
+    // A page that isn't there is said also where the account has something to say.
+    await page.goto(fromSite("/docs/gone/")); await page.locator("#list").waitFor();
+    await page.getByText(/has no file of its own in me.site .main.*This installation has been suspended/).waitFor();
+    // What the address asked for can't be opened. Coming back to the tab then does nothing by itself.
+    await openPage(file); await everything(); await own("close", { seen: [] });
+    const branches = () => git(bare, "branch", "--list"), had = branches();
+    await page.goto(fromSite("/docs/").replace("branch=main", "branch=gone")); await page.getByText("GitHub has no such repository or branch").waitFor();
+    await page.evaluate(() => { document.querySelector("details").open = true; }); await page.locator("[name=branch] option", { hasText: "New branch" }).waitFor({ state: "attached" });
+    await page.selectOption("[name=branch]", { label: "New branch…" }); await page.locator("[name=make]").evaluate((one) => { one.value = "half-typ"; });
+    await again(); await sleep(1000);
+    expect("nothing opens or is made when one comes back to the tab", [new URL(page.url()).pathname, branches() === had], ["/_web/", true]);
+    await page.goto(fromSite("/docs/guides/components/")); await page.waitForURL(/_redpen.edit#/);
+    // And the other way: once the page is on the site, the editor leads there and says from where.
+    let copy = "before";
+    await context.route("https://use-redpen.dev/**", (route) => route.fulfill({ body: copy, contentType: "text/markdown", headers: { "Access-Control-Allow-Origin": "*" } }));
+    await save(file, (text) => text + "\nLive soon.\n");
+    await openPage(file); await go(); await putOnline();
+    await page.getByText("The editor tells you when “Your own components” is on the site.").waitFor();
+    copy = await page.evaluate(() => fetch("/docs/guides/components/index.md").then((one) => one.text()));
+    await page.getByText("“Your own components” is live.").waitFor();
+    expect("the link to the live page brings the way back", await page.locator("#toasts a").getAttribute("href"), "https://use-redpen.dev/docs/guides/components/#redpen-edit:repo=me%2Fsite&branch=main&dir=site");
+    await context.unroute("https://use-redpen.dev/**");
+
     // Each renewal works once, so many at once must share it.
     await ask("publish"); people.clear(); renewals = 0;
     const five = await page.evaluate(() => Promise.all(Array.from({ length: 5 }, () => fetch("/_web/api/branches", { headers: { "X-Redpen-Edit": "1" } }).then((one) => one.status))));
@@ -1024,7 +1072,7 @@ try {
     await page.locator("#list li").waitFor();
     expect("and a repository that they add on GitHub", await listed(), ["you/first"]);
     await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}&repo=you%2Fsecond&dir=docs`);
-    const cannot = page.getByText("redpen can’t open you/second."), again = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    const cannot = page.getByText("redpen can’t open you/second.");
     await cannot.waitFor();
     expect("another one is not chosen in its place", await page.locator("#list [name=repo]:checked").count(), 0);
     await again(); await sleep(300);
@@ -1043,6 +1091,39 @@ try {
       await page.getByText("The sign-in does not work now: CLIENT_ID or CLIENT_SECRET is not set.").waitFor();
       console.log("ok   it says so without the " + name + " (F4)");
     }
+  }
+  // ---- On the site itself: the page script shows the link, and only to who came from the editor ----------
+  {
+    const there = "https://blog.example", editor = "https://edit.use-redpen.dev";
+    const make = (name, at, more = "", german) => {
+      const dir = path.join(work, name);
+      execFileSync(redpen, ["new", dir], { stdio: "ignore" });
+      fs.writeFileSync(path.join(dir, "site.yaml"), fs.readFileSync(path.join(dir, "site.yaml"), "utf8").replace("page_script: false", "page_script: true").replace("https://example.com", there + at) + more);
+      if (german) { fs.mkdirSync(path.join(dir, "content/translations/de/pages"), { recursive: true }); fs.writeFileSync(path.join(dir, "content/translations/de/pages/about.md"), german); }
+      execFileSync(redpen, ["build", dir, "-o", path.join(work, "there", at)], { stdio: "ignore" });
+    };
+    make("first", "/", "\nlanguages: [en, de]\n", "---\ntitle: Über\n---\n\nHallo.\n"); make("second", "/second");
+    await context.route(there + "/**", (route) => { const name = path.join(work, "there", new URL(route.request().url()).pathname.replace(/\/$/, "/index.html")); return fs.existsSync(name) ? route.fulfill({ path: name, contentType: TYPES[path.extname(name)] }) : route.fulfill({ status: 404 }); });
+    const leads = (origin) => context.route(origin + "/**", (route) => route.fulfill({ contentType: "text/html", body: `<a href="${there}/blog/hello-world/#redpen-edit:repo=me%2Fsite&branch=main">See it</a>` }));
+    await leads(editor); await leads("https://other.example");
+    const link = page.locator(`a[href^="${editor}"]`), kept = () => page.evaluate(() => Object.keys(localStorage)), look = async (at) => { await page.goto(there + at); await page.waitForLoadState(); };
+    await look("/blog/hello-world/");
+    expect("readers see no link, and nothing is stored", [await link.count(), await kept()], [0, []]);
+    await page.goto("https://other.example/"); await page.getByText("See it").click(); await page.waitForURL(there + "/**"); await page.waitForLoadState();
+    expect("another website can't switch it on", [await link.count(), await kept()], [0, []]);
+    await page.goto(editor + "/"); await page.getByText("See it").click(); await link.waitFor();
+    expect("who comes from the editor gets it, with a clean address", [await link.textContent(), await link.getAttribute("href"), page.url()], ["Edit this page", `${editor}/_web/?repo=me%2Fsite&branch=main&page=%2Fblog%2Fhello-world%2F`, there + "/blog/hello-world/"]);
+    for (const width of [390, 1280]) { await page.setViewportSize({ width, height: 860 }); await shot("edit-link-" + width); }
+    await look("/about/");
+    expect("and on the other pages from then on", (await link.getAttribute("href")).endsWith("&page=%2Fabout%2F"), true);
+    await look("/de/about/");
+    expect("also in another language, in its words", await link.textContent(), "Diese Seite bearbeiten");
+    await look("/blog/");
+    expect("but not on a list, which has no file", await link.count(), 0);
+    await look("/second/about/");
+    expect("and not on another site at the same address", [await page.locator("h1").count(), await link.count()], [1, 0]);
+    await page.goto("about:blank"); await look("/about/#redpen-edit:"); await look("/blog/hello-world/");
+    expect("it can be taken away again", await link.count(), 0);
   }
   expect("no error in the page", errors, []);
 } catch (error) { failed++; console.log("FAIL", String(error.stack).slice(0, 900), errors, await page?.evaluate(() => document.querySelector("#said p, #status")?.textContent).catch(() => "")); await shot("failed"); }
