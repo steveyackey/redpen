@@ -77,6 +77,8 @@ try {
   await click(button("Dark", "#dialog"));
   expect("or when somebody says so", await ground(), "rgb(22, 22, 30)");
   await click(button("Nord", "#dialog"));
+  const card = await run('return getComputedStyle([...document.querySelectorAll("#dialog .themes button")].at(-1).querySelector("i")).backgroundColor');
+  expect("the card of your own shows what it would begin with", card, "rgb(46, 52, 64)");
   expect("another theme stays dark", await ground(), "rgb(46, 52, 64)");
   await click(button("Tokyo Night", "#dialog"));
   // The dialog begins on the chosen one, and that shows.

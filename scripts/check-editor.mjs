@@ -88,6 +88,9 @@ try {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
       await set(list && width > 760, false);
       note(width, "a draft, with fingers", await measure());
+      await run('document.getElementById("publish").classList.add("over")');
+      note(width, "published, with fingers", await measure());
+      await run('document.getElementById("publish").classList.remove("over")');
     }
     await send("Emulation.setTouchEmulationEnabled", { enabled: false });
   }

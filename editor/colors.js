@@ -132,7 +132,9 @@ function colorsDialog() {
     for (const [button, theme] of themes) button.setAttribute('aria-pressed', String(isOwn() ? theme === null : theme === chosenColors.theme));
     for (const [button, value] of modes) button.setAttribute('aria-pressed', String(value === mode));
     [own.hidden, light.hidden] = [!isOwn(), isOwn()];
-    if (isOwn()) paint(themes.at(-1)[0], colorsOf(chosenColors));
+    // What a click on it would give.
+    if (!isOwn()) start();
+    paint(themes.at(-1)[0], colorsOf([back.value, accent.value]));
   };
   const shown = (name) => {
     // The browser turns names and light-dark() into numbers.
@@ -164,11 +166,10 @@ function colorsDialog() {
   const plain = getComputedStyle(document.documentElement);
   const redpen = ['chrome', 'surface', 'line', 'text', 'muted', 'accent', 'accent-fill', 'accent-soft'].map((name) => ['--' + name, plain.getPropertyValue('--' + name)]);
   document.documentElement.style.cssText = covering;
-  start();
   const themes = [
     theme('Redpen', '', redpen),
     ...Object.keys(THEMES).map((name) => theme(name, name, colorsOf({ theme: name }))),
-    theme('Your own', null, colorsOf([back.value, accent.value]))];
+    theme('Your own', null, [])];
   const modes = [['Like this computer', ''], ['Light', 'light'], ['Dark', 'dark']].map(([label, value]) => [h('button', { onclick: () => choose({ theme: chosenColors.theme, mode: value }) }, label), value]);
   const light = h('div', { className: 'segments', role: 'group', 'aria-label': 'Light or dark' }, modes.map(([button]) => button));
   dialog.className = 'wide';

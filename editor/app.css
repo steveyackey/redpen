@@ -433,7 +433,7 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   #view svg { display: block; }
 }
 /* A tablet with the list open has no more room for the bar than a phone. */
-@media (max-width: 900px) and (pointer: coarse) { #redo, #bar:has(#publish:not([hidden], .over)) #view { display: none; } }
+@media (max-width: 900px) and (pointer: coarse) { #redo, #publish.over, #bar:has(#publish:not([hidden], .over)) #view { display: none; } }
 @media (prefers-reduced-motion: no-preference) {
   button, .page { transition: background-color .12s; }
   #menu:not([hidden]), #tools:not([hidden]) { animation: appear .1s ease-out; }
