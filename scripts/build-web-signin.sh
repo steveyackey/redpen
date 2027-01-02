@@ -25,5 +25,5 @@ trap 'rm -rf "$TMP"' EXIT
 git -C "$TMP" init -q
 git -C "$TMP" fetch -q --depth 1 https://github.com/anomalyco/blood-web.git "$REV"
 git -C "$TMP" show FETCH_HEAD:js/blood-worker.min.js > "$OUT/blood-worker.min.js"
-cp worker.js wrangler.toml "$OUT"
+cp worker.js git.js wrangler.toml "$OUT"
 printf 'the sign-in is in %s\n' "$OUT"

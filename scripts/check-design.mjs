@@ -41,7 +41,7 @@ function styles(name, css) {
 }
 if (wanted("styles")) {
   const read = (file) => fs.readFileSync(path.join(repo, file), "utf8");
-  for (const file of ["theme/static/style.css", "site/static/style.css", "editor/app.css"]) styles(file, read(file));
+  for (const file of ["theme/static/style.css", "site/static/style.css", "editor/app.css", "web/_web/start.css"]) styles(file, read(file));
 }
 
 const report = () => {

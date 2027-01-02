@@ -8,6 +8,7 @@ on:
       - web/**
       - editor/**
       - src/web_editor*.blood
+      - src/git_pack*.blood
       - src/serve.blood
       - src/editor*.blood
       - src/doc_changes.blood
@@ -16,6 +17,9 @@ on:
       - scripts/build-web-signin.sh
       - scripts/check-web-editor.mjs
       - scripts/browser.mjs
+      - scripts/design-audit.js
+      - site/static/pen.svg
+      - site/static/favicon.svg
       - .github/workflows/web-editor.yml
       - package.blood
       - flake.lock
@@ -26,8 +30,9 @@ on:
 permissions:
   contents: read
 
+# A newer run replaces an older one, but each push to main keeps its own: a canceled run marks the commit as failed.
 concurrency:
-  group: web-editor-${{ github.ref }}
+  group: web-editor-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:

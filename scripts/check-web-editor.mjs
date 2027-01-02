@@ -7,6 +7,8 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import { Readable } from "node:stream";
+import { git as throughGit } from "../web/signin/git.js";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { freePort, sleep, workspace } from "./browser.mjs";
@@ -101,12 +103,12 @@ git(other, "checkout", "-q", "-b", "main"); git(other, "add", "-A"); git(other, 
 git(other, "push", "-q", "origin", "main:refs/heads/new-look");
 
 /** What happens to the next request that fits: `before` runs first, `lose` breaks the connection after the work, `drop` gets it in the place of GitHub, `refuse` answers. */
-let trap = null, offline = false, down = false;
+let trap = null, offline = false, down = false, packs = "", server = true;
 const calls = [];
 /** Break the connection. In Playwright's WebKit for Linux its network process sometimes crashes from that, so there it is an answer that means the same. */
-const cut = (req, res) => { if (engine !== "webkit") return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
+const cut = (req, res, begun) => { if (engine !== "webkit" || begun) return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
 /** GitHub's side of signing in: who may come in next, and the tokens that count now. */
-const people = new Map(), letIn = { me: ["me/site", "me/only-read", "me/another"], you: [] };
+const people = new Map(), letIn = { me: ["me/another", "me/only-read", "me/site"], you: [] };
 let visitor = "me", renewals = 0, live = "", count = 0;
 function login(req, send, body) {
   const url = new URL(req.url, "http://x"), form = new URLSearchParams(body);
@@ -124,6 +126,27 @@ function login(req, send, body) {
   live = `r${count}-${who}`; people.set("Bearer " + token, who);
   send(200, { access_token: token, expires_in: 28800, refresh_token: live });
 }
+/** GitHub's side of Git's own language, which Git answers here too. `packs` says what goes wrong. */
+function gitItself(req, res, body) {
+  calls.push("git " + req.url);
+  const token = Buffer.from(req.headers.authorization?.replace("Basic ", "") ?? "", "base64").toString().replace("x-access-token:", "Bearer "), type = { "Content-Type": "application/x-git-upload-pack-result" };
+  seen = req.headers;
+  if (packs === "old") { packs = ""; people.clear(); }
+  if (packs === "ended" || token !== "Bearer good" && !people.has(token)) { res.writeHead(401, { "WWW-Authenticate": "Basic" }); return res.end("Bad credentials"); }
+  if (packs === "down") { res.writeHead(502); return res.end(); }
+  if (packs === "busy") { res.writeHead(429); return res.end("Too many requests"); }
+  if (packs === "closed") { res.writeHead(403); return res.end("The organization closed this to apps."); }
+  if (packs === "moved") { res.writeHead(301, { Location: "https://example.com/" }); return res.end(); }
+  if (packs === "unknown") body = Buffer.from(body.toString().replace(/want \w{40}/, "want " + "1".repeat(40)));
+  if (packs === "fewer") body = Buffer.from(body.toString().replace(/0032want \w{40}\n/, ""));
+  const made = spawnSync("git", ["-c", "uploadpack.allowAnySHA1InWant=true", "upload-pack", "--stateless-rpc", bare], { env: { ...process.env, GIT_PROTOCOL: req.headers["git-protocol"] }, input: body, maxBuffer: 1e9 }).stdout;
+  if (packs === "damaged") made[made.length >> 1] ^= 255;
+  res.writeHead(200, type);
+  if (packs === "cut") return res.write(made.subarray(0, made.length >> 1), () => cut(req, res, true));
+  if (packs === "silent") return res.write(made.subarray(0, made.length >> 1));
+  res.end(made);
+}
+let seen = null;
 const github = http.createServer(async (req, res) => {
   const send = (status, body, type = "application/json") => { if (send.lost) return cut(req, res); res.writeHead(status, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH", "Content-Type": type }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
   send.to = (address) => { res.writeHead(302, { Location: address }); res.end(); };
@@ -131,6 +154,7 @@ const github = http.createServer(async (req, res) => {
   const parts = []; for await (const part of req) parts.push(part);
   if (offline) return cut(req, res);
   if (req.url.startsWith("/login/")) return login(req, send, Buffer.concat(parts).toString());
+  if (req.url.endsWith("/git-upload-pack")) return gitItself(req, res, Buffer.concat(parts));
   const body = parts.length ? JSON.parse(Buffer.concat(parts)) : null;
   const url = new URL(req.url, "http://x"), at = url.pathname.replace("/repos/me/site", "");
   calls.push(req.method + " " + at);
@@ -138,9 +162,10 @@ const github = http.createServer(async (req, res) => {
   if (mine) { trap = null; await mine.before?.(); if (mine.drop) { mine.drop(body); return send(502, {}); } if (mine.refuse) return send(...mine.refuse); if (mine.lose) send.lost = true; }
   const who = req.headers.authorization === "Bearer good" ? "me" : people.get(req.headers.authorization);
   if (!who) return send(401, { message: "Bad credentials" });
+  if (at === "/user") return send(200, { login: who, avatar_url: null });
   if (at === "/user/installations") return send(200, { installations: [{ id: 7, account: { login: "me" } }, { id: 8, account: { login: "closed" } }] });
   if (at.startsWith("/user/installations/8/")) return send(403, { message: "This installation has been suspended" });
-  if (at.startsWith("/user/installations/")) return send(200, { repositories: (letIn[who] ?? []).map((full_name) => ({ full_name, permissions: { push: full_name !== "me/only-read" } })) });
+  if (at.startsWith("/user/installations/")) return send(200, { repositories: (letIn[who] ?? []).map((full_name) => ({ full_name, private: full_name === "me/site", pushed_at: full_name === "me/site" ? "2026-12-01T00:00:00Z" : "2020-01-01T00:00:00Z", permissions: { push: full_name !== "me/only-read" } })) });
   const env = { ...process.env, GIT_INDEX_FILE: path.join(work, "index" + calls.length), GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@t" };
   const run = (args, input) => execFileSync("git", args, { cwd: bare, env, input, maxBuffer: 1e9, stdio: ["pipe", "pipe", "ignore"] });
   const line = (...all) => run(...all).toString().trim();
@@ -169,7 +194,7 @@ const github = http.createServer(async (req, res) => {
   } catch { }
   send(404, { message: "Not Found" });
 });
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
+const TYPES = { ".html": "text/html", ".css": "text/css", ".svg": "image/svg+xml", ".js": "text/javascript", ".wasm": "application/wasm" };
 /** The Worker with the sign-in and the editor's files, once it runs, and answers of it that are held back. */
 let signin = null, options, holdBack = {};
 /** What `_headers` says, and a script that somebody adds to the page on the way, as Cloudflare does with its statistics. */
@@ -180,12 +205,20 @@ const host = http.createServer(async (req, res) => {
   if (signin) {
     // The browser is on http here, and Safari keeps no Secure cookies then.
     const plain = (text) => text.replaceAll("__Host-", "").replaceAll(" Secure;", "");
-    const reply = await signin.dispatchFetch("https://" + req.headers.host + req.url, { method: req.method, redirect: "manual", headers: { ...req.headers, cookie: (req.headers.cookie ?? "").replace(/redpen-/g, "__Host-redpen-") } });
+    const reply = await signin.dispatchFetch("https://" + req.headers.host + req.url, { method: req.method, redirect: "manual", ...req.method === "POST" && { body: Readable.toWeb(req), duplex: "half" }, headers: { ...req.headers, cookie: (req.headers.cookie ?? "").replace(/redpen-/g, "__Host-redpen-") } });
     const bytes = Buffer.from(await reply.arrayBuffer());
     await holdBack[req.url]?.();
     const { "content-length": _, ...given } = Object.fromEntries(reply.headers);
     res.writeHead(reply.status, { ...given, ...(req.url.startsWith("/auth/") ? {} : sure), "set-cookie": reply.headers.getSetCookie().map(plain) });
     return res.end(added(bytes, given["content-type"]));
+  }
+  if (packs === "full" && req.url.startsWith("/auth/git/")) { calls.push("git"); res.writeHead(429); return res.end("error code: 1027"); }
+  if (!server && req.method === "POST") { res.writeHead(501); return res.end(); }
+  if (server && req.url.startsWith("/auth/git/")) {
+    const reply = await throughGit(new Request("https://edit.example" + req.url, { method: req.method, headers: Object.entries(req.headers).filter(([name]) => !/^(host|connection|content-length)$/.test(name)), body: req.method === "POST" ? Readable.toWeb(req) : undefined, duplex: "half" }), { GITHUB: api });
+    res.writeHead(reply.status, Object.fromEntries(reply.headers));
+    try { for await (const part of reply.body) res.write(part); res.end(); } catch { req.socket.destroy(); }
+    return;
   }
   const name = path.join(app, new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html"));
   if (!fs.existsSync(name)) { res.writeHead(404); return res.end(); }
@@ -203,6 +236,13 @@ const launch = async () => {
   page = await context.newPage();
   page.setDefaultTimeout(15000);
   page.on("pageerror", (error) => { if (!/access control|NetworkError|Failed to fetch|Load failed/.test(error)) errors.push(String(error.stack ?? error)); });
+};
+/** The rules of docs/design.md, in a narrow window and in a wide one. */
+const audit = fs.readFileSync(path.join(import.meta.dirname, "design-audit.js"), "utf8").replace(/^\/\/.*\n/, "");
+const looks = async (name) => {
+  const problems = [];
+  for (const width of [320, 1280]) { await page.setViewportSize({ width, height: 860 }); problems.push(...await page.evaluate(`(${audit})({ editor: true })`)); await shot(`${name}-${width}`); }
+  expect("the page follows the design rules: " + name, problems, []);
 };
 const shot = (name) => shots && page?.screenshot({ path: path.join(shots, name + ".png") });
 const sign = async (token, dir = "site") => {
@@ -342,7 +382,7 @@ try {
   await save(file, (text) => text + "\nOops, secret.\n");
   await ask("new", { kind: "page", title: "Early" });
   const last = await publish();
-  trap = { on: /^PATCH/, lose: true, before: () => { setTimeout(() => { offline = true; }); } };
+  trap = { on: /^PATCH/, lose: true, before: () => { offline = true; } };
   const unsure = (await publish({ token: last.token })).end;
   await save(file, () => before + "\n");
   await ask("trash", { path: "content/pages/early.md" });
@@ -438,7 +478,7 @@ try {
     await everything();
     await save(file, (text) => text + "\nLost one.\n");
     const { token } = await publish();
-    trap = { on: /^PATCH/, lose: true, before: () => { setTimeout(() => { offline = true; }); } };
+    trap = { on: /^PATCH/, lose: true, before: () => { offline = true; } };
     await publish({ token });
     offline = false;
     theirs(index, (text) => text + "\nBeside it.\n");
@@ -492,7 +532,7 @@ try {
   for (const [what, lost] of [["the last answer is lost", false], ["GitHub is away after the last step", true]]) {
     await save(file, (text) => text + "\nLost " + lost + ".\n");
     const before = log().length, { token } = await publish();
-    trap = { on: /^PATCH/, lose: true, before: () => { if (lost) setTimeout(() => { offline = true; }); } };
+    trap = { on: /^PATCH/, lose: true, before: () => { if (lost) offline = true; } };
     const ends = [(await publish({ token })).end];
     offline = false;
     if (lost) { await save(file, (text) => text + "\nAnd more.\n"); ends.push((await publish({ token: (await publish()).token })).end); }
@@ -536,7 +576,11 @@ try {
   await page.getByText("that are not published yet").waitFor();
   await page.goto(home + "/_web/");
   await page.getByText("2 files are not published yet.").waitFor();
-  await page.click("#old button"); await page.click("#old button");
+  // Who clicks twice has not read the question.
+  await page.dblclick("#close"); await sleep(1000);
+  expect("a double click gives nothing up", [await page.locator("#old .state").textContent(), (await ask("publish", {})).result.files.length], ["2 files are not published yet.", 1]);
+  if (await page.locator("#close").isVisible()) await page.click("#close");
+  await page.click("#keep"); await page.click("#close"); await page.click("#really");
   await page.locator("#old").waitFor({ state: "hidden" });
   await sign("good"); await page.waitForURL("**/_redpen/edit*");
   await page.locator("#branch + select option", { hasText: "new-look" }).waitFor({ state: "attached" });
@@ -571,13 +615,61 @@ try {
     await view.goto(home + where);
     expect("no script runs that was added on the way: " + where + " (N3)", [(await view.content()).includes("dataset.added"), await view.evaluate(() => document.documentElement.dataset.added ?? null)], [true, null]);
   }
+  // The plain address is that of the editor, and its own pages still lead to the home page of the site.
+  await view.goto("about:blank"); await view.goto(home + "/"); await view.locator("#site-title").waitFor();
+  const [front] = await Promise.all([context.waitForEvent("page"), view.click("#site-title")]);
+  await front.waitForLoadState(); const landed = new URL(front.url()).pathname; await front.reload();
+  expect("the plain address opens the editor, and the name of the site its home page", [new URL(view.url()).pathname, landed, new URL(front.url()).pathname], ["/_redpen/edit", "/", "/"]);
+  await front.close();
   expect("Cloudflare is told to add none", /no-transform/.test(sure["cache-control"]), true);
   expect("nothing answers without the header (N4)", await page.evaluate(async () => [(await fetch("/_web/api/place")).status, (await fetch("/_redpen/api/publish", { method: "POST", body: "{}" })).status]), [403, 403]);
+
+  // Many files in one answer of Git, and one by one where the editor has no server of its own.
+  const posts = Number(process.env.POSTS ?? 300), odd = { "latin.txt": Buffer.from("caf\xe9", "latin1"), "mark.txt": Buffer.from("\uFEFFmark"), "lines.txt": Buffer.from("a\r\nb\r\n"), "empty.txt": Buffer.alloc(0), "bytes.txt": Buffer.from([1, 0, 2]), "long.txt": Buffer.from("0123456789".repeat(60000)) };
+  git(other, "checkout", "-q", "-B", "large", "origin/main");
+  fs.mkdirSync(inSite("content/posts"), { recursive: true });
+  for (let i = 0; i < posts; i++) fs.writeFileSync(inSite(`content/posts/many-${i}.md`), `---\ntitle: Post ${i}\ndescription: Number ${i}.\ndate: 2026-01-0${1 + i % 9}\n---\n\n` + `Words of post ${i} with **bold** ones. `.repeat(40) + "\n");
+  for (const [name, bytes] of Object.entries(odd)) fs.writeFileSync(inSite("static/" + name), bytes);
+  const texts = Object.fromEntries(Array.from({ length: posts }, (_, i) => [`content/posts/many-${i}.md`, fs.readFileSync(inSite(`content/posts/many-${i}.md`), "utf8")]));
+  git(other, "add", "-A"); git(other, "commit", "-qm", "many"); git(other, "push", "-q", "-f", "origin", "large"); git(other, "checkout", "-q", "main");
+  const change = async (branch) => page.evaluate(async (branch) => { const from = performance.now(), reply = await fetch("/_web/api/branch", { method: "POST", headers: { "X-Redpen-Edit": "1" }, body: JSON.stringify({ branch }) }); return [reply.status, performance.now() - from, (await reply.json()).error]; }, branch);
+  const forget = () => page.evaluate(() => new Promise((done) => { const ask = indexedDB.open("redpen-editor"); ask.onsuccess = () => { const change = ask.result.transaction("kept", "readwrite"); change.objectStore("kept").delete(IDBKeyRange.bound("blob:", "blob;")); change.oncomplete = () => { ask.result.close(); done(); }; }; }));
+  const counted = () => [calls.filter((one) => one.startsWith("git")).length, calls.filter((one) => one.startsWith("GET /git/blobs/")).length];
+  await page.goto(home + "/_web/"); await everything();
+  // The person reads what went wrong, what is open stays, and no flood of single requests follows. A few files, such as
+  // `.gitignore`, are asked for by themselves.
+  for (const [mode, words] of [["down", "GitHub does not answer"], ["cut", "GitHub does not answer"], ["silent", "GitHub does not answer"], ["moved", "another name or owner now"], ["full", "The editor’s own server does not work now (error 429)"], ["busy", "Try again in a few minutes"], ["ended", "does not accept the access token"],
+    ["closed", "GitHub refused this: The organization closed this to apps."], ["unknown", "GitHub refused this: upload-pack: not our ref"], ["fewer", "did not send the files as it has them"], ["damaged", "did not send the files as it has them"]]) {
+    await forget(); calls.length = 0; packs = mode;
+    const [status, , why] = await change("large");
+    packs = "";
+    expect("many files at once, " + mode, [status, why.includes(words) || why, counted()[0], counted()[1] < 4, (await publish()).files], [409, true, 1, true, []]);
+  }
+  for (const mode of ["", "no server"]) {
+    await change("main"); await forget();
+    calls.length = 0; server = !mode;
+    const [status, took] = await change("large"), [many, single] = counted();
+    server = true;
+    const wrong = await page.evaluate(async ([odd, posts]) => {
+      const wrong = [];
+      for (const [name, bytes] of Object.entries(odd)) if (String(new Uint8Array(await (await fetch("/" + name)).arrayBuffer())) !== String(bytes)) wrong.push(name);
+      for (const [path, text] of Object.entries(posts)) if ((await (await fetch("/_redpen/api/doc?path=" + path, { headers: { "X-Redpen-Edit": "1" } })).json()).source !== text) wrong.push(path);
+      return wrong;
+    }, [Object.fromEntries(Object.entries(odd).map(([name, bytes]) => [name, [...bytes]])), texts]);
+    console.log(`     opening ${posts} posts more took ${Math.round(took)} ms, ${many} requests for many files and ${single} for one`);
+    expect("many files are the ones at GitHub" + (mode && ", also one by one"), [status, wrong, (await publish()).files, mode ? many === 0 : many === 1 && single < 4], [200, [], [], true]);
+  }
+  git(other, "checkout", "-q", "-B", "like-a-mark", "origin/large"); fs.writeFileSync(inSite("static/x.txt"), "redpen: this file is at GitHub, as " + "a".repeat(40));
+  git(other, "add", "-A"); git(other, "commit", "-qm", "x"); git(other, "push", "-q", "-f", "origin", "like-a-mark"); git(other, "checkout", "-q", "main");
+  await forget();
+  expect("a file that looks like what stands for a picture here keeps no site from opening", (await change("like-a-mark"))[0], 200);
+  expect("GitHub gets nothing that it does not need", [Object.keys(seen).filter((name) => /cookie|redpen|origin|referer/.test(name)), seen["git-protocol"]], [[], "version=2"]);
+  await change("main");
 
   // Signing in, with the Worker as Cloudflare runs it, in a browser that knows nothing yet.
   if (process.env.SIGNIN) {
     const { Miniflare } = createRequire(import.meta.url)(path.resolve(process.env.MINIFLARE)), from = path.resolve(process.env.SIGNIN), part = (type, name) => ({ type, path: name, contents: fs.readFileSync(path.join(from, name), type === "ESModule" ? "utf8" : null) });
-    options = { modules: [part("ESModule", "worker.js"), part("ESModule", "blood-worker.min.js"), part("CompiledWasm", "signin.wasm")], compatibilityDate: "2026-06-01", bindings: { CLIENT_ID: "Iv1", CLIENT_SECRET: "s3cr&t", APP: "redpen-test", GITHUB: api },
+    options = { modules: [part("ESModule", "worker.js"), part("ESModule", "git.js"), part("ESModule", "blood-worker.min.js"), part("CompiledWasm", "signin.wasm")], compatibilityDate: "2026-06-01", bindings: { CLIENT_ID: "Iv1", CLIENT_SECRET: "s3cr&t", APP: "redpen-test", GITHUB: api },
       // As wrangler.toml says.
       assets: { directory: app, binding: "ASSETS", routerConfig: { has_user_worker: true, static_routing: { user_worker: ["/auth/*"] } }, assetConfig: {} } };
     signin = new Miniflare(options);
@@ -593,6 +685,9 @@ try {
     expect("another website gets no token, and signs nobody out", [(await server("token", { method: "POST", headers: mine }))[0], (await server("out", { method: "POST", headers: mine })).filter((_, i) => i !== 1)], [403, [403, []]]);
     expect("and no method but POST", (await server("token", { headers: { ...mine, "x-redpen-edit": "1" } }))[0], 404);
     const given = await server("token", { method: "POST", headers: { ...mine, "x-redpen-edit": "1" } });
+    const passed = async (where, method = "POST", headers = { "x-redpen-edit": "1", authorization: "Bearer ghu_old" }) => { calls.length = 0; return [(await server("git/" + where, { method, headers: { ...mine, ...headers }, ...method === "POST" && { body: "0000" } }))[0], calls.length]; };
+    expect("another website gets no files through the Worker, and nobody anything but reading (N4)", [await passed("me/site", "POST", {}), await passed("me/site", "GET"), await passed("me/site.git/git-receive-pack"), await passed("me/..%2f..%2flogin"), await passed("me"), await passed("me/site", "POST", { "x-redpen-edit": "1", authorization: "" })], [[403, 0], [403, 0], [404, 0], [404, 0], [404, 0], [401, 0]]);
+    expect("and GitHub gets no cookie of the sign-in (N2)", [await passed("me/site"), "cookie" in seen], [[401, 1], false]);
     expect("the editor does, and the cookie moves on", [JSON.parse(given[1]).token, given[2][0].startsWith(mine.cookie)], ["ghu_2", false]);
     offline = true;
     const away = await server("token", { method: "POST", headers: { cookie: given[2][0].split(";")[0], "x-redpen-edit": "1" } });
@@ -608,18 +703,49 @@ try {
 
     await context.close(); fs.rmSync(profile, { recursive: true, force: true }); await launch();
     const enter = async () => { await page.getByRole("button", { name: "Sign in with GitHub" }).click(); await page.waitForURL("**/_web/**"); };
-    const visible = (what) => page.locator(what).isVisible();
+    const visible = (what) => page.locator(what).isVisible(), listed = () => page.locator("#list [name=repo]").evaluateAll((all) => all.map((one) => one.value));
+    const NONE = "None yet. Choose at GitHub which repositories redpen can open, and come back.";
     await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}&repo=me%2Fsite&dir=site`);
     await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
-    await shot("signin");
+    for (const colorScheme of ["dark", "light"]) { await page.emulateMedia({ colorScheme, reducedMotion: "reduce" }); await looks("signin-" + colorScheme); }
     expect("without a sign-in there is only its button", [await visible("form"), await visible("#token"), await visible("#out")], [false, false, false]);
     visitor = ""; await enter();
     await page.getByText("You did not let redpen in at GitHub").waitFor();
     visitor = "me"; await enter();
-    await page.locator("select[name=repo]").waitFor();
+    await page.locator("#list").waitFor();
     await shot("signed-in");
-    expect("an organization that closed itself to redpen is named, and hides nothing else", await page.locator("[role=status]").textContent(), "GitHub does not show what closed has: This installation has been suspended");
-    expect("then a list of what may be changed, with what the address asked for", [await page.locator("[name=repo] option").allTextContents(), await page.inputValue("[name=repo]"), await page.inputValue("[name=dir]"), await visible("#token"), await page.locator("#more a").getAttribute("href"), new URL(page.url()).search.includes("signin")], [["Choose one", "me/another", "me/site"], "me/site", "site", false, "https://github.com/apps/redpen-test/installations/new", false]);
+    expect("an organization that closed itself to redpen is named, and hides nothing else", await page.locator("[role=status]").textContent(), "GitHub does not show what closed has: This installation has been suspended.");
+    expect("then a list of what may be changed, with what the address asked for", [await listed(), await page.inputValue("#list :checked"), await page.inputValue("[name=dir]"), await visible("#token"), await page.locator("#more").getAttribute("href"), new URL(page.url()).search.includes("signin")], [["me/site", "me/another"], "me/site", "site", false, "https://github.com/apps/redpen-test/installations/new", false]);
+    expect("who is signed in is shown", await page.locator("#who").textContent(), "me");
+
+    // Choosing one in a long list, as on a phone and with the keyboard.
+    letIn.me.push(...Array.from({ length: 8 }, (_, i) => "team-with-a-long-name/website-number-" + i));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.locator("#find").waitFor();
+    expect("what was chosen stays while the list grows", [(await listed()).length, await page.inputValue("#list :checked"), await page.inputValue("[name=dir]")], [10, "me/site", "site"]);
+    const shown = () => page.locator("#list li:visible b").allTextContents();
+    // Somebody pushes, or adds a repository, while this person writes.
+    await page.evaluate(() => { document.querySelector("details").open = true; }); await page.fill("[name=branch]", "new-");
+    letIn.me.push("me/more"); await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.locator("#list [value='me/more']").waitFor(); await page.keyboard.type("look");
+    expect("who writes goes on while the list changes", await page.inputValue("[name=branch]"), "new-look");
+    await page.fill("#find", "me/site"); await page.press("#find", "Enter");
+    expect("Enter keeps the chosen one when it fits", [await page.inputValue("#list :checked"), await page.inputValue("[name=branch]")], ["me/site", "new-look"]);
+    await page.fill("#find", "team 5");
+    expect("the words of a search may be anywhere, and the chosen one stays", await shown(), ["site", "website-number-5"]);
+    await page.press("#find", "Enter");
+    expect("Enter chooses what was found, and opens nothing", [await page.inputValue("#list :checked"), await page.inputValue("[name=dir]"), new URL(page.url()).pathname], ["team-with-a-long-name/website-number-5", "", "/_web/"]);
+    await page.fill("#find", "nowhere");
+    await page.getByText("No repository has “nowhere” in its name.").waitFor();
+    await page.fill("#find", "");
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      await looks("list-" + colorScheme);
+    }
+    await page.emulateMedia({ colorScheme: null }); await page.setViewportSize({ width: 1280, height: 860 });
+    letIn.me.length = 3;
+    await page.locator("#list [value='me/site']").check();
+    await page.evaluate(() => { document.querySelector("details").open = true; }); await page.fill("[name=dir]", "site");
     await page.click("form button"); await page.waitForURL("**/_redpen/edit*");
     await openPage(file); await type(" Signed in.");
     await go(); await putOnline(); await online();
@@ -635,6 +761,9 @@ try {
     await save(file, (text) => text + "\nNext day.\n");
     await openPage(file); await ask("publish");
     expect("and a Publish goes on with a new one", [(await everything())[1], at(file).includes("Next day."), renewals], ["online", true, 1]);
+    await forget(); renewals = 0; calls.length = 0; packs = "old";
+    expect("and so does loading many files", [(await change("large"))[0], renewals, counted()[0]], [200, 1, 2]);
+    await change("main"); await openPage(file);
     people.clear();
     trap = { on: /^PATCH/, before: () => { people.clear(); } };
     const commits = log().length;
@@ -647,30 +776,30 @@ try {
     const gone = await publish({ token: (await publish()).token });
     expect("a sign-in that is over says so, and the text stays", [gone.end, gone.why.includes("Sign in again"), (await publish()).files.map((one) => one.path)], ["failed", true, [file]]);
     await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}`);
-    await enter(); await page.locator("select[name=repo]").waitFor();
+    await enter(); await page.locator("#list").waitFor();
     expect("after signing in again it goes online", (await everything())[1], "online");
 
     // The first page, when GitHub or the sign-in is away, and when the sign-in is over.
     const first = async () => { await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}`); }, buttons = async () => { await sleep(100); return (await page.locator("button:visible").allTextContents()).filter((one) => one !== "Close it"); };
     offline = true; await first();
     await page.getByText("GitHub does not answer").waitFor();
-    expect("when GitHub is away, one can try again or sign out (F1)", await buttons(), ["Try again", "Sign out"]);
+    expect("when GitHub is away, one can try again or sign out (F1)", await buttons(), ["Sign out", "Try again"]);
     offline = false; await page.getByRole("button", { name: "Try again" }).click();
-    await page.locator("select[name=repo]").waitFor();
+    await page.locator("#list").waitFor();
     people.clear(); live = "gone"; await first();
     await page.getByText("Your sign-in with GitHub has ended").waitFor();
     expect("when the sign-in is over, its button is there (F2)", await buttons(), ["Sign in with GitHub"]);
-    await enter(); await page.locator("select[name=repo]").waitFor();
+    await enter(); await page.locator("#list").waitFor();
 
     down = true; await first();
     await page.getByText(engine === "webkit" ? "The sign-in does not work now: error 502" : "The sign-in does not answer").waitFor();
     down = false; await page.getByRole("button", { name: "Try again" }).click();
-    await page.locator("select[name=repo]").waitFor();
+    await page.locator("#list").waitFor();
     console.log("ok   when the sign-in is away, one can try again (F1)");
 
     // Somebody else at the same computer, who signs out while the token is renewed.
     for (const slow of ["/auth/token", "/auth/out"]) {
-      await first(); await page.locator("select[name=repo]").waitFor();
+      await first(); await page.locator("#list").waitFor();
       people.clear();
       let release; const came = new Promise((done) => { holdBack[slow] = () => { done(); return new Promise((go) => { release = go; }); }; });
       const renew = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))), out = () => page.getByRole("button", { name: "Sign out" }).click({ noWaitAfter: true });
@@ -678,19 +807,19 @@ try {
       await sleep(200); delete holdBack[slow]; release();
       await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor(); await sleep(200);
       expect("signing out while the token is renewed: " + slow + " is slow", (await context.cookies()).filter((one) => one.value).length, 0);
-      await first(); await enter(); await page.locator("select[name=repo]").waitFor();
+      await first(); await enter(); await page.locator("#list").waitFor();
     }
     // Who signs out and in again during a Publish does not finish it as somebody else, also when its last answer is lost.
     for (const lost of [false, true]) {
       const mine = `Mine ${lost}.`, before = log().length;
       await save(file, (text) => text + `\n${mine}\n`);
       const { token } = await publish(), going = held(/^PATCH/), { before: wait } = trap;
-      if (lost) Object.assign(trap, { lose: true, before: async () => { await wait(); setTimeout(() => { offline = true; }); } });
+      if (lost) Object.assign(trap, { lose: true, before: async () => { await wait(); offline = true; } });
       const ends = publish({ token });
       await going.here;
       let late;
       const still = await tab(async () => {
-        await first(); await page.locator("select[name=repo]").waitFor();
+        await first(); await page.locator("#list").waitFor();
         await page.getByRole("button", { name: "Sign out" }).click({ noWaitAfter: true });
         await page.getByText("What is going online now comes first").waitFor(); await sleep(300);
         const cookies = (await context.cookies()).filter((one) => one.value).length;
@@ -704,15 +833,15 @@ try {
       offline = false;
       expect("signing out waits for a Publish" + (lost ? " with a lost answer" : ""), [still, (await ends).end, at(file).includes(mine)], [1, lost ? "unsure" : "online", true]);
       expect("and one that waited for that does not begin, and claims nothing wrong", [late.end, (late.why ?? "").includes("You are not signed in"), (late.why ?? "").includes("may be online or not")], [lost ? "unsure" : "failed", true, lost]);
-      await first(); await enter(); await page.locator("select[name=repo]").waitFor();
+      await first(); await enter(); await page.locator("#list").waitFor();
       expect("after signing in again it is there once", [(await publish()).files, log().length - before], [[], 1]);
     }
     // The cookie is gone, but the other token still counts.
-    await first(); await page.locator("select[name=repo]").waitFor();
+    await first(); await page.locator("#list").waitFor();
     await context.clearCookies(); await first();
     visitor = "you"; await enter();
-    await page.locator("select[name=repo]").waitFor();
-    expect("whoever signs in gets nothing of the person before", await page.locator("[name=repo] option").allTextContents(), ["None yet"]);
+    await page.locator("#none").waitFor();
+    expect("whoever signs in gets nothing of the person before", [await listed(), await page.locator("#none").textContent()], [[], NONE]);
     await first();
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
@@ -720,13 +849,25 @@ try {
     await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
     expect("signing out leaves nothing that opens GitHub", [(await ask("publish", {})).status, (await context.cookies()).filter((one) => one.value).length], [409, 0]);
     visitor = "you"; await enter();
-    await page.locator("select[name=repo]").waitFor();
-    expect("the next person sees only their own", await page.locator("[name=repo] option").allTextContents(), ["None yet"]);
+    await page.locator("#none").waitFor();
+    expect("the next person sees only their own", [await listed(), await page.locator("#none").textContent()], [[], NONE]);
     expect("and no folder of a site that is not theirs", await page.inputValue("[name=dir]"), "");
     letIn.you = ["you/first"];
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await page.locator("[name=repo] option", { hasText: "you/first" }).waitFor({ state: "attached" });
-    expect("and a repository that they add on GitHub", await page.inputValue("[name=repo]"), "you/first");
+    await page.locator("#list li").waitFor();
+    expect("and a repository that they add on GitHub", await listed(), ["you/first"]);
+    await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}&repo=you%2Fsecond&dir=docs`);
+    const cannot = page.getByText("redpen can’t open you/second."), again = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await cannot.waitFor();
+    expect("another one is not chosen in its place", await page.locator("#list :checked").count(), 0);
+    await again(); await sleep(300);
+    expect("what the address asked for is still missing after coming back", await cannot.count(), 1);
+    letIn.you.push("you/second"); await again(); await page.locator("#list [value='you/second']").waitFor();
+    expect("and chosen once it is there, with its folder", [await page.inputValue("#list :checked"), await page.inputValue("[name=dir]"), await cannot.count()], ["you/second", "docs", 0]);
+    expect("the name is that of this person", await page.locator("#who").textContent(), "you");
+    trap = { on: /^GET .user$/, refuse: [403, { message: "Not now" }] };
+    await again(); await page.getByText("This installation has been suspended. GitHub does not say who you are: Not now.").waitFor();
+    expect("and nobody's when GitHub doesn't say it", [await page.locator("#who").textContent(), (await listed()).length], ["", 2]);
   }
   if (process.env.SIGNIN) {
     for (const name of ["CLIENT_SECRET", "CLIENT_ID"]) {

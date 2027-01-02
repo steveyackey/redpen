@@ -1,0 +1,111 @@
+/// Reads the files out of a pack, which is how Git sends many of them at once. Only the editor for browsers needs this
+/// (`src/web_editor.blood`): on a computer, Git does it.
+namespace redpen
+
+/// The longest file that is read. GitHub takes none over 100 MB.
+const PACK_LONGEST: u64 = 104_857_600u64
+
+/// A number in groups of seven bits, the lowest first. `at` goes behind it.
+priv fn pack_number(d: [u8], mut at: u64) -> Option<u64> {
+    let (out, shift) = (0u64, 0u64)
+    while at < d.len() && shift < 56u64 {
+        let c = d[at].to_u64()
+        at += 1u64
+        out += (c & 127u64) << shift
+        shift += 7u64
+        if c < 128u64 { return .Some(out) }
+    }
+    .None
+}
+
+/// The stream at `at`, which must hold `size` bytes. `at` goes behind it.
+priv fn pack_stream(d: [u8], mut at: u64, size: u64) -> Option<Vec<u8>> {
+    if size > PACK_LONGEST || at + 2u64 > d.len() || d[at] & 15u8 != 8u8 || d[at + 1u64] & 32u8 != 0u8 { return .None }
+    let read: Option<std.compress.deflate.Inflated> = try std.compress.deflate.inflate_consumed(d[at + 2u64..d.len()], std.compress.deflate.Options { max_out: size, size_hint: size }, 32768u64)
+    let .Some(got) = read else { return .None }
+    let end = at + 2u64 + got.consumed
+    if got.bytes.len() != size || end + 4u64 > d.len() { return .None }
+    let sum = (d[end].to_u32() << 24u32) | (d[end + 1u64].to_u32() << 16u32) | (d[end + 2u64].to_u32() << 8u32) | d[end + 3u64].to_u32()
+    if sum != std.compress.deflate.adler32(got.bytes) { return .None }
+    at = end + 4u64
+    .Some(got.bytes)
+}
+
+/// A file that is given as the changes `delta` to the file `base`.
+priv fn pack_changed(base: [u8], delta: [u8]) -> Option<Vec<u8>> {
+    let at = 0u64
+    let .Some(from) = pack_number(delta, mut at) else { return .None }
+    let .Some(size) = pack_number(delta, mut at) else { return .None }
+    if from != base.len() || size > PACK_LONGEST { return .None }
+    let out: Vec<u8> = Vec.new()
+    while at < delta.len() {
+        let op = delta[at].to_u64()
+        at += 1u64
+        if op >= 128u64 {
+            // Which of the seven bytes of the place and the length are there.
+            let (start, count) = (0u64, 0u64)
+            for i in 0u64..7u64 {
+                if (op >> i) & 1u64 == 0u64 { continue }
+                if at >= delta.len() { return .None }
+                let b = delta[at].to_u64()
+                at += 1u64
+                if i < 4u64 { start += b << (8u64 * i) } else { count += b << (8u64 * (i - 4u64)) }
+            }
+            if count == 0u64 { count = 65536u64 }
+            if start + count > base.len() || out.len() + count > size { return .None }
+            out.push_bytes(base[start..start + count])
+        } else {
+            if op == 0u64 || at + op > delta.len() || out.len() + op > size { return .None }
+            out.push_bytes(delta[at..at + op])
+            at += op
+        }
+    }
+    if out.len() == size { .Some(out) } else { .None }
+}
+
+/// The files in a pack, in the order in which they are in it, or nothing when something in it is not as it must be. It
+/// must hold only files, and each change must come after the file that it changes, which Git keeps to when it is asked
+/// for `ofs-delta` and for no thin pack. Who calls this compares the files with their names.
+pub fn unpack(pack: [u8]) -> Option<Vec<Vec<u8>>> {
+    if pack.len() < 32u64 || pack[0u64..8u64] != std.bytes.of_str("PACK\u{0}\u{0}\u{0}\u{2}")[0u64..8u64] { return .None }
+    let count = (pack[8u64].to_u64() << 24u64) | (pack[9u64].to_u64() << 16u64) | (pack[10u64].to_u64() << 8u64) | pack[11u64].to_u64()
+    // The last 20 bytes are a checksum of the rest.
+    let d = pack[0u64..pack.len() - 20u64]
+    let out: Vec<Vec<u8>> = Vec.new()
+    let places: Map<u64, u64> = Map.new()
+    let at = 12u64
+    while out.len() < count {
+        let begin = at
+        if at >= d.len() { return .None }
+        let c = d[at].to_u64()
+        at += 1u64
+        let (kind, size) = ((c >> 4u64) & 7u64, c & 15u64)
+        if c >= 128u64 {
+            let .Some(more) = pack_number(d, mut at) else { return .None }
+            size += more << 4u64
+        }
+        if kind == 3u64 {
+            let .Some(file) = pack_stream(d, mut at, size) else { return .None }
+            out.push(file)
+        } else if kind == 6u64 {
+            // How far back the other file begins. Each further byte also adds one.
+            let back = 0u64
+            while true {
+                if at >= d.len() || back > pack.len() { return .None }
+                let b = d[at].to_u64()
+                at += 1u64
+                back = (back << 7u64) + (b & 127u64)
+                if b < 128u64 { break }
+                back += 1u64
+            }
+            if back > begin { return .None }
+            let base = places.get(begin - back) ?? out.len()
+            if base >= out.len() { return .None }
+            let .Some(delta) = pack_stream(d, mut at, size) else { return .None }
+            let .Some(file) = pack_changed(out[base], delta) else { return .None }
+            out.push(file)
+        } else { return .None }
+        places.insert(begin, out.len() - 1u64)
+    }
+    if at == d.len() { .Some(out) } else { .None }
+}

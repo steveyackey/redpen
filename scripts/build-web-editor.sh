@@ -23,6 +23,8 @@ chmod +x "$TMP/wasm-ld"
 BLOOD_WASM_LD="$TMP/wasm-ld" blood build redpen --target wasm32-unknown-unknown --emit cdylib --release --opt z -o "$TMP/redpen.wasm"
 
 cp -R web/_web web/index.html web/_headers "$OUT"
+# The pen and the icon are those of the website.
+cp site/static/pen.svg site/static/favicon.svg "$OUT/_web"
 cp "$TMP/redpen.wasm" "$OUT/_web/redpen.wasm"
 # The browser takes a new version when this name changes.
 BUILD=$(cd "$OUT" && cat _web/* _headers | (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-16)

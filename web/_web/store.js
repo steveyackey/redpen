@@ -22,6 +22,9 @@ async function kept(mode, run) {
 
 export const get = async (key) => (await kept('readonly', (all) => all.get(key))).result;
 export const put = (key, value) => kept('readwrite', (all) => { all.put(value, key); });
+/** Many at once: one step for each would take longer than asking GitHub. */
+export const getAll = async (keys) => (await kept('readonly', (all) => keys.map((key) => all.get(key)))).map((one) => one.result);
+export const putAll = (pairs) => kept('readwrite', (all) => { for (const [key, value] of pairs) all.put(value, key); });
 export const blobKeys = async () => (await kept('readonly', (all) => all.getAllKeys(BLOBS))).result;
 export async function allChanges() { return changesOf(...await kept('readonly', (all) => [all.getAllKeys(CHANGES), all.getAll(CHANGES)])); }
 
