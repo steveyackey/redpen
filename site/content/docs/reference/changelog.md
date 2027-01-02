@@ -6,6 +6,30 @@ llms: false
 toc_short: true
 ---
 
+## [0.41.0](https://github.com/steveyackey/redpen/compare/v0.40.1...v0.41.0) (2027-01-02)
+
+
+### Features
+
+* a last look before publishing, and a feed that works in emails ([#115](https://github.com/steveyackey/redpen/issues/115)) ([3cec02f](https://github.com/steveyackey/redpen/commit/3cec02f24f41a8e283d57b08deca65fc527f9864))
+* a link on your own site to edit a page, which only you see ([#117](https://github.com/steveyackey/redpen/issues/117)) ([fa164be](https://github.com/steveyackey/redpen/commit/fa164be4831f591aebaf3ef71a885b6b20f30471))
+* lead back to the start page from the name of the site ([#124](https://github.com/steveyackey/redpen/issues/124)) ([c6aa86f](https://github.com/steveyackey/redpen/commit/c6aa86f714a6c30e082f0b5c5ce1834e529f0bfb))
+* paste notes from Obsidian with private comments kept out ([#119](https://github.com/steveyackey/redpen/issues/119)) ([24226ba](https://github.com/steveyackey/redpen/commit/24226ba9140e4001d92643b37139721741bde373))
+* show the drafts written last first, with how they begin ([#121](https://github.com/steveyackey/redpen/issues/121)) ([1deda76](https://github.com/steveyackey/redpen/commit/1deda76f494cf0d014e47aea1c8c65e0ec4ece5c))
+* show what search results say while a page has no description ([#122](https://github.com/steveyackey/redpen/issues/122)) ([282c177](https://github.com/steveyackey/redpen/commit/282c177d7607bbb26253e2b36f11bddafd620414))
+* six known themes for the editor in light and dark, and a cleaner look ([#109](https://github.com/steveyackey/redpen/issues/109)) ([dde71c8](https://github.com/steveyackey/redpen/commit/dde71c8d9e70e65984127c489f4b1d9a19624975))
+* start writing at once with New in the editor ([#114](https://github.com/steveyackey/redpen/issues/114)) ([255dcad](https://github.com/steveyackey/redpen/commit/255dcad05c5fd91fac3fa981584757281368a5f9))
+* the editor tells you when a page that you published is live ([#116](https://github.com/steveyackey/redpen/issues/116)) ([e601927](https://github.com/steveyackey/redpen/commit/e601927b5d0b1733c886498fc83d8b7d312b32e1))
+* the shared opt-out from AI training, titles for search results, and who is behind a site ([#113](https://github.com/steveyackey/redpen/issues/113)) ([c906bfe](https://github.com/steveyackey/redpen/commit/c906bfeba8540bd1eb948603c02134e9b3e4158d))
+* write on a phone with the tools above the keyboard ([#118](https://github.com/steveyackey/redpen/issues/118)) ([31f080c](https://github.com/steveyackey/redpen/commit/31f080cbd248ee43a1bb740ddd31414a4af005b7))
+
+
+### Bug Fixes
+
+* give Publish and the choices in the editor room on a phone ([#127](https://github.com/steveyackey/redpen/issues/127)) ([095e4d7](https://github.com/steveyackey/redpen/commit/095e4d73a3ce1d35d22371bec5adc597bdbc0ace))
+* keep every tap on the buttons of the editor while it saves ([#123](https://github.com/steveyackey/redpen/issues/123)) ([7523cd2](https://github.com/steveyackey/redpen/commit/7523cd2e5b05fe46663c77e4e07bf8cc3562ef72))
+* show what others wrote while the editor saved something ([#120](https://github.com/steveyackey/redpen/issues/120)) ([830b10e](https://github.com/steveyackey/redpen/commit/830b10e60276a61aec9a62a6a6a8cd48a6939ed3))
+
 ## [0.40.1](https://github.com/steveyackey/redpen/compare/v0.40.0...v0.40.1) (2027-01-01)
 
 
