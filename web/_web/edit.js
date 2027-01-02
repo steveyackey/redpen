@@ -28,7 +28,11 @@
     if (!response.ok) throw new Error(answer.error);
     return answer;
   };
-  const place = await request('place');
+  // Without an answer there is no list of branches, and no way to another site. On a page that is being left nobody sees this.
+  const place = await request('place').catch((error) => {
+    toast('The branch can’t be shown, so load this page again. ' + error.message, { label: 'Load again', run: () => location.reload() }, true);
+    return new Promise(() => {});
+  });
   // Only the page script can show the link back, and only it takes this out of the address again.
   forMe = (address) => app.site.page_script ? address + '#redpen-edit:' + new URLSearchParams({ repo: place.repo, branch: place.branch, ...place.dir ? { dir: place.dir } : {} }) : address;
   const select = h('select', { 'aria-label': 'Branch of ' + place.repo, title: 'Branch of ' + place.repo }, new Option(place.branch));
