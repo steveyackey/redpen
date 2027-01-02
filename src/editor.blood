@@ -56,6 +56,21 @@ priv fn guarded(html: str, policy: str) -> Reply {
     reply
 }
 
+/// Where the site is online: the one other place that the page of the editor may ask, to see whether a page is
+/// there. Empty when `base_url` doesn't say it, or in a form that doesn't belong in a header.
+priv fn live_origin(base_url: str) -> str {
+    let start = (base_url.find("://") ?? 0u64) + 3u64
+    if (!base_url.starts_with("https://") && !base_url.starts_with("http://")) || base_url_problem(base_url).is_some() { return "" }
+    let origin = base_url[0u64..path_start_or_end(base_url)].clone()
+    for i in start..origin.len() {
+        let b = origin.byte(i)
+        if !is_ascii_alpha(b) && !is_ascii_digit(b) && b != '.' && b != '-' && b != ':' { return "" }
+    }
+    if origin.len() == start { "" } else { origin }
+}
+
+priv fn path_start_or_end(base_url: str) -> u64 { std.num.min(path_start(base_url), base_url.len()) }
+
 priv fn query_value(query: str, key: str) -> str {
     for part in query.split("&") {
         if part.starts_with("$key=") { return percent_decode(part[key.len() + 1u64..part.len()].clone()) }
@@ -161,6 +176,8 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     let m: Map<str, Value> = Map.new()
     m.insert("title", Value.Str(p.cfg.title.clone()))
     m.insert("at", Value.Str(p.site.path.at.clone()))
+    let origin = live_origin(p.cfg.base_url)
+    m.insert("live", Value.Str(if origin.is_empty() { "" } else { "$origin${p.site.path.at}" }))
     m.insert("docs", Value.List(docs))
     m.insert("version", Value.UInt(p.version))
     let dirs: Map<str, Value> = Map.new()
@@ -611,7 +628,7 @@ priv fn editor_answer(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.F
 }
 
 priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, TemplateError, std.json.Bad } {
-    if r.path == EDIT_PATH { return guarded(EDITOR_HTML, "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src * data: blob:") }
+    if r.path == EDIT_PATH { return guarded(EDITOR_HTML, "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; connect-src 'self' ${live_origin(p.cfg.base_url)}") }
     if r.path == "$EDIT_PATH/app.js" { return text_reply(200u16, "text/javascript; charset=utf-8", EDITOR_JS) }
     if r.path == "$EDIT_PATH/app.css" { return text_reply(200u16, "text/css; charset=utf-8", EDITOR_CSS) }
     let asked = query_value(r.query, "path")
