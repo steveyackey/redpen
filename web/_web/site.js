@@ -42,7 +42,7 @@ async function nameOf(bytes) {
 }
 
 const isTrash = (path) => path.startsWith(TRASH);
-const entryOf = (bytes) => ({ bytes, stamp: crypto.randomUUID() });
+const entryOf = (bytes) => ({ bytes, stamp: crypto.randomUUID(), at: Date.now() });
 let compiled = null;
 
 export class Site {
@@ -167,6 +167,8 @@ export class Site {
     for (const [path, { bytes }] of this.changes) this.set(path, bytes);
     const why = this.engine.open();
     if (why) throw new Error('This site can’t be opened: ' + why);
+    // The start page puts first what was written last, also after the browser stopped this.
+    this.engine.written([...this.changes].filter(([, { bytes }]) => bytes).sort(([, a], [, b]) => (a.at ?? 0) - (b.at ?? 0)).map(([path]) => path));
     return this;
   }
 

@@ -183,32 +183,75 @@ priv fn ed_count(headers: str, name: str) -> str {
 
 priv fn ed_save_p2(body: str, was: str) -> str { "{\"path\":\"content/posts/p2.md\",\"base\":\"${source_hash(was)}\",\"body\":\"$body\"}" }
 
+/// One of the lists for the start page, as lines.
+priv fn ed_start_list(mut p: Preview, name: str) -> str needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let found = value_get(ed_call(mut p, "GET", "/_redpen/api/site", "").1, name)
+    let all: Vec<Value> = if found is .List(l) { l.clone() } else { Vec.new() }
+    std.text.join(all.map(|d| if d is .Str(s) { s.clone() } else { "${value_str_or(d, "path", "")}: ${value_str_or(d, "start", "")}" }), "\n")
+}
+
+priv fn ed_set_time(root: str, rel: str, seconds: i64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.set_times("$root/content/$rel", .Omit, .At { value: std.time.Timestamp { ns: seconds * 1000000000i64 } })?
+}
+
 test "editor: the start page gets the drafts that were written last, and what was finished" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-edit-drafts")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let root = tmp.path().clone()
         pv_site(root)?
-        // The newest date is not the one that was written last.
-        pv_write(root, "posts/d1.md", "title: One\ndraft: true\ndate: 2026-03-03", "## Head\n\nThe *first* idea.\n\nMore of it.")?
-        pv_write(root, "posts/later.md", "title: Later\ndraft: true\npublish_at: 2999-01-01", "Waits.")?
         for i in 0i64..15i64 {
-            pv_write(root, "posts/e$i.md", "draft: true\ndate: 2025-01-01", "Idea $i.")?
-            let at = std.time.Timestamp { ns: std.sys.Clock.wall().ns + (i + 60i64) * 1000000000i64 }
-            std.sys.Fs.set_times("$root/content/posts/e$i.md", .Omit, .At { value: at })?
+            pv_write(root, "posts/e$i.md", "draft: true\ndate: 2025-01-01", "## Head\n\nIdea *$i*.\n\nMore.")?
+            ed_set_time(root, "posts/e$i.md", 4000000000i64 + i)?
         }
+        // What waits for its time is no draft that somebody is in the middle of, however new it is.
+        pv_write(root, "posts/later.md", "title: Later\ndraft: true\npublish_at: 2199-01-01T09:00:00Z", "Waits.")?
+        ed_set_time(root, "posts/later.md", 4000000100i64)?
+        // The start page of the docs is a page like the others.
+        ed_set_time(root, "docs/index.md", 4000000200i64)?
         let p = Preview.open(root, true)
-        let site = ed_call(mut p, "GET", "/_redpen/api/site", "").1
-        let drafts: Vec<Value> = if value_get(site, "drafts") is .List(all) { all.clone() } else { Vec.new() }
-        let got = std.text.join(drafts.map(|d| "${value_str_or(d, "path", "")} ${value_str_or(d, "start", "")}"), "\n")
         let want: Vec<str> = Vec.new()
-        for i in 0u64..12u64 { want.push("content/posts/e${14u64 - i}.md Idea ${14u64 - i}.") }
-        assert got == std.text.join(want, "\n")
+        for i in 0u64..12u64 { want.push("content/posts/e${14u64 - i}.md: Head") }
+        assert ed_start_list(mut p, "drafts") == std.text.join(want, "\n")
         // Many drafts push nothing else out.
-        let edited = value_string_list(site, "edited")
-        assert edited.contains("content/posts/p2.md") && !edited.any(|f| f.contains("posts/e") || f.contains("d1.md") || f.contains("later.md"))
+        let edited = ed_start_list(mut p, "edited")
+        assert edited.starts_with("content/docs/index.md\n") && edited.contains("content/posts/p2.md") && !edited.contains("posts/e") && !edited.contains("later.md")
+        // What changes from now on comes first, whatever the time of its file is.
+        pv_write(root, "posts/e0.md", "draft: true\ndate: 2025-01-01", "Went on.")?
+        ed_set_time(root, "posts/e0.md", 5)?
+        let _ = Preview.refresh(mut p)
+        assert ed_start_list(mut p, "drafts").starts_with("content/posts/e0.md: Went on.\ncontent/posts/e14.md: ")
+        // A page that is gone is in no list (F1).
+        std.sys.Fs.remove("$root/content/posts/e0.md")?
+        std.sys.Fs.remove("$root/content/docs/index.md")?
+        let _ = Preview.refresh(mut p)
+        assert !ed_start_list(mut p, "drafts").contains("e0.md") && !ed_start_list(mut p, "edited").contains("docs/index.md")
     }
 }
+
+test "editor: without times of files the order of the site stays, after what was written" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-edit-order")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        std.sys.Fs.remove("$root/content/posts/hidden.md")?
+        for (name, date) in [("alpha", "2010-01-01"), ("middle", "2026-06-01"), ("zulu", "2026-12-31")] {
+            pv_write(root, "posts/$name.md", "draft: true\ndate: $date", "Text.")?
+            ed_set_time(root, "posts/$name.md", 1000)?
+        }
+        let p = Preview.open(root, true)
+        assert ed_start_list(mut p, "drafts") == ed_lines(["zulu", "middle", "alpha"])
+        note_written(mut p, "content/posts/middle.md\ncontent/posts/alpha.md")
+        assert ed_start_list(mut p, "drafts") == ed_lines(["alpha", "middle", "zulu"])
+        pv_write(root, "posts/middle.md", "draft: true\ndate: 2026-06-01\ntags: [a]", "Text.")?
+        ed_set_time(root, "posts/middle.md", 1000)?
+        let _ = Preview.refresh(mut p)
+        assert ed_start_list(mut p, "drafts") == ed_lines(["middle", "alpha", "zulu"])
+    }
+}
+
+priv fn ed_lines(names: [str]) -> str { std.text.join(names.to_vec().map(|n| "content/posts/$n.md: Text."), "\n") }
 
 test "editor: a change by somebody else is not taken for one by a request" {
     provide { std.sys.Host, std.tasks.PoolTasks } {

@@ -559,6 +559,16 @@ try {
     await tab(async () => { await page.goto(home + "/_redpen/edit"); await save(file, (text) => text + "\nHeard of it.\n"); });
     await canvas().getByText("Heard of it.").waitFor();
     console.log("ok   an open page hears of changes after the worker was stopped");
+
+    // The draft that was written in last is first on the start page, also after the worker starts anew with files that have no time.
+    await everything();
+    const made = [];
+    for (const title of ["Zulu", "Alpha", "Middle"]) { const { path } = await ask("new", { kind: "post", title }); made.push(path); await save(path, (text) => text + "\nBegins as " + title + ".\n"); }
+    const begun = async () => (await ask("site")).drafts.slice(0, 3).map((one) => one.path + ": " + one.start), last = [2, 1, 0].map((i) => `${made[i]}: Begins as ${["Zulu", "Alpha", "Middle"][i]}.`);
+    expect("the draft that was written in last is first", await begun(), last);
+    await cdp.send("ServiceWorker.stopAllWorkers");
+    expect("also after the browser stopped the editor", await begun(), last);
+    for (const path of made) await ask("trash", { path });
   }
   await everything();
 

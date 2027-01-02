@@ -142,6 +142,12 @@ pub fn web_open(at: u64) {
     }
 }
 
+/// Say which files somebody wrote before the site was opened, one path a line, the oldest first. Files have no time here.
+@export("rp_written")
+pub fn web_written(at: u64, paths: [u8]) {
+    std.hot.with_box_mut<WebSite, ()>(at, |mut s: WebSite| { note_written(mut s.source.site, std.text.from_utf8_slice(paths) ?? "") })
+}
+
 /// Answer one request, given as the head of an HTTP request and its body.
 @export("rp_ask")
 pub fn web_ask(at: u64, head: [u8], body: [u8]) {

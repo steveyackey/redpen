@@ -402,7 +402,7 @@ function welcome() {
   const drafts = [...new Set([...named([...starts.keys()]), ...docs])].filter((doc) => doc.draft && !waits(doc));
   const next = docs.filter(waits).sort((a, b) => Date.parse(a.publish_at) - Date.parse(b.publish_at));
   const edited = named(app.site.edited).filter((doc) => !doc.draft).slice(0, 6);
-  const list = (label, entries, more) => entries.length ? h('div', {}, h('h2', {}, label), ...entries.map((doc) => h('a', { href: linkOf(doc.path) }, starts.get(doc.path) ? h('span', {}, doc.title || 'Untitled', h('small', { className: 'start' }, starts.get(doc.path))) : doc.title || 'Untitled', waits(doc) ? h('small', {}, inShort(new Date(doc.publish_at))) : null)), more) : null;
+  const list = (label, entries, more) => entries.length ? h('div', {}, h('h2', {}, label), ...entries.map((doc) => h('a', { href: linkOf(doc.path) }, starts.get(doc.path) ? h('span', {}, doc.title || 'Untitled', h('small', { className: 'start', dir: 'auto' }, starts.get(doc.path))) : doc.title || 'Untitled', waits(doc) ? h('small', {}, inShort(new Date(doc.publish_at))) : null)), more) : null;
   box.replaceChildren(...[
     updateLine(),
     online.message ? h('div', {}, h('p', { className: 'muted' }, 'The editor can’t put the site online: ' + plainWords(online.message))) : null,

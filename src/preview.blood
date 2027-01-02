@@ -98,6 +98,8 @@ pub struct Preview {
     seen: SiteFiles
     loaded: SiteFiles
     recent: Vec<SourceFile>
+    /// Which files changed since the site was opened, and at which version: the higher, the later.
+    written: Map<str, i64>
     /// The name the app gave to the change it asks for, and the answers to the last few.
     asking: str
     /// The older version of the docs that the request of the editor is about, or empty.
@@ -150,6 +152,7 @@ priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.task
         seen: no_files(),
         loaded: no_files(),
         recent: Vec.new(),
+        written: Map.new(),
         asking: "",
         docs_version: "",
         language: "",
@@ -196,7 +199,10 @@ priv fn refresh_files(mut p: Preview, full: bool) -> PreviewChange needs { std.s
     p.version += 1u64
     if p.version > 1u64 {
         for place in site_places(p.cfg) {
-            for rel in changed_files(place_marks(before, place), place_marks(p.seen, place)) { note_recent(mut p, place, rel) }
+            for rel in changed_files(place_marks(before, place), place_marks(p.seen, place)) {
+                note_recent(mut p, place, rel)
+                p.written.insert("${place_dir(p.cfg, place)}/$rel", p.version.to_i64())
+            }
         }
     }
     p.assets.clear()
@@ -338,6 +344,12 @@ priv fn scan_touched(p: Preview) -> SiteFiles needs { std.sys.Fs } {
         }
     }
     files
+}
+
+/// Take over what was written before the site was opened, one path a line, the oldest first. All later changes come after it.
+priv fn note_written(mut p: Preview, paths: str) {
+    let all = paths.split("\n")
+    for i in 0u64..all.len() { p.written.insert(all[i].clone(), i.to_i64() - all.len().to_i64()) }
 }
 
 priv fn note_recent(mut p: Preview, place: DocPlace, rel: str) {
