@@ -96,6 +96,7 @@ try {
     ["a comment with the number of a footnote", "Text %%see[^1]%% end\n\n[^1]: secret source", "Text end", ONE],
     ["a comment between two line breaks", "A  \n%%secret%%  \nB", "A\\\nB", ONE],
     ["a comment that ends in an inner item", "- one %%two\n- three\n  - secret%% four", "- one\n- four", ONE],
+    ["an item with two lists and only a comment", "- %%secret%%\n  - a\n  1. public\n  2. more\n- z", "- a\n- public\n- more\n- z", ONE],
     ["the description of a picture", "![Cup %%secret%%](/images/cup.png) **it**", null, HIDES],
     ["the title of a link", '[l](/tea/ "%%secret%%")', null, HIDES],
     ["the title of a callout", '{{< callout type="note" title="T %%secret%% U" >}}\nIn\n{{< /callout >}}', null, HIDES],

@@ -101,8 +101,8 @@ function tidyAfter(line, box) {
   // The items inside one without words of its own take its place.
   for (let item = line?.closest('li'); item && box.contains(item);) {
     const outer = item.parentElement.closest('li');
-    const inner = [...item.children].find(isList);
-    if (inner && !hasOwn([...item.childNodes].filter((node) => node !== inner))) item.replaceWith(...inner.childNodes);
+    const inner = [...item.children].filter(isList);
+    if (inner.length && !hasOwn([...item.childNodes].filter((node) => !inner.includes(node)))) item.replaceWith(...inner.flatMap((list) => [...list.childNodes]));
     item = outer;
   }
   for (let element = line; element && element !== box && box.contains(element) && !element.matches('td, th') && !element.textContent.replace(HOLDERS, '').trim() && !hasThings(element);) {
