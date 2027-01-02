@@ -18,7 +18,8 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `base_url`, `url` | string | Absolute origin; `url` mirrors `base_url` |
 | `home_url` | string | Absolute address of the home page, with a slash at the end |
 | `image_url` | string | `image` from `site.yaml` as an absolute URL, or `""` |
-| `organization` | map | `organization` from `site.yaml`, with `name` or else the title of the site, `url` as an absolute URL, and `logo_url`, the absolute URL of `logo`, or `""`. New in 0.41 |
+| `organization_data` | map | What `organization` in `site.yaml` says: `name`, `url` and `logo` as absolute URLs, and `same_as`. `null` without one. New in 0.41 |
+| `author_data` | list | Who `author` in `site.yaml` is, in the form of [`author_links`](#authors). New in 0.41 |
 | `blog_path`, `blog_title` | string | Blog URL prefix and index title |
 | `docs_path`, `docs_title`, `docs_description`, `docs_dir` | string | Docs configuration |
 | `feed_url` | string | Absolute RSS URL, or `""` when `feed_path` is empty |
@@ -41,6 +42,7 @@ Every template render starts with `site` and `page`. Depending on the template, 
 | `title`, `description`, `excerpt` | string | Plain-text metadata |
 | `slug` | string | Final slug segment |
 | `image_url` | string | `image` from the frontmatter as an absolute URL, or `""` |
+| `meta_description` | string | `description`, or else `excerpt` unless that is raw HTML or a table. New in 0.41 |
 | `url` | string | Root-relative URL with trailing slash (or exact file URL) |
 | `permalink` | string | Absolute URL built from `site.base_url` + `page.url` |
 | `content` | Raw string | Trusted rendered HTML (shortcodes expanded, `.md` links rewritten) |

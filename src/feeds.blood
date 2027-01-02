@@ -146,10 +146,12 @@ priv fn sitemap_xml(entries: Vec<(str, str)>, start: u64, end: u64) -> str {
     out
 }
 
-/// Collect text to train models. `__usage_ai-training` is no crawler but the name that Anthropic, Google, Microsoft,
-/// and OpenAI agreed on for this choice; rules for `*` don't count for it. `Google-Extended` and `Applebot-Extended`
-/// are names for it too: Google Search and Siri use other crawlers.
-const AI_TRAINING_BOTS: str = "__usage_ai-training GPTBot ClaudeBot Google-Extended Applebot-Extended CCBot meta-externalagent Amazonbot MistralAI-Training"
+/// No crawler but the name that Anthropic, Google, Microsoft, and OpenAI agreed on for a choice about training.
+/// Rules for `*` don't count for it, and allowing it speaks in favor, so it is there only when the owner chose.
+const AI_TRAINING_CHOICE: str = "__usage_ai-training"
+/// Collect text to train models. `Google-Extended` and `Applebot-Extended` are names for this choice
+/// only: Google Search and Siri use other crawlers.
+const AI_TRAINING_BOTS: str = "GPTBot ClaudeBot Google-Extended Applebot-Extended CCBot meta-externalagent Amazonbot MistralAI-Training"
 /// Find and open pages to answer someone's question.
 const AI_SEARCH_BOTS: str = "OAI-SearchBot ChatGPT-User Claude-SearchBot Claude-User PerplexityBot Perplexity-User meta-webindexer meta-externalfetcher Amzn-SearchBot Amzn-User MistralAI-Index MistralAI-User DuckAssistBot"
 
@@ -162,7 +164,9 @@ pub fn robots_txt(cfg: SiteConfig) -> str {
     let out = ""
     out.push("User-agent: *\nAllow: /\n\n")
     let all = value_bool_or(cfg.raw, "allow_ai_crawlers", true)
-    push_bots(mut out, AI_TRAINING_BOTS, value_bool_or(cfg.raw, "allow_ai_training", all))
+    let training = value_bool_or(cfg.raw, "allow_ai_training", all)
+    if !training || value_get(cfg.raw, "allow_ai_training") is .Bool(_) { push_bots(mut out, AI_TRAINING_CHOICE, training) }
+    push_bots(mut out, AI_TRAINING_BOTS, training)
     push_bots(mut out, AI_SEARCH_BOTS, value_bool_or(cfg.raw, "allow_ai_search", all))
     if cfg.sitemap { out.push("Sitemap: ${join_url(cfg.base_url, "/sitemap.xml")}\n") }
     out

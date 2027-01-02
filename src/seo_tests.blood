@@ -53,7 +53,10 @@ test "robots.txt separates training from search, and never blocks ad review" {
     assert closed.starts_with("User-agent: *\nAllow: /\n")
     // `*` does not count for the shared name, so it is always there in its own right.
     assert search_only.contains("User-agent: __usage_ai-training\nDisallow: /\n")
-    assert robots_txt(seo_config("allow_ai_search: false")?).contains("User-agent: __usage_ai-training\nAllow: /\n")
+    assert closed.contains("User-agent: __usage_ai-training\nDisallow: /\n")
+    assert robots_txt(seo_config("allow_ai_training: true")?).contains("User-agent: __usage_ai-training\nAllow: /\n")
+    // Allowing it says that one is in favor, which nobody did who left the setting out.
+    assert !open.contains("__usage") && !robots_txt(seo_config("allow_ai_search: false")?).contains("__usage")
     for bot in ["meta-externalagent", "Amazonbot", "MistralAI-Training"] { assert search_only.contains("User-agent: $bot\nDisallow: /\n") }
     for bot in ["meta-webindexer", "Amzn-SearchBot", "MistralAI-Index", "MistralAI-User", "DuckAssistBot"] {
         assert search_only.contains("User-agent: $bot\nAllow: /\n")
@@ -233,8 +236,10 @@ test "a page without a description is described by its own first sentences, and 
         seo_write("site/content/docs/d.md", "---\ntitle: D\n---\nAbout d.\n")?
         seo_write("site/content/pages/index.md", "---\ntitle: Home\n---\nWelcome.\n")?
         seo_write("site/content/pages/bare.md", "---\ntitle: Bare\n---\n")?
+        for (name, text) in [("raw", "<!-- Not yet -->\n<section>Plans</section>"), ("table", "| A | B |\n| - | - |\n| 1 | 2 |"), ("linked", "[x]: https://x.example")] { seo_write("site/content/pages/$name.md", "---\ntitle: $name\nraw_html: true\n---\n$text\n")? }
+        seo_write("site/content/pages/code.md", "---\ntitle: Code\n---\nUse `Vec<T>` or <b>.\n")?
         let _ = build_site("site", .Some("out"), false)?
-        for (path, about) in [("blog/a", "About &quot;a&quot; &amp; more."), ("blog/b", "Written"), ("docs/d", "About d."), ("", "The site"), ("bare", "The site")] {
+        for (path, about) in [("raw", "The site"), ("table", "The site"), ("linked", "The site"), ("code", "Use Vec&lt;T&gt; or &lt;b&gt;."), ("blog/a", "About &quot;a&quot; &amp; more."), ("blog/b", "Written"), ("docs/d", "About d."), ("", "The site"), ("bare", "The site")] {
             let html = std.sys.Fs.read_text("out/$path/index.html")?
             for tag in ["name=\"description\"", "property=\"og:description\"", "name=\"twitter:description\""] { assert "$path ${html.contains("<meta $tag content=\"$about\">")}" == "$path true" }
         }
@@ -288,22 +293,42 @@ test "the data names the organization, the authors, and their profiles" {
 test "a site without an author is no person, and its own key `organization` is left alone" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         scaffold_site("site")?
-        std.sys.write_text("site/site.yaml", "title: Acme\nbase_url: https://e.com\norganization: Some text\n")?
         seo_write("site/content/posts/a.md", "---\ntitle: A\ndescription: D\ndate: 2026-01-02\n---\nA.\n")?
-        let _ = build_site("site", .Some("out"), false)?
-        assert seo_data(std.sys.Fs.read_text("out/index.html")?)?.len() == 1u64
-        let post = seo_of_type(seo_data(std.sys.Fs.read_text("out/blog/a/index.html")?)?, "BlogPosting")
-        for role in ["author", "publisher"] {
-            assert value_str_or(value_get(post, role), "@type", "") == "Organization"
-            assert value_str_or(value_get(post, role), "name", "") == "Acme"
+        for (own, name) in [("", "Acme"), ("organization: Acme Inc", "Acme Inc"), ("organization: {name: {en: E}, url: /about/}", "Acme"), ("organization: [a]", "Acme")] {
+            std.sys.write_text("site/site.yaml", "title: Acme\nbase_url: https://e.com\n$own\n")?
+            let _ = build_site("site", .Some("out"), false)?
+            let post = seo_of_type(seo_data(std.sys.Fs.read_text("out/blog/a/index.html")?)?, "BlogPosting")
+            for role in ["author", "publisher"] {
+                assert value_str_or(value_get(post, role), "@type", "") == "Organization"
+                assert value_str_or(value_get(post, role), "name", "") == name
+            }
+            let cfg = load_config("site")?
+            assert value_json(value_get(site_value_with_docs(cfg, "", false), "organization")) == value_json(value_get(cfg.raw, "organization"))
+            assert profile_problems(cfg).is_empty()
         }
-        let cfg = load_config("site")?
-        assert value_str_or(value_get(site_value_with_docs(cfg, "", false), "organization"), "name", "none") == "none"
-        assert profile_problems(cfg).len() == 1u64
-        cfg.raw = parse_yaml_value("organization: {name: A, same_as: [https://a.example, a.example/b]}")?
-        assert profile_problems(cfg).len() == 1u64
-        cfg.raw = parse_yaml_value("organization: {same_as: https://a.example}")?
-        assert profile_problems(cfg).is_empty()
+    }
+}
+
+test "profiles and titles that search engines can't use are named" {
+    for (yaml, count) in [("same_as: https://a.example", 0u64), ("same_as: HTTPS://A.example", 0u64), ("same_as: [https://a.example, a.example/b]", 1u64), ("{url: \"javascript:x\", logo: //c.example/l.png}", 2u64)] {
+        let cfg = default_config()
+        cfg.raw = parse_yaml_value(if yaml.starts_with("{") { "organization: $yaml" } else { "organization: {$yaml}" })?
+        assert "$yaml ${profile_problems(cfg).len()}" == "$yaml $count"
+    }
+    for (title, bad) in [("Good", false), ("2027", false), ("", false), ("\"  \"", true), ("[a, b]", true), ("{a: b}", true)] {
+        let d = doc_from_source(.Page, "p.md", "---\ntitle: P\nseo_title: $title\n---\nP.\n", "blog", 100u64)?
+        assert "$title ${!seo_title_warnings([d]).is_empty()}" == "$title $bad"
+    }
+}
+
+test "audit: a `base_url` with a question mark does not stop the look at share images" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        for base in ["https://e.com/?x=1", "https://e.com?x=1", "https://e.com/#a"] {
+            scaffold_site("site")?
+            std.sys.write_text("site/site.yaml", "title: T\nbase_url: \"$base\"\nimage: /card.png\norganization: {logo: /l.png}\n")?
+            let _ = build_site("site", .Some("out"), false)?
+            let _ = audit_site("out", true, false, "", base)?
+        }
     }
 }
 
@@ -318,6 +343,9 @@ test "the data stays valid and inside its script, whatever the names are" (seed:
         let home = seo_data(std.sys.Fs.read_text("out/index.html")?)?
         assert value_str_or(seo_of_type(home, "Organization"), "name", "") == name.trim()
         assert value_str_or(value_get(seo_of_type(home, "WebSite"), "author"), "name", "") == name.trim()
-        assert value_string_list(seo_of_type(home, "Organization"), "sameAs") == [name]
+        assert value_string_list(seo_of_type(home, "Organization"), "sameAs") == [name.clone()]
+        // A made home page knows its author as well as the others do.
+        assert value_str_or(value_get(seo_of_type(home, "WebSite"), "author"), "sameAs", "") == name
+        assert value_str_or(value_get(seo_of_type(seo_data(std.sys.Fs.read_text("out/blog/hello-world/index.html")?)?, "BlogPosting"), "author"), "sameAs", "") == name
     }
 }

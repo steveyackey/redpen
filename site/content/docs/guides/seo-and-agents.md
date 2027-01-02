@@ -65,7 +65,7 @@ organization:
     - https://github.com/acme
 ```
 
-The home page then has the [`Organization` data](https://developers.google.com/search/docs/appearance/structured-data/organization) that Google reads for its logo and knowledge panel, and posts name it as their publisher. `url` is the home page unless you write another.
+With only a name, `organization: Acme` is enough. The home page then has the [`Organization` data](https://developers.google.com/search/docs/appearance/structured-data/organization) that Google reads for its logo and knowledge panel, and posts name it as their publisher. `url` is the home page unless you write another.
 
 For a person, put `same_as` into their entry in [`authors`](../reference/site-config.md#authors). Google [uses it, or `url`](https://developers.google.com/search/docs/appearance/structured-data/article), to know who wrote a post.
 
@@ -73,12 +73,13 @@ For a person, put `same_as` into their entry in [`authors`](../reference/site-co
 
 Google and Bing find changes through the sitemap. Bing, which Copilot answers from, also takes single addresses at once through [IndexNow](https://www.indexnow.org/documentation), and passes them on to Yandex, Naver, Seznam, Yep, and Amazon. Google does not take part.
 
-- **On Cloudflare,** turn on [Crawler Hints](https://developers.cloudflare.com/cache/advanced-configuration/crawler-hints/), which is free and needs nothing in your site. Cloudflare does not say whether it covers sites on Pages and Workers.
-- **Anywhere,** make up a key of 8 to 128 letters and digits, and put it into a file with the same name, such as `static/3f9a1c7e5b2d.txt`. When a page is online that is new, changed, or gone, send its address:
+Make up a key of 8 to 128 letters and digits, and put it into a file with the same name, such as `static/3f9a1c7e5b2d.txt`, with the key as its only text. When a page is online that is new, changed, or gone, send its address:
 
 ```sh title="terminal"
 curl "https://api.indexnow.org/indexnow?url=https://example.com/blog/hello/&key=3f9a1c7e5b2d"
 ```
+
+For a site under a path, such as `https://example.com/team/`, add `&keyLocation=https://example.com/team/3f9a1c7e5b2d.txt`. Cloudflare's [Crawler Hints](https://developers.cloudflare.com/cache/advanced-configuration/crawler-hints/) send addresses by themselves, but not those of HTML pages unless you set up a cache rule for them, and not where a Worker answers.
 
 Send only what changed, not the whole site after each build. The sitemap covers the rest.
 
@@ -91,7 +92,12 @@ robots: "noindex"      # not in search results, and not in sitemap.xml
 robots: "nosnippet"    # listed, but not quoted, also not in AI Overviews and AI Mode
 ```
 
-For Copilot and Bing's answers, `noarchive` and `nocache` are on their way out: [from March 1, 2027](https://blogs.bing.com/search/2026/10/your-content-your-choice-clearer-preferences-for-training-and-grounding/), Microsoft no longer reads them as a choice about AI. The new tag goes into a template. This one keeps every page with `no_copilot: true` in its frontmatter out of those answers, and not out of Bing's results:
+For Copilot and Bing's answers, `noarchive` and `nocache` are [on their way out](https://blogs.bing.com/search/2026/10/your-content-your-choice-clearer-preferences-for-training-and-grounding/):
+
+- **From February 1, 2027,** Microsoft follows a new tag, as it visits each page again.
+- **After March 1, 2027,** it no longer reads the old ones as a choice about AI. If your pages had one of them on December 15, 2026, add the new tag and also record a temporary preference in Bing Webmaster Tools before that day. Otherwise those pages count as allowed until the next visit.
+
+The new tag goes into a template. This one is for every page with `no_copilot: true` in its frontmatter, and leaves the page in Bing's results:
 
 ```html title="templates/partials/custom-head.html"
 {% if page.no_copilot %}<meta name="Bingbot" content="ai-grounding:disallow">{% endif %}
@@ -150,7 +156,7 @@ Set `updated:` when the content really changes, not for a typo or a new tag. On 
 allow_ai_training: false
 ```
 
-- `__usage_ai-training` is not a crawler. It is [one name for "do not train on this"](https://datatracker.ietf.org/doc/draft-kelley-aipref-training-preference-signal/), still a draft. [Anthropic](https://support.claude.com/en/articles/8896518) has read it since October 2026, [Microsoft](https://blogs.bing.com/search/2026/10/your-content-your-choice-clearer-preferences-for-training-and-grounding/) does from February 2027, and [Google](https://developers.google.com/crawling/docs/google-extended) and [OpenAI](https://openai.com/index/helping-websites-express-ai-training-preferences/) have said that they will. It is the only name here that Microsoft reads. *New in 0.41, like the crawlers of Meta, Amazon, Mistral, and DuckDuckGo.*
+- `__usage_ai-training` is not a crawler, and is there only if you set `allow_ai_training`, or `allow_ai_crawlers: false`. It is [one name for "do not train on this"](https://datatracker.ietf.org/doc/draft-kelley-aipref-training-preference-signal/), still a draft. [Anthropic](https://support.claude.com/en/articles/8896518) has read it since October 2026, [Microsoft](https://blogs.bing.com/search/2026/10/your-content-your-choice-clearer-preferences-for-training-and-grounding/) does from February 2027, and [Google](https://developers.google.com/crawling/docs/google-extended) and [OpenAI](https://openai.com/index/helping-websites-express-ai-training-preferences/) have said that they will. It is the only name here that Microsoft reads. *New in 0.41, like the crawlers of Meta, Amazon, Mistral, and DuckDuckGo.*
 - Googlebot and Bingbot are never blocked, so these settings do not affect Google's AI Overviews or Copilot. Use `robots` on a page for those.
 - `robots.txt` is a request. OpenAI, Perplexity, Meta, and Amazon say that `ChatGPT-User`, `Perplexity-User`, `meta-externalfetcher`, and `Amzn-User` may ignore it, because a person asked for the page.
 - Ad review is separate, and redpen never blocks it. If you advertise in ChatGPT, OpenAI [requires that `OAI-AdsBot` can visit](https://help.openai.com/en/articles/20001243) your landing page; `AdsBot-Google` [ignores rules for `*`](https://developers.google.com/crawling/docs/crawlers-fetchers/google-special-case-crawlers) and has to be named to be blocked.
@@ -171,7 +177,7 @@ A picture of 1200 by 630 pixels suits most of them. The path starts at the root 
 The default theme's `base.html` emits:
 
 - `<title>` as `Page · Site`, or only `Site` on the home page when titles match. [`seo_title`](#a-title-for-search-results) replaces all of it.
-- Meta description: that of the page, else its excerpt, else that of the site. On the home page, that of the site comes second. Also a robots tag, canonical URL (except `404.html`), favicon, and RSS autodiscovery.
+- Meta description: that of the page, else its excerpt unless that is raw HTML or a table, else that of the site. On the home page, that of the site comes second. Also a robots tag, canonical URL (except `404.html`), favicon, and RSS autodiscovery.
 - A `<link rel="alternate" type="text/markdown">` pointing at the page's Markdown mirror when mirrors are enabled.
 - Open Graph (`og:site_name`, `og:title`, `og:description`, `og:type`, `og:url`) and Twitter card tags. With a [share image](#share-image), also `og:image` and `og:image:alt`.
 - For posts: `article:published_time`, `article:modified_time` when `updated` is set, and one `article:tag` per tag.

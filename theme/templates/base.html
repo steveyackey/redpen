@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% if page.seo_title %}{{ page.seo_title }}{% elif page.title and page.title != site.title %}{{ page.title }} · {{ site.title }}{% else %}{{ site.title }}{% endif %}</title>
-  {% if page.url == "/" %}{% set about = page.description | default(site.description) %}{% else %}{% set about = page.description | default(page.excerpt) | default(site.description) %}{% endif %}
+  {% if page.url == "/" %}{% set about = page.description | default(site.description) %}{% else %}{% set about = page.meta_description | default(page.description) | default(site.description) %}{% endif %}
   <meta name="description" content="{{ about }}">
   <meta name="robots" content="{{ page.robots | default("max-snippet:-1, max-image-preview:large, max-video-preview:-1") }}">
   {% if page.url != "/404.html" %}
@@ -40,13 +40,13 @@
   {% include "partials/look.html" %}
   {% if page.is_post %}
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"BlogPosting","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(page.excerpt) | json | replace("<", "\\u003c") | safe }},"datePublished":{{ page.date_rfc3339 | json | replace("<", "\\u003c") | safe }},"dateModified":{{ page.updated | default(page.date_rfc3339) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | json | replace("<", "\\u003c") | safe }}},"publisher":{% if site.organization.name %}{ {% include "partials/json-organization.html" %}}{% else %}{"@type":"{% if site.author %}Person{% else %}Organization{% endif %}","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% endif %},"inLanguage":{{ site.language | json | replace("<", "\\u003c") | safe }},"wordCount":{{ page.word_count }},"timeRequired":"PT{{ page.reading_time }}M",{% include "partials/json-authors.html" %}{% if page.tags %},"keywords":{{ page.tags | join(", ") | json | replace("<", "\\u003c") | safe }}{% endif %}{% if social_image %},"image":{{ social_image | json | replace("<", "\\u003c") | safe }}{% endif %}}
+  {"@context":"https://schema.org","@type":"BlogPosting","headline":{{ page.title | json | replace("<", "\\u003c") | safe }},"description":{{ page.description | default(page.excerpt) | json | replace("<", "\\u003c") | safe }},"datePublished":{{ page.date_rfc3339 | json | replace("<", "\\u003c") | safe }},"dateModified":{{ page.updated | default(page.date_rfc3339) | json | replace("<", "\\u003c") | safe }},"url":{{ page.permalink | json | replace("<", "\\u003c") | safe }},"mainEntityOfPage":{"@type":"WebPage","@id":{{ page.permalink | json | replace("<", "\\u003c") | safe }}},"publisher":{% if site.organization_data %}{ {% include "partials/json-organization.html" %}}{% else %}{"@type":"{% if site.author %}Person{% else %}Organization{% endif %}","name":{{ site.author | default(site.title) | json | replace("<", "\\u003c") | safe }}}{% endif %},"inLanguage":{{ site.language | json | replace("<", "\\u003c") | safe }},"wordCount":{{ page.word_count }},"timeRequired":"PT{{ page.reading_time }}M",{% include "partials/json-authors.html" %}{% if page.tags %},"keywords":{{ page.tags | join(", ") | json | replace("<", "\\u003c") | safe }}{% endif %}{% if social_image %},"image":{{ social_image | json | replace("<", "\\u003c") | safe }}{% endif %}}
   </script>
   {% elif page.url == "/" %}
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"WebSite","name":{{ site.title | json | replace("<", "\\u003c") | safe }},"description":{{ site.description | json | replace("<", "\\u003c") | safe }},"url":{{ site.home_url | json | replace("<", "\\u003c") | safe }},"inLanguage":{{ site.language | json | replace("<", "\\u003c") | safe }}{% if author_links or site.author %},{% include "partials/json-authors.html" %}{% endif %}}
+  {"@context":"https://schema.org","@type":"WebSite","name":{{ site.title | json | replace("<", "\\u003c") | safe }},"description":{{ site.description | json | replace("<", "\\u003c") | safe }},"url":{{ site.home_url | json | replace("<", "\\u003c") | safe }},"inLanguage":{{ site.language | json | replace("<", "\\u003c") | safe }}{% if author_links or site.author_data %},{% include "partials/json-authors.html" %}{% endif %}}
   </script>
-  {% if site.organization.name %}
+  {% if site.organization_data %}
   <script type="application/ld+json">
   {"@context":"https://schema.org",{% include "partials/json-organization.html" %}}
   </script>

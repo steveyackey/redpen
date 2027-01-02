@@ -25,6 +25,24 @@ pub fn image_link(base_url: str, image: str) -> str {
     join_url(base_url, if path.starts_with("/") { path } else { "/$path" })
 }
 
+/// What search engines and link previews say about a page: its description, or else its excerpt. Empty when that
+/// is markup, such as raw HTML or a table, which says less than the description of the site.
+priv fn meta_description(d: Doc) -> str {
+    if !d.description.is_empty() { return d.description.clone() }
+    if !value_str_or(d.extra, "excerpt", "").is_empty() { return d.excerpt.clone() }
+    let text = d.excerpt
+    if text.starts_with("|") || (text.starts_with("[") && text.contains("]:")) { return "" }
+    let i: u64 = 0
+    while find_from(text, i, "<") is .Some(at) {
+        let end = at + 1u64
+        while end < text.len() && (is_ascii_alpha(text.byte(end)) || text.byte(end) == '!' || text.byte(end) == '/') { end += 1u64 }
+        // The page shows a `<` that belongs to the text, such as that of `Vec<T>`, in its escaped form.
+        if end > at + 1u64 && !d.html.contains("&lt;${text[at + 1u64..end]}") { return "" }
+        i = end
+    }
+    text.clone()
+}
+
 pub fn doc_page_value(d: Doc, base_url: str, markdown_mirrors: bool) -> Value {
     doc_page_value_with_toc(d, base_url, markdown_mirrors, true)
 }
@@ -43,6 +61,7 @@ pub fn doc_page_value_with_toc(d: Doc, base_url: str, markdown_mirrors: bool, to
     m.insert("image_url", Value.Str(image_link(base_url, value_str_or(d.extra, "image", ""))))
     m.insert("title", Value.Str(d.title.clone()))
     m.insert("description", Value.Str(d.description.clone()))
+    m.insert("meta_description", Value.Str(meta_description(d)))
     m.insert("slug", Value.Str(d.slug.clone()))
     m.insert("url", Value.Str(d.url.clone()))
     m.insert("permalink", Value.Str(join_url(base_url, d.url)))

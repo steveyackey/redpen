@@ -261,7 +261,8 @@ priv fn image_warnings(mut found: Findings, pages: Vec<PageAudit>, base_url: str
         if page.from_static { continue }
         for image in page.facts.images {
             if !image.starts_with(base) { continue }
-            let rel = percent_decode(image[base.len()..image.find("?") ?? image.find("#") ?? image.len()].clone())
+            let path = image[base.len()..image.len()].clone()
+            let rel = percent_decode(path[0u64..path.find("?") ?? path.find("#") ?? path.len()].clone())
             if !all_files.contains(rel) && !is_redirected(patterns, rel) { warn(mut found, "share image or logo without a file: $image", page.rel) }
         }
     }

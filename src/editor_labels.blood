@@ -2,7 +2,7 @@
 namespace redpen
 
 /// Fields the app has its own controls for.
-const EDIT_KNOWN_FIELDS: str = " title description summary date updated draft publish_at tags tag categories series series_order slug order aliases toc template layout url permalink raw_html search hidden section_title section_order section_icon section_hint section_group sidebar sidebar_label nav_title excerpt image author "
+const EDIT_KNOWN_FIELDS: str = " title description summary date updated draft publish_at tags tag categories series series_order slug order aliases toc template layout url permalink raw_html search hidden section_title section_order section_icon section_hint section_group sidebar sidebar_label nav_title excerpt image author seo_title "
 /// Suggestions kept per field; past that it is free text.
 const EDIT_MAX_VALUES: u64 = 200
 
