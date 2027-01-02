@@ -358,7 +358,7 @@ try {
   await save(file, (text) => text + "\nOops, secret.\n");
   await ask("new", { kind: "page", title: "Early" });
   const last = await publish();
-  trap = { on: /^PATCH/, lose: true, before: () => { setTimeout(() => { offline = true; }); } };
+  trap = { on: /^PATCH/, lose: true, before: () => { offline = true; } };
   const unsure = (await publish({ token: last.token })).end;
   await save(file, () => before + "\n");
   await ask("trash", { path: "content/pages/early.md" });
@@ -454,7 +454,7 @@ try {
     await everything();
     await save(file, (text) => text + "\nLost one.\n");
     const { token } = await publish();
-    trap = { on: /^PATCH/, lose: true, before: () => { setTimeout(() => { offline = true; }); } };
+    trap = { on: /^PATCH/, lose: true, before: () => { offline = true; } };
     await publish({ token });
     offline = false;
     theirs(index, (text) => text + "\nBeside it.\n");
@@ -508,7 +508,7 @@ try {
   for (const [what, lost] of [["the last answer is lost", false], ["GitHub is away after the last step", true]]) {
     await save(file, (text) => text + "\nLost " + lost + ".\n");
     const before = log().length, { token } = await publish();
-    trap = { on: /^PATCH/, lose: true, before: () => { if (lost) setTimeout(() => { offline = true; }); } };
+    trap = { on: /^PATCH/, lose: true, before: () => { if (lost) offline = true; } };
     const ends = [(await publish({ token })).end];
     offline = false;
     if (lost) { await save(file, (text) => text + "\nAnd more.\n"); ends.push((await publish({ token: (await publish()).token })).end); }
@@ -735,7 +735,7 @@ try {
       const mine = `Mine ${lost}.`, before = log().length;
       await save(file, (text) => text + `\n${mine}\n`);
       const { token } = await publish(), going = held(/^PATCH/), { before: wait } = trap;
-      if (lost) Object.assign(trap, { lose: true, before: async () => { await wait(); setTimeout(() => { offline = true; }); } });
+      if (lost) Object.assign(trap, { lose: true, before: async () => { await wait(); offline = true; } });
       const ends = publish({ token });
       await going.here;
       let late;
