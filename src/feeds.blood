@@ -197,8 +197,9 @@ priv fn headers_text(cfg: SiteConfig, markdown_paths: Vec<str>, bundle_paths: Ve
     }
     if !markdown_paths.is_empty() {
         out.push("/*index.md\n  Content-Type: text/markdown; charset=utf-8\n")
-        // The editor in a browser looks there whether a page is online.
-        out.push("  Access-Control-Allow-Origin: https://edit.use-redpen.dev\n")
+        // The editor looks there whether a page is online. Only hosts on the public internet read this file, and
+        // Cloudflare Pages lets everybody read all files anyway.
+        out.push("  Access-Control-Allow-Origin: *\n")
         out.push("  Link: <${join_url(cfg.base_url, "/")}:splat>; rel=\"canonical\"\n")
     }
     for p in markdown_paths {

@@ -122,7 +122,7 @@ Written when `headers_file: true` (default), in Cloudflare Pages / Netlify synta
 
 /*index.md                  (when Markdown mirrors are on)
   Content-Type: text/markdown; charset=utf-8
-  Access-Control-Allow-Origin: https://edit.use-redpen.dev
+  Access-Control-Allow-Origin: *
   Link: <https://example.com/:splat>; rel="canonical"
 
 /*.txt                      (llms files and docs bundles)
@@ -135,7 +135,7 @@ Written when `headers_file: true` (default), in Cloudflare Pages / Netlify synta
   Cache-Control: public, max-age=31536000, immutable
 ```
 
-The security headers apply to all paths. The other rules are patterns, so the file stays far below the 100 rules that Cloudflare Pages reads, however large the site is. The `Link` header names the HTML page as the original of its Markdown mirror; Cloudflare fills in `:splat` with the matched path. `Access-Control-Allow-Origin` (*New in 0.41*) lets the [editor in a browser](../guides/editor.md#put-the-site-online) see whether a page that you published is online; no other website can read the copies with it.
+The security headers apply to all paths. The other rules are patterns, so the file stays far below the 100 rules that Cloudflare Pages reads, however large the site is. The `Link` header names the HTML page as the original of its Markdown mirror; Cloudflare fills in `:splat` with the matched path. `Access-Control-Allow-Origin` (*New in 0.41*) lets the [editor](../guides/editor.md#put-the-site-online) see whether a page that you published is online. Browsers send no cookies along, so behind a sign-in nobody else can read the copies with it.
 
 Netlify reads the same file and documents wildcards in paths, but not `:splat` in header values. On Netlify, check the `Link` header of a mirror, or set `headers_file: false` and add your own `static/_headers`.
 

@@ -41,10 +41,11 @@ try {
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
   // Where the site is online. It is built only when this says so, and lets others read it only then.
   const hosted = path.join(work, "hosted");
-  let readable = false;
+  let readable = false, trouble = 0, hangs = false;
   const host = http.createServer((ask, reply) => {
+    if (hangs) return;
     const wanted = path.join(hosted, new URL(ask.url, "http://x").pathname), there = fs.existsSync(wanted) && fs.statSync(wanted).isFile();
-    reply.writeHead(there ? 200 : 404, readable && (there || readable === "all") ? { "Access-Control-Allow-Origin": "*" } : {});
+    reply.writeHead(trouble-- > 0 ? 503 : there ? 200 : 404, readable && there ? { "Access-Control-Allow-Origin": "*" } : {});
     reply.end(there ? fs.readFileSync(wanted) : "no");
   });
   await new Promise((done) => host.listen(0, "127.0.0.1", done));
@@ -262,8 +263,61 @@ try {
   await put("fresh.md", "Fresh", "Changed again.");
   await toast("The editor tells you when “Fresh” is on the site.");
   await run("window.realNow = Date.now; Date.now = () => realNow() + 16 * 60 * 1000");
-  await until("after a long time it says that the page is not there", 'return document.querySelector("#toasts").textContent.includes("“Fresh” is still not on the site.")', 20000);
+  await until("after a long time it says that the page is not there", 'return document.querySelector("#toasts").textContent.includes("The site still shows “Fresh” with the same text as before.")', 20000);
   await run("Date.now = realNow");
+
+  // ---- What the editor must not say -----------------------------------------------------------------------------------
+  const quiet = async (why) => { await clear(); await sleep(6500); expect(why, await said(), ""); };
+  const online2 = "The editor tells you when “Fresh” is on the site.";
+  // The host has trouble when it is asked the first time.
+  trouble = 1;
+  await put("fresh.md", "Fresh", "With trouble.");
+  await toast("The site shows it as soon as it is built");
+  await quiet("a host with trouble doesn't make the old text the new one");
+  // An earlier Publish is built, and this one is not.
+  await put("fresh.md", "Fresh", "Earlier.");
+  await toast(online2);
+  const earlier = git(site, "rev-parse", "HEAD");
+  await put("fresh.md", "Fresh", "Later.");
+  await toast(online2);
+  git(other, "fetch", "--quiet"); git(other, "reset", "--quiet", "--hard", earlier); execFileSync(redpen, ["build", other, "-o", hosted], { stdio: "ignore" });
+  await quiet("the text of an earlier Publish is not taken for the last one");
+  deploy();
+  await until("and then the last one is live", 'return document.querySelector("#toasts").textContent.includes("“Fresh” is live.")', 12000);
+  // A change that is taken back takes the watching with it.
+  await put("fresh.md", "Fresh", "Gone soon.");
+  await toast(online2);
+  await put("fresh.md", "Fresh", "Later.");
+  await toast("The site shows it as soon as it is built");
+  await run("Date.now = () => realNow() + 16 * 60 * 1000");
+  await quiet("nothing is missing after a change was taken back");
+  await run("Date.now = realNow");
+  // The open page waits for its time, and another one goes online.
+  fs.writeFileSync(file("sometime.md"), post("Sometime", "Not yet.", "draft: true\npublish_at: 2099-01-01 09:00 +00:00\n"));
+  await put("fresh.md", "Fresh", "First.");
+  await toast(online2);
+  await clear();
+  await sleep(500);
+  await click(row("Sometime"));
+  await settled("content/posts/sometime.md");
+  fs.writeFileSync(file("fresh.md"), post("Fresh", "Second."));
+  await sleep(500);
+  await click(publish);
+  await says("Put online");
+  await click(button("Put online", "#dialog"));
+  await toast(online2);
+  // A site that doesn't answer holds nothing up.
+  hangs = true;
+  fs.writeFileSync(file("fresh.md"), post("Fresh", "Third."));
+  await sleep(500);
+  await click(publish);
+  await says("Put online");
+  await clear();
+  const since = Date.now();
+  await click(button("Put online", "#dialog"));
+  await toast("It is on its way.");
+  expect("a site that hangs doesn't hold up Publish", Date.now() - since < 4000, true);
+  hangs = false;
 
   // ---- A site that doesn't build, and another remote -------------------------------------------------------------
   fs.writeFileSync(file("bad.md"), post("Bad", "x", "template: none.html\n"));
