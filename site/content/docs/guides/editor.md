@@ -190,7 +190,13 @@ If something else builds your site too, such as a deploy workflow, update redpen
 
 *New in 0.30*
 
-The editor is light or dark like your computer. **Editor colors…**, on its start page and in the **Saved** menu, has other choices: light, dark, a few ready themes, and **Your own**. For your own you pick two colors, the background and the buttons, and the editor works out the others. Text stays easy to read with any two colors, so a button can come out a little lighter or darker than the color you picked.
+**Editor colors…**, on the start page and in the **Saved** menu, changes the look of the editor. Each theme has a light and a dark version. It follows your computer, or stays **Light** or **Dark** if you choose that.
+
+The themes, apart from redpen's own, are ones that many people know from other programs: [Flexoki](https://stephango.com/flexoki), [Everforest](https://github.com/sainnhe/everforest), [Nord](https://www.nordtheme.com), [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme), [Catppuccin](https://catppuccin.com), and [Rosé Pine](https://rosepinetheme.com). Some of their colors are a little stronger here, so that everything is easy to read. *New in 0.41*
+
+With **Your own** you pick two colors, the background and the buttons, and the editor works out the others. Text stays easy to read with any two colors, so a button can come out a little lighter or darker than the color you picked.
+
+If you chose Paper, Sage, Midnight, Forest, or Plum in an earlier version, you now get the theme that comes nearest to it.
 
 The choice is kept in this browser. It changes only the editor: the page that you write on looks as your readers see it.
 

@@ -19,7 +19,7 @@ try {
   const old = files();
   await size(1280, 800);
   await computer("light");
-  await reach(["themeColors"]);
+  await reach(["themeColors", "THEMES", "versions"]);
   const port = await open(site);
   const address = `http://127.0.0.1:${port}/_redpen/edit`;
   await until("the script is reachable", "return window.inside");
@@ -41,9 +41,10 @@ try {
     for (let v = 0; v < 256; v++) pairs.push([gray(v), gray(v)], [gray(v), any()], [any(), gray(v)]);
     for (const a of ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff", "#ff00ff", "#000000", "#ffffff"]) for (const b of ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff", "#ff00ff", "#000000", "#ffffff"]) pairs.push([a, b]);
     while (pairs.length < 4000) pairs.push([any(), any()]);
-    const bad = [], mine = pairs.slice(${part * 500}, ${part * 500 + 500});
-    for (const [back, accent] of mine) {
-      const c = inside.themeColors(back, accent);
+    const bad = [], mine = pairs.slice(${part * 500}, ${part * 500 + 500}).map(([back, accent]) => [back, accent, inside.themeColors(back, accent)]);
+    // The ready themes too, in light and dark.
+    const themes = ${part} ? [] : Object.keys(inside.THEMES).flatMap((name) => inside.versions(name).map((c, i) => [c.chrome, name + (i ? " dark" : " light"), c]));
+    for (const [back, accent, c] of [...mine, ...themes]) {
       const say = (what, a, b, least) => { if (!(ratio(a, b) >= least)) bad.push(back + " " + accent + ": " + what + " " + ratio(a, b).toFixed(2)); };
       if (c.chrome !== back) bad.push(back + " is not the background");
       for (const [name, color] of Object.entries(c)) if (!/^#[0-9a-f]{6}$/.test(color)) bad.push(back + " " + accent + ": " + name + " is " + color);
@@ -52,13 +53,14 @@ try {
         for (const name of ["field", "accent-fill", "saved", "unsaved"]) say(name + " on " + on, c[name], c[on], 3);
       }
       for (const on of ["accent-fill", "accent-press"]) say("on-accent on " + on, c["on-accent"], c[on], 4.5);
+      if (themes.some((one) => one[2] === c)) for (const on of ["chrome", "surface", "raised"]) say("text on " + on, c.text, c[on], 7);
       say("on-note", c["on-note"], c.note, 4.5);
     }
-    return [mine.length, bad.slice(0, 5)];`);
+    return [mine.length + themes.length, bad.slice(0, 5)];`);
     pairs += count;
     bad.push(...wrong);
   }
-  expect("pairs that can't be read", [pairs, bad], [4000, []]);
+  expect("pairs that can't be read", [pairs, bad], [4012, []]);
   // app.css has the same colors, or one would stay as it was in a theme.
   const css = await (await fetch(address + "/app.css")).text();
   const named = [...css.slice(0, css.indexOf("}")).matchAll(/--([a-z-]+): *(?:light-dark|#|var)/g)].map((one) => one[1]).filter((one) => !["shade", "paper", "mark", "page-muted", "page-accent"].includes(one)).sort();
@@ -67,17 +69,25 @@ try {
   // ---- Choosing ----------------------------------------------------------------------------------------
   const plain = await ground();
   await click(button("Editor colors…", "#welcome"));
-  await click(button("Midnight", "#dialog"));
-  expect("it shows at once", await ground(), "rgb(21, 27, 43)");
+  await click(button("Tokyo Night", "#dialog"));
+  expect("it shows at once, light like the computer", await ground(), "rgb(230, 231, 237)");
+  await computer("dark");
+  expect("and gets dark with the computer", await ground(), "rgb(22, 22, 30)");
+  await computer("light");
+  await click(button("Dark", "#dialog"));
+  expect("or when somebody says so", await ground(), "rgb(22, 22, 30)");
+  await click(button("Nord", "#dialog"));
+  expect("another theme stays dark", await ground(), "rgb(46, 52, 64)");
+  await click(button("Tokyo Night", "#dialog"));
   // The dialog begins on the chosen one, and that shows.
-  const outline = 'const style = getComputedStyle(document.querySelector("#dialog [aria-pressed=true]")); return style.outlineStyle + style.outlineWidth';
+  const outline = 'const style = getComputedStyle(document.querySelector("#dialog .themes [aria-pressed=true]")); return style.outlineStyle + style.outlineWidth';
   await press("Tab", "Tab", 9);
-  await run('document.querySelector("#dialog [aria-pressed=true]").focus(); return 1');
+  await run('document.querySelector("#dialog .themes [aria-pressed=true]").focus(); return 1');
   const focused = await run(outline);
   await run('document.querySelector("#dialog [aria-label=Close]").focus(); return 1');
   expect("the focus shows on the chosen one", [focused, await run(outline) === focused], ["solid2px", false]);
   expect("the grey text in an empty field is as strong as other quiet text", await run('const style = getComputedStyle(document.querySelector("#filter"), "::placeholder"); const probe = getComputedStyle(document.querySelector("#labels")); return [style.opacity, style.color === probe.color]'), ["1", true]);
-  expect("one is chosen", await run('return [...document.querySelectorAll("#dialog [aria-pressed=true]")].map((one) => one.textContent)'), ["Midnight"]);
+  expect("one is chosen", await run('return [...document.querySelectorAll("#dialog [aria-pressed=true]")].map((one) => one.textContent)'), ["Tokyo Night", "Dark"]);
   await press("Escape", "Escape", 27);
   await click(row("Hello"));
   await until("the page is open", `return ${page}.document.querySelector("[data-rp-root]")`);
@@ -118,11 +128,12 @@ try {
   await click('document.querySelector("#status")');
   await click(button("Editor colors…", "#menu"));
   await click(button("Your own", "#dialog"));
-  expect("it begins with what is there", await run('return [...document.querySelectorAll("#dialog input")].map((one) => one.value)'), ["#151b2b", "#7aa2f7"]);
+  expect("it begins with what is there", await run('return [...document.querySelectorAll("#dialog input")].map((one) => one.value)'), ["#16161e", "#7aa2f7"]);
   await run('const one = document.querySelector("#dialog input"); one.value = "#fff1f1"; one.dispatchEvent(new Event("input")); return 1');
   expect("the picked color is the background", await ground(), "rgb(255, 241, 241)");
   // Looking at another theme doesn't lose them.
-  await click(button("Paper", "#dialog"));
+  await click(button("Flexoki", "#dialog"));
+  expect("dark stays after your own", await ground(), "rgb(16, 15, 15)");
   await click(button("Your own", "#dialog"));
   expect("your own are still there", [await ground(), await run('return localStorage.getItem("redpen.colors")')], ["rgb(255, 241, 241)", '["#fff1f1","#7aa2f7"]']);
   // Quiet text gets as strong as other text as soon as the computer asks for more contrast.
@@ -141,9 +152,18 @@ try {
   await until("it opens again", 'return document.querySelector("#tree a") && window.first?.length > 5');
   expect("no other color before it", await run('return [...new Set(first)]'), ["rgb(255, 241, 241)"]);
 
+  // ---- What was chosen in an earlier version ---------------------------------------------------------------
+  await computer("light");
+  for (const [was, color] of Object.entries({ light: plain, dark: "rgb(23, 24, 27)", Paper: "rgb(242, 240, 229)", Sage: "rgb(242, 239, 223)", Midnight: "rgb(22, 22, 30)", Forest: "rgb(35, 42, 46)", Plum: "rgb(25, 23, 36)" })) {
+    await run(`localStorage.setItem("redpen.colors", ${JSON.stringify(JSON.stringify(was))}); return 1`);
+    await send("Page.navigate", { url: address + "?was=" + was });
+    await until("it opens with " + was, `return location.search === "?was=${was}" && document.querySelector("#tree a")`);
+    expect("what comes nearest to " + was, await ground(), color);
+  }
+
   // ---- What can't be used ----------------------------------------------------------------------------------
   await computer("light");
-  for (const wrong of ["{", "7", "null", '"Nope"', '"constructor"', '["Paper"]', '["#fff","#000"]', '["#ffffff","red;"]', '{"a":1}']) {
+  for (const wrong of ["{", "7", "null", '"Nope"', '"constructor"', '["Paper"]', '["#fff","#000"]', '["#ffffff","red;"]', '{"a":1}', '{"theme":"constructor","mode":""}', '{"theme":"Nord","mode":"red"}', '{"theme":["Nord"],"mode":""}']) {
     await run(`localStorage.setItem("redpen.colors", ${JSON.stringify(wrong)}); return 1`);
     await send("Page.navigate", { url: address + "?wrong=" + encodeURIComponent(wrong) });
     await until("it opens with " + wrong, 'return location.search.startsWith("?wrong=" + ' + JSON.stringify(encodeURIComponent(wrong)) + ') && document.querySelector("#tree a")');
