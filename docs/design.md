@@ -45,6 +45,7 @@ Margins, padding, and gaps are multiples of 2 px. In the default theme, keep the
 - **Navigation on small screens:** one plain button with three lines at the far right of the top bar opens a sheet at the bottom of a phone, near the thumb, or a card on a tablet. It has the links of the top bar and the whole page list. It is a popover, so it needs no JavaScript, closes with Escape or a tap outside, and gives the focus back. The sheet may scroll by itself; the page behind it does not.
 - **Options before templates:** what people often want to change is a setting in `theme` in `site.yaml`, checked in `src/look.blood` and applied in `partials/look.html`. A setting changes tokens where it can. Every setting has to keep the limits above.
 - **Chosen items** need more than a background color, which forced colors remove.
+- **The editor has one filled button in view** where it can: what finishes the work, such as Publish or Create. What is always there, such as New, has an outline.
 - **Menus** opened from a button take the focus and give it back when they close. Menus opened by typing leave the focus in the text and say the current choice.
 - **Choices that replace someone's work** offer Undo.
 - **Messages** say what happened and what to do next, near where it happened ([NN/g](https://www.nngroup.com/articles/error-message-guidelines/)).

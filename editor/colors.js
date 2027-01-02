@@ -77,7 +77,7 @@ function themeColors(back, accent, own = {}) {
   const text = clear(soft, 7);
   return {
     chrome: back, surface, raised, hover, pressed, text,
-    line: own.line ?? step(.16), field: clear(blend(soft, back, .55), 3), muted: clear(own.muted ?? blend(soft, back, .35), 4.5),
+    line: own.line ?? step(.16), field: clear(blend(soft, back, .75), 3), muted: clear(own.muted ?? blend(soft, back, .35), 4.5),
     accent: words, 'accent-fill': fill, 'accent-press': blend(fill, onFill === '#ffffff' ? '#000000' : '#ffffff', .15),
     'on-accent': onFill === '#000000' && contrast(back, fill) >= 7 ? back : onFill, 'accent-soft': accentSoft,
     red: clear(danger, 4.5), 'red-soft': redSoft,
