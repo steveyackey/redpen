@@ -451,10 +451,9 @@ async function renderedPage(path) {
 
 const plainLine = (text) => text.trim().replace(/\s+/g, ' ');
 
-/** What a page tells search engines in place of a description. Only its template knows. Empty when that is the description, one of those in `known`. */
+/** What a page tells search engines in place of a description. Only its template knows. Empty when the page can have one of `known`, maybe shortened by the template. */
 function standIn(rendered, known) {
-  const text = plainLine(rendered.querySelector('meta[name="description"]')?.content ?? '');
-  return known.some((one) => plainLine(one.description) === text) ? '' : text;
+  return known.some((one) => one.description) ? '' : plainLine(rendered.querySelector('meta[name="description"]')?.content ?? '');
 }
 
 /** Take over everything around the content from a new rendering: date, tags, contents and so on. */

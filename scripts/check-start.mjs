@@ -376,6 +376,18 @@ try {
   await run("inside.app.autosave = true; return inside.app.save()");
   await shows("Without one, search results show: “When do <b>all</b> my tomatoes split?”");
   const base = path.join(site, "templates/base.html"), now = fs.readFileSync(base, "utf8");
+  // Nor is one that the template shortens.
+  fs.writeFileSync(base, now.replace('<meta name="description" content="{{ about }}">', '<meta name="description" content="{{ about | truncate(20) }}">'));
+  const long = "All about tomatoes, rain, and what to do in August";
+  fs.writeFileSync(path.join(site, "content/posts/older.md"), read("posts/older.md").replace("draft: true", "draft: true\ndescription: " + long));
+  await until("the long description is in the field", `return ${field}.querySelector("textarea").value === ${JSON.stringify(long)}`);
+  await sleep(300);
+  await run(`inside.app.autosave = false; const area = ${field}.querySelector("textarea"); area.value = ""; area.dispatchEvent(new Event("input", { bubbles: true })); return 1`);
+  await shows("Missing");
+  await sleep(500);
+  await shows("Missing");
+  await run("inside.app.autosave = true; return inside.app.save()");
+  await until("the shortened beginning", note + '.startsWith("Without one, search results show: “When do")');
   const old = now.replaceAll("page.meta_description | default(page.description)", "page.description");
   expect("the template reads the beginning of the text", old !== now, true);
   fs.writeFileSync(base, old);
