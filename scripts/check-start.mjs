@@ -145,6 +145,23 @@ try {
   await soon("what is typed after a second click", () => files().includes("posts/clicked-twice.md"));
   await works();
 
+  // ---- Back to the start page ---------------------------------------------------------------
+  const atStart = 'return !document.querySelector("#welcome").hidden && document.querySelector("#page").hidden && !inside.app.doc';
+  await click('document.querySelector("#site-title")');
+  await until("the name of the site leads to the start page", atStart);
+  expect("from there to the site", await run('const link = document.querySelector("#welcome a[target=_blank]"); return [link.textContent, link.getAttribute("href")]'), ["View the site", "/"]);
+  await size(390, 800, true);
+  for (const from of ["#content/posts/clicked-twice.md", ""]) {
+    await run(`location.hash = ${JSON.stringify(from)}; return 1`);
+    await until("where it starts on a phone", from ? 'return inside.app.doc?.path.endsWith("clicked-twice.md") && !inside.app.opening' : atStart);
+    await run('document.body.classList.remove("no-sidebar"); return 1');
+    await click('document.querySelector("#site-title")');
+    await until("the start page on a phone", atStart);
+    await until("nothing lies over it", 'return document.body.classList.contains("no-sidebar")');
+  }
+  await size(1280, 800);
+  await run('document.body.classList.remove("no-sidebar"); return 1');
+
   // ---- Published in the details, while the file gets its name -----------------------------
   await run('document.body.classList.remove("no-details"); return 1');
   await slow("name", 500);

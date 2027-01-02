@@ -107,6 +107,7 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 #branch svg { flex: none; width: .75rem; height: .75rem; }
 #site-title { display: block; padding: .25rem 0; font-weight: 650; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #site-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+#welcome h1 ~ p .button { margin-left: .375rem; }
 /* A list that scrolls cuts off what stands outside of its rows. */
 #tree :focus-visible, #menu :focus-visible, .rows :focus-visible { outline-offset: -2px; }
 .search { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: 0 .75rem .25rem; }

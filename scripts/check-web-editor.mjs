@@ -757,9 +757,9 @@ try {
   }
   // The plain address is that of the editor, and its own pages still lead to the home page of the site.
   await view.goto("about:blank"); await view.goto(home + "/"); await view.locator("#site-title").waitFor();
-  const [front] = await Promise.all([context.waitForEvent("page"), view.click("#site-title")]);
+  const [front] = await Promise.all([context.waitForEvent("page"), view.click("#welcome a[target=_blank]")]);
   await front.waitForLoadState("domcontentloaded"); const landed = new URL(front.url()).pathname; await front.reload({ waitUntil: "domcontentloaded" });
-  expect("the plain address opens the editor, and the name of the site its home page", [new URL(view.url()).pathname, landed, new URL(front.url()).pathname], ["/_redpen/edit", "/", "/"]);
+  expect("the plain address opens the editor, and “View the site” its home page", [new URL(view.url()).pathname, landed, new URL(front.url()).pathname], ["/_redpen/edit", "/", "/"]);
   await front.close();
   const rules = Object.fromEntries(fs.readFileSync(path.join(app, "_headers"), "utf8").split(/^(?=\/)/m).slice(1).map((rule) => [rule.split("\n")[0], rule.includes("no-transform")]));
   expect("Cloudflare is told to add none to pages, and may compress the rest", rules, { "/*": false, "/": true, "/_web/": true });
