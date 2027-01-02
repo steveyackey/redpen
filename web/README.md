@@ -55,5 +55,5 @@ What is missing, compared with `redpen edit`:
 
 - Hooks don't run, and the editor says so. The scripts of the site don't run in previews either.
 - Earlier versions of pages are not kept, and newer themes are not offered.
-- A branch can't be made here, and files in Git LFS can't be published.
+- Files in Git LFS can't be published.
 - Safari deletes what a website stored after seven days of use without a visit to it, with what was not published.

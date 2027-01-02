@@ -22,31 +22,57 @@
   // The browser stops the worker when it likes, and the stream of news then falls silent without an error.
   const look = async () => { const data = await plain('/_redpen/version').then((response) => response.ok && response.text()).catch(() => null); if (data) outside({ data }); };
   setInterval(() => { if (!document.hidden) look(); }, 10000);
-  const ask = async (action, body) => {
+  const request = async (action, body) => {
     const response = await fetch('/_web/api/' + action, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { 'X-Redpen-Edit': '1' } });
     const answer = await response.json();
     if (!response.ok) throw new Error(answer.error);
     return answer;
   };
-  const place = await ask('place');
+  const place = await request('place');
   const select = h('select', { 'aria-label': 'Branch of ' + place.repo, title: 'Branch of ' + place.repo }, new Option(place.branch));
-  const other = new Option('Open another site…', '');
-  // Chrome moves the text in by 4 px. It begins where the name above begins.
-  select.style.cssText = 'display: block; max-width: calc(100% + .25rem); margin-left: -.25rem; width: auto; height: auto; min-height: 0; padding: 0; line-height: 1.25; border: 0; background: transparent; color: inherit; font-size: .75rem';
-  select.append(other);
-  // The name of the branch stays where it is; the list lies in its place.
-  const name = $('branch');
-  name.after(select);
-  name.style.display = 'none';
-  ask('branches').then(({ branches }) => other.before(...branches.filter((one) => one !== place.branch).map((one) => new Option(one))), (error) => toast('The other branches are not in the list. ' + error.message));
+  const fresh = new Option('New branch…', ' new'), other = new Option('Open another site…', '');
+  select.append(fresh, other);
+  // A row of its own, as high as every other field, so that a finger hits it too. It takes the place of the plain name.
+  const row = h('div', { id: 'branches' }, icon('branch'), select);
+  row.style.cssText = 'position: relative; flex: none; margin: 0 .75rem .5rem';
+  row.firstChild.style.cssText = 'position: absolute; top: calc(50% - .5rem); left: .5rem; color: var(--muted); pointer-events: none';
+  select.style.cssText = 'padding-left: 1.875rem; border-color: var(--line); text-overflow: ellipsis';
+  $('branch').style.display = 'none';
+  document.querySelector('#sidebar > header').after(row);
+  let names = [place.branch];
+  request('branches').then(({ branches }) => { names = [place.branch, ...branches]; return fresh.before(...branches.filter((one) => one !== place.branch).map((one) => new Option(one))); }, (error) => toast('The other branches are not in the list. ' + error.message));
+  const newBranch = () => {
+    const name = h('input', { type: 'text', required: true, placeholder: 'new-look', autocapitalize: 'none', autocomplete: 'off', spellcheck: false, oninput: () => { const at = name.selectionStart; name.value = name.value.replace(/\s/g, '-'); name.setSelectionRange(at, at); } });
+    ask('New branch', [labelled('Name', name), h('p', { className: 'muted' }, `It starts as a copy of ${place.branch}, and what you have not published comes along. Publish then goes to the new branch, and ${place.branch} stays as it is.`)], 'Create', async () => {
+      if (names.includes(name.value)) return `There is already a branch “${name.value}”. Choose it in the list, or take another name.`;
+      // It can't be called off, and what is typed meanwhile would be lost. So the window stays until there is an answer.
+      const dialog = $('dialog'), form = name.form, button = form.querySelector('.primary'), stay = () => dialog.showModal();
+      form.inert = true;
+      button.textContent = 'Creating…';
+      dialog.addEventListener('close', stay);
+      try {
+        if (!await app.save()) throw new Error('The page is not saved, so no branch was made.');
+        await request('branch', { make: name.value, id: SITE });
+        location.reload();
+        await new Promise(() => {});
+      } catch (error) {
+        dialog.removeEventListener('close', stay);
+        form.inert = false;
+        button.textContent = 'Create';
+        name.focus();
+        return error.message;
+      }
+    });
+  };
   select.onchange = async () => {
     const wanted = select.value;
     select.value = place.branch;
-    if (select.selectedOptions[0] && !wanted) { location.href = '/_web/'; return; }
+    if (!wanted) { location.href = '/_web/'; return; }
+    if (wanted === fresh.value) return newBranch();
     select.disabled = true;
     try {
       if (!await app.save()) throw new Error('The page is not saved, so the branch is still the same.');
-      await ask('branch', { branch: wanted });
+      await request('branch', { branch: wanted });
       location.href = '/_redpen/edit';
     } catch (error) { toast(error.message); select.disabled = false; }
   };

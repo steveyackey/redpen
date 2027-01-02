@@ -42,17 +42,27 @@ async function settled(site) {
   return new Set([...stored.values()].map((one) => one.stamp));
 }
 /** Run `job` while the site that is open, if it can be, publishes nothing. */
-const alone = async (job) => { const site = await working().catch(() => null); return site ? site.alone(() => job(site)) : job(null); };
+const alone = async (job) => {
+  for (;;) {
+    const site = await working().catch(() => null);
+    if (!site) return job(null);
+    // Who was before may have opened another one.
+    const done = await site.alone(async () => await working().catch(() => null) === site ? { is: await job(site) } : null);
+    if (done) return done.is;
+  }
+};
+const GONE = 'Another site or branch was opened in this browser, so this page can’t be saved any more. Copy what you wrote since, and load the page again.';
 
 const actions = {
-  async open({ api, repo, branch, dir, token }, say) {
+  async open({ api, repo, branch, main, make, dir, token }, say) {
     const place = await get('place');
     await alone(async (site) => {
       let given = new Set();
       // The form can't show the token that is here already.
       if (!token && place?.repo === repo) token = await get('token');
+      if (main) branch = await new GitHub({ api: LOCAL ? api : undefined, repo, token }).mainBranch();
       if (place) {
-        const again = place.repo === repo && place.dir === plainDir(dir) && (!branch || branch === place.branch);
+        const again = place.repo === repo && place.dir === plainDir(dir) && (make ? make === place.branch : !branch || branch === place.branch);
         try {
           if (!site) throw new Error(`The site ${place.repo} (${place.branch}), which is open in this browser, can’t be read. Close it first.`);
           given = await settled(site);
@@ -64,8 +74,15 @@ const actions = {
           return;
         }
       }
-      open = Promise.resolve(await Site.open({ api: LOCAL ? api : undefined, repo, branch, dir, token }, given, tellPages, say));
+      open = Promise.resolve(await Site.open({ api: LOCAL ? api : undefined, repo, branch, make, dir, token }, given, tellPages, say));
     });
+  },
+  /** The branches of a repository that is not open yet, and which is the main one. */
+  async choices({ api, repo, token }) {
+    if (!token && (await get('place'))?.repo === repo) token = await get('token');
+    const github = new GitHub({ api: LOCAL ? api : undefined, repo, token });
+    const [main, branches] = await Promise.all([github.mainBranch(), github.branches()]);
+    return { main, branches };
   },
   /** Who is signed in, and what they can open. */
   async account({ api }) {
@@ -95,8 +112,18 @@ const actions = {
   },
   async close({ seen }) { await alone(async () => { await Site.forget(new Set(seen)); open = null; }); },
   async branches() { return { branches: await (await working()).github.branches() }; },
-  async branch({ branch }, say) {
+  /** Another branch of the same site, or a new one: then `id` says which site the page shows that asks. */
+  async branch({ branch, make, id }, say) {
     await alone(async (site) => {
+      if (!site) throw new Error('No site is open.');
+      if (make) {
+        // The browser may ask twice.
+        if (site.place.branch === make && site.place.from === id) return;
+        if (site.place.id !== id) throw new Error(GONE);
+        await site.fork(make);
+        open = null;
+        return;
+      }
       const given = await settled(site);
       open = Promise.resolve(await Site.open({ ...site.place, branch, token: site.github.token }, given, tellPages, say));
     });
@@ -134,7 +161,7 @@ async function answer(request, url) {
   // Who types the plain address wants the editor. Only its own pages lead to the home page of the site, which is there too.
   if (url.pathname === '/' && request.destination === 'document' && !request.referrer.startsWith(location.origin + '/')) return Response.redirect('/_redpen/edit');
   const from = request.headers.get('X-Redpen-Site');
-  if (from && from !== site.place.id) return json({ error: 'Another site or branch was opened in this browser, so this page can’t be saved any more. Copy what you wrote since, and load the page again.' }, 410);
+  if (from && from !== site.place.id) return json({ error: GONE }, 410);
   // Nobody may take for saved what is only in memory.
   if (site.unkept) await site.keep();
   if (url.pathname === '/_redpen/events') return events(site, url);
