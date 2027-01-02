@@ -254,7 +254,7 @@ function lineFrom(data) {
     const doc = new DOMParser().parseFromString(data.getData('text/html'), 'text/html');
     for (const block of doc.querySelectorAll(TEXT_BLOCKS)) block.append(' ');
     text = doc.body.textContent;
-  }
+  } else text = titleFromVault(text);
   return text.replace(/\s+/g, ' ').trim();
 }
 
@@ -299,9 +299,11 @@ async function onPaste(event) {
   // Several lines of a web page's code stay a block of code.
   const colored = codeTag(html) && !(codeTag(html) === 'pre' && plain.trimEnd().includes('\n'));
   if (!own && colored && isIndented(plain)) return placeBlocks([newCode('', plain.replace(/\n$/, ''))], edges);
-  const markdown = own || (html && !colored ? markdownFromHtml(html) : '') || (looksLikeMarkdown(plain) ? plain : '');
+  // The HTML of an app for notes has other things in place of its marks, and that of a page about them has the marks.
+  const asTyped = !own && (html && !colored ? hidesMarks(html, plain) : isVault(plain));
+  const markdown = own || (asTyped ? plain : (html && !colored ? markdownFromHtml(html) : '') || (looksLikeMarkdown(plain) ? plain : ''));
   if (!markdown) return insertPlain(plain);
-  return placeMarkdown(markdown, edges);
+  return placeMarkdown(markdown, edges, { from: own ? 'here' : markdown === plain ? 'typed' : 'html' });
 }
 
 const linesIn = () => [...root.querySelectorAll(TEXT_BLOCKS)];
@@ -348,11 +350,11 @@ const waiting = [];
  * Put Markdown where the caret is now, or at a place, once the server has made blocks of it. Someone may have gone
  * on writing by then, and the caret stays with them. `taken` is the place that it was dragged from.
  */
-async function placeMarkdown(markdown, edges, { taken = null, place = null, doc = app.doc } = {}) {
+async function placeMarkdown(markdown, edges, { taken = null, place = null, doc = app.doc, from: origin = 'here' } = {}) {
   // It belongs to the page where it was pasted, also when another one has the same text at that place.
   const here = () => !app.opening && app.mode === 'visual' && app.doc && doc && (app.doc === doc || app.doc.path === doc.path);
   if (!here()) {
-    toast(['What you pasted was not added: it is for the page “', doc?.fields.title || doc?.path, '”. Open that to try again.'], { label: 'Try again', run: () => placeMarkdown(markdown, edges, { taken, place, doc }) });
+    toast(['What you pasted was not added: it is for the page “', doc?.fields.title || doc?.path, '”. Open that to try again.'], { label: 'Try again', run: () => placeMarkdown(markdown, edges, { taken, place, doc, from: origin }) });
     return;
   }
   const range = caretRange();
@@ -362,7 +364,8 @@ async function placeMarkdown(markdown, edges, { taken = null, place = null, doc 
   waiting.push(turn);
   try {
     let blocks;
-    try { ({ blocks } = await rendered(markdown, { from: edges.page ?? '', path: doc?.path ?? '' })); } finally { await before; }
+    let ids;
+    try { [{ blocks }, ids] = await Promise.all([rendered(markdown, { from: edges.page ?? '', path: doc?.path ?? '' }), origin === 'typed' ? headingsFor(markdown) : null]); } finally { await before; }
     if (!here()) {
       toast('What you pasted was not added: you left the page before it was ready.');
       return;
@@ -370,10 +373,13 @@ async function placeMarkdown(markdown, edges, { taken = null, place = null, doc 
     const there = turn.place && findPlace(turn.place);
     const from = taken && findPlace(taken);
     if (turn.place && !there || taken && !from || turn.picked && !turn.picked.isConnected) {
-      toast('What you pasted was not added: its place is gone.', { label: 'Paste here', run: () => placeMarkdown(markdown, edges, { doc }) });
+      toast('What you pasted was not added: its place is gone.', { label: 'Paste here', run: () => placeMarkdown(markdown, edges, { doc, from: origin }) });
       return;
     }
-    const { elements, notes } = fitNotes(buildBlocks(blocks));
+    const built = buildBlocks(blocks);
+    const { elements: made, told } = origin === 'typed' ? fromVault(built, ids) : { elements: built, told: {} };
+    const hides = origin !== 'here' && stillHides(made);
+    const { elements, notes } = fitNotes(made);
     const live = caretRange();
     const now = live && copyOf(live);
     const sameStart = (other) => there && other && root.contains(other.startContainer) && !other.compareBoundaryPoints(Range.START_TO_START, there);
@@ -396,9 +402,10 @@ async function placeMarkdown(markdown, edges, { taken = null, place = null, doc 
     if (after) for (const other of next) other.place = caretPlace(after);
     if (marker.isConnected) backTo(marker);
     changed();
+    tellVault({ ...told, hides }, app.doc.path);
   } catch (error) {
     // Nothing was taken out yet, and the text is still there for another try.
-    toast('Nothing was pasted. ' + error.message, { label: 'Try again', run: () => placeMarkdown(markdown, edges, { taken, place: turn.place, doc }) });
+    toast('Nothing was pasted. ' + error.message, { label: 'Try again', run: () => placeMarkdown(markdown, edges, { taken, place: turn.place, doc, from: origin }) });
   } finally {
     waiting.splice(waiting.indexOf(turn), 1);
     turn.end();
@@ -435,6 +442,7 @@ function insertText(text) {
 function insertPlain(text) {
   if (!text) return;
   const lines = text.replace(/\n$/, '').replaceAll(NBSP, NBSP + KEPT).split('\n');
+  if (text.includes('%%')) tellVault({ hides: true });
   placeBlocks(lines.map((line) => { const p = page.createElement('p'); p.append(line || page.createElement('br')); return p; }), NO_EDGES);
 }
 
