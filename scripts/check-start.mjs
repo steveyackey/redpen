@@ -288,6 +288,17 @@ try {
   await type("From the train");
   await enter();
   await soon("a page from a phone", () => files().includes("posts/from-the-train.md"));
+
+  // ---- No letter is lost while the caret goes into the page ------------------------
+  await size(1280, 800);
+  await run('document.body.classList.remove("no-sidebar")');
+  for (const name of ["one", "two", "three", "four", "five", "six"]) {
+    await start("Post");
+    for (const letter of `Typed without a pause ${name}`) await type(letter);
+    await enter();
+    for (const letter of "Every letter of it.") await type(letter);
+    await soon(`all letters of page ${name}`, () => title(`posts/typed-without-a-pause-${name}.md`) === `Typed without a pause ${name}` && body(`posts/typed-without-a-pause-${name}.md`) === "Every letter of it.");
+  }
 } catch (error) {
   failures.push(String(error.stack ?? error));
   failures.push("toasts: " + await run('return document.querySelector("#toasts").textContent').catch(() => ""));
