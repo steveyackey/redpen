@@ -471,16 +471,19 @@ name();
 dark.onchange = name;
 }
 try {
-const key = "redpenEdit:" + src.split("_assets/")[0].replace(`/${document.documentElement.lang}/`, "/");
+const key = "redpenEdit:" + src.split("_assets/")[0];
 const editor = "https://edit.use-redpen.dev/";
 const [, mine] = location.hash.split("#redpen-edit:");
 if (mine ? document.referrer.startsWith(editor) : mine === "") {
 localStorage[key] = mine;
 history.replaceState(null, "", location.pathname + location.search);
 }
+addEventListener("hashchange", () => location.hash === "#redpen-edit:" && location.reload());
 if (localStorage[key] && document.querySelector("link[type='text/markdown']")) {
-const link = document.createElement("a");
-link.textContent = "Edit this page";
+const words = "Edit this page";
+const link = [...document.querySelectorAll(".post-footer a")].find((it) => it.text === words) || document.createElement("a");
+link.textContent = words;
+link.style = "display:block;margin:.5rem 0 1rem";
 link.href = `${editor}_web/?${localStorage[key]}&page=${encodeURIComponent(location.pathname)}`;
 document.querySelector("h1").after(link);
 }

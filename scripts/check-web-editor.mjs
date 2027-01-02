@@ -637,7 +637,7 @@ try {
   const p = canvas().locator("[contenteditable] p, p[contenteditable]").first(); await p.click(); await page.keyboard.type("Wrong place. ");
   await page.getByText("Another site or branch, or a newer editor, was opened in this browser").first().waitFor();
   expect("a page of another branch says so, and writes nothing", [(await page.locator("button", { hasText: "Keep mine" }).count()), await tab(async () => { await page.goto(home + "/_redpen/edit"); return (await publish()).files; })], [0, []]);
-  await sign(""); await page.waitForURL("**/_redpen/edit*", { waitUntil: "commit" });
+  await sign(""); await page.waitForURL("**/_redpen/edit*");
   expect("opening a site again keeps its token", (await publish()).end, "listed");
 
   // A new branch. What is not published goes along, and nothing is lost on the way.
@@ -950,6 +950,10 @@ try {
     await openPage(file); await everything(); await own("close", { seen: [] });
     const branches = () => git(bare, "branch", "--list"), had = branches();
     await page.goto(fromSite("/docs/").replace("branch=main", "branch=gone")); await page.getByText("GitHub has no such repository or branch").waitFor();
+    // Nobody touched the page so far.
+    await page.evaluate(() => { window.sent = 0; document.querySelector("form").addEventListener("submit", () => window.sent++); });
+    await again(); await sleep(700);
+    expect("what could not be opened is not tried again by itself", await page.evaluate(() => window.sent), 0);
     await page.evaluate(() => { document.querySelector("details").open = true; }); await page.locator("[name=branch] option", { hasText: "New branch" }).waitFor({ state: "attached" });
     await page.selectOption("[name=branch]", { label: "New branch…" }); await page.locator("[name=make]").evaluate((one) => { one.value = "half-typ"; });
     await again(); await sleep(1000);
@@ -957,14 +961,22 @@ try {
     await page.goto(fromSite("/docs/guides/components/")); await page.waitForURL(/_redpen.edit#/);
     // And the other way: once the page is on the site, the editor leads there and says from where.
     let copy = "before";
-    await context.route("https://use-redpen.dev/**", (route) => route.fulfill({ body: copy, contentType: "text/markdown", headers: { "Access-Control-Allow-Origin": "*" } }));
-    await save(file, (text) => text + "\nLive soon.\n");
-    await openPage(file); await go(); await putOnline();
+    // In the page itself, because WebKit asks the real site when a page has a worker.
+    await page.exposeFunction("copyThere", () => copy);
+    const publishIt = async () => {
+      await save(file, (text) => text + "\nLive soon.\n"); await openPage(file);
+      await page.evaluate(() => { const real = fetch; window.fetch = async (url, more) => String(url).startsWith("https://use-redpen.dev/") ? new Response(await copyThere()) : real(url, more); });
+      await go(); await putOnline();
+    };
+    await publishIt(); await page.getByText("The editor tells you when").waitFor();
+    copy = "another"; await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 16 * 60000; });
+    await page.getByText("is on the site with another text than here.").waitFor();
+    expect("a page that isn't live as it is here brings no way back", await page.locator("#toasts a").getAttribute("href"), "https://use-redpen.dev/docs/guides/components/");
+    await publishIt();
     await page.getByText("The editor tells you when “Your own components” is on the site.").waitFor();
     copy = await page.evaluate(() => fetch("/docs/guides/components/index.md").then((one) => one.text()));
     await page.getByText("“Your own components” is live.").waitFor();
     expect("the link to the live page brings the way back", await page.locator("#toasts a").getAttribute("href"), "https://use-redpen.dev/docs/guides/components/#redpen-edit:repo=me%2Fsite&branch=main&dir=site");
-    await context.unroute("https://use-redpen.dev/**");
 
     // Each renewal works once, so many at once must share it.
     await ask("publish"); people.clear(); renewals = 0;
@@ -1060,6 +1072,14 @@ try {
     await first();
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+    // The link on the site, for who has to sign in first.
+    await own("close", { seen: await page.evaluate(() => fetch("/_web/api/place", { headers: { "X-Redpen-Edit": "1" } }).then((one) => one.json()).then((one) => one.seen ?? [])) });
+    visitor = "me"; await page.goto(home + "/_web/start.css"); await page.goto(fromSite("/docs/guides/components/"));
+    await page.getByRole("button", { name: "Sign in with GitHub" }).click(); await page.waitForURL(/_redpen.edit#/);
+    await page.goBack(); await sleep(700);
+    expect("after the sign-in too, Back leads to where the link was", page.url(), home + "/_web/start.css");
+    await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}`); await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
     await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}`);
     await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
     expect("signing out leaves nothing that opens GitHub", [(await ask("publish", {})).status, (await context.cookies()).filter((one) => one.value).length], [409, 0]);
@@ -1102,7 +1122,7 @@ try {
       if (german) { fs.mkdirSync(path.join(dir, "content/translations/de/pages"), { recursive: true }); fs.writeFileSync(path.join(dir, "content/translations/de/pages/about.md"), german); }
       execFileSync(redpen, ["build", dir, "-o", path.join(work, "there", at)], { stdio: "ignore" });
     };
-    make("first", "/", "\nlanguages: [en, de]\n", "---\ntitle: Über\n---\n\nHallo.\n"); make("second", "/second");
+    make("first", "/", "\nedit_url: https://git.example/edit/main/\nlanguages: [en, de]\n", "---\ntitle: Über\n---\n\nHallo.\n"); make("second", "/de2"); make("third", "/en");
     await context.route(there + "/**", (route) => { const name = path.join(work, "there", new URL(route.request().url()).pathname.replace(/\/$/, "/index.html")); return fs.existsSync(name) ? route.fulfill({ path: name, contentType: TYPES[path.extname(name)] }) : route.fulfill({ status: 404 }); });
     const leads = (origin) => context.route(origin + "/**", (route) => route.fulfill({ contentType: "text/html", body: `<a href="${there}/blog/hello-world/#redpen-edit:repo=me%2Fsite&branch=main">See it</a>` }));
     await leads(editor); await leads("https://other.example");
@@ -1120,9 +1140,15 @@ try {
     expect("also in another language, in its words", await link.textContent(), "Diese Seite bearbeiten");
     await look("/blog/");
     expect("but not on a list, which has no file", await link.count(), 0);
-    await look("/second/about/");
-    expect("and not on another site at the same address", [await page.locator("h1").count(), await link.count()], [1, 0]);
-    await page.goto("about:blank"); await look("/about/#redpen-edit:"); await look("/blog/hello-world/");
+    for (const other of ["/de2/", "/en/"]) {
+      await look(other + "about/");
+      expect("and not on another site at the same address: " + other, [await page.locator("h1").count(), await link.count()], [1, 0]);
+    }
+    await look("/docs/");
+    expect("one link where the theme has one for readers", [await link.count(), await page.getByText("Edit this page").count()], [1, 1]);
+    // In the address of the page that is open, as somebody does it on a computer that isn't theirs.
+    await page.evaluate(() => { location.hash = "redpen-edit:"; }); await link.waitFor({ state: "detached" });
+    await look("/blog/hello-world/");
     expect("it can be taken away again", await link.count(), 0);
   }
   expect("no error in the page", errors, []);

@@ -251,7 +251,7 @@ async function showAccount() {
 }
 /** A Publish ends as the person who began it, so signing out waits for it. */
 const leave = async (then) => { say($('#signed').hidden ? 'Going to GitHub…' : 'Signing out. What is going online now comes first…'); try { await ask('out', {}); then(); } catch (error) { failed(error); } };
-$('#in button').onclick = () => leave(() => { sessionStorage.setItem('asked', asked); location.href = '/auth/start'; });
+$('#in button').onclick = () => leave(() => { sessionStorage.setItem('asked', asked); if (wanted) location.replace('/auth/start'); else location.href = '/auth/start'; });
 $('#out').onclick = () => leave(() => { location.href = '/_web/'; });
 const accountShown = () => showAccount().catch((error) => { if (button.disabled) return; $('#wait').hidden = true; $('#again').hidden = false; layout(); tell(error.message); });
 $('#again').onclick = accountShown;

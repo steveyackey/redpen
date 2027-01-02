@@ -64,17 +64,17 @@ What to expect:
 
 ## The page script
 
-`page_script: true` is off by default. When it is enabled, a page loads one deferred script of about 1.3 KB compressed, which listens for clicks and shortcuts and adds copy buttons. It also shows you the [link to edit a page](#your-own-link-to-edit-a-page). The search code and the index load on the first sign that a reader will search: pointing at, focusing, or opening Search. A test in the repository fails when the page script reaches 1.3 KB or the search code 4 KB, compressed.
+`page_script: true` is off by default. When it is enabled, a page loads one deferred script of about 1.4 KB compressed, which listens for clicks and shortcuts and adds copy buttons. It also shows you the [link to edit a page](#your-own-link-to-edit-a-page). The search code and the index load on the first sign that a reader will search: pointing at, focusing, or opening Search. A test in the repository fails when the page script reaches 1.4 KB or the search code 4 KB, compressed.
 
 ### Your own link to edit a page
 
 *New in 0.41*
 
-When you publish a page in the editor at edit.use-redpen.dev, it tells you that the page is live and gives you a link. Open your site through it once. From then on, each page has **Edit this page** below its title in that browser, also on a phone. It opens the page in the editor.
+When you publish a page in the editor at edit.use-redpen.dev, it tells you that the page is live and gives you a link. Open your site through it once. From then on, each page has **Edit this page** below its title in that browser, also on a phone. It opens the page in the editor. Where your docs show readers a link with these words already ([`edit_url`](../reference/site-config.md)), yours takes its place.
 
 - **Readers never see it,** and nothing is stored in their browser.
 - **To take it away,** as on a computer that isn't yours, open a page of your site with `#redpen-edit:` at the end of its address.
-- It needs `page_script: true` and the Markdown copies (`markdown_mirrors`, on by default).
+- It needs `page_script: true` and the Markdown copies (`markdown_mirrors`, on by default). The pages of an API come from its description and have no file of their own, so the editor tells you that there is nothing to open.
 
 ## Caching
 
