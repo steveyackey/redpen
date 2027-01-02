@@ -22,8 +22,9 @@ on:
 permissions:
   contents: read
 
+# A newer run replaces an older one, but each push to main keeps its own: a canceled run marks the commit as failed.
 concurrency:
-  group: browsers-${{ github.ref }}
+  group: browsers-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:

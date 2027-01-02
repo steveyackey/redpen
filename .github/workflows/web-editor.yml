@@ -26,9 +26,9 @@ on:
 permissions:
   contents: read
 
-# A start by hand, which deploys, has its own group: in one group, it cancelled the run of the push, and the commit looked failed.
+# A newer run replaces an older one, but each push to main keeps its own: a canceled run marks the commit as failed.
 concurrency:
-  group: web-editor-${{ github.event_name }}-${{ github.ref }}
+  group: web-editor-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
