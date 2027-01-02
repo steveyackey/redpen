@@ -416,6 +416,7 @@ dialog.full .wrong { padding: .5rem .75rem; border-radius: var(--radius); backgr
 .sketch > i + i i:first-child { width: 75%; height: .5rem; background: var(--text); }
 .how { display: flex; align-items: center; min-height: var(--control); }
 .own-colors { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+input[type="color"] { width: 3rem; height: var(--control); padding: .125rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
 .own-colors label { display: flex; align-items: center; gap: .5rem; }
 dialog::backdrop { background: var(--shade); }
 dialog form, .labels { display: grid; gap: 1rem; }
@@ -490,7 +491,7 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   body:not(.no-sidebar) #toasts { bottom: calc(var(--foot, 0px) + .5rem); }
 }
 @media (max-width: 380px) { #undo { display: none; } }
-@media (max-width: 500px) {
+@media (max-width: 520px) {
   .themes { grid-template-columns: 1fr 1fr; }
   #bar { gap: .125rem; padding-inline: .125rem; }
   #bar button, #bar .button { padding-inline: .5rem; font-size: var(--t-s); }
@@ -502,6 +503,8 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   #view span { display: none; }
   #view svg { display: block; }
 }
+/* A tablet with the list open has no more room for the bar than a phone. */
+@media (max-width: 900px) and (pointer: coarse) { #redo, #bar:has(#publish:not([hidden], .over)) #view { display: none; } }
 @media (prefers-reduced-motion: no-preference) {
   button, .page { transition: background-color .12s; }
   #menu:not([hidden]), #tools:not([hidden]) { animation: appear .1s ease-out; }
@@ -509,7 +512,10 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
 }
 @media (max-width: 760px), (pointer: coarse) {
   button, .button, .page, .toggle, .languages, .choices { font-size: var(--t-m); }
-  .segments button { font-size: var(--t-s); }
+  /* The bar has a lot to hold. */
+  .segments button, #bar :is(button, .button) { font-size: var(--t-s); }
+  input[type="color"] { width: var(--control); height: var(--control); }
+  #welcome:not(.wide) a:not(.button) { min-height: var(--control); }
   #tools button { min-height: var(--control); }
   button.icon, #tools button { min-width: var(--control); }
   #handle:not(.narrow) button, #tree .options { width: var(--control); min-height: var(--control); }
@@ -522,6 +528,8 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
 @media (forced-colors: active) {
   :is(.segments, .tabs, .themes, #tools) button[aria-pressed="true"], .page[aria-current], #menu button.at { forced-color-adjust: none; background: Highlight; color: HighlightText; outline-color: CanvasText; }
   #status::before { forced-color-adjust: none; }
+  /* And gradients, so the browser draws the arrow. */
+  select { appearance: auto; }
   .toast, dialog, #menu, #tools { border: 1px solid CanvasText; }
 }
 .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -6073,10 +6081,11 @@ function colorsDialog() {
   const plain = getComputedStyle(document.documentElement);
   const redpen = ['chrome', 'surface', 'line', 'text', 'muted', 'accent', 'accent-fill', 'accent-soft'].map((name) => ['--' + name, plain.getPropertyValue('--' + name)]);
   document.documentElement.style.cssText = covering;
+  start();
   const themes = [
     theme('Redpen', '', redpen),
     ...Object.keys(THEMES).map((name) => theme(name, name, colorsOf({ theme: name }))),
-    theme('Your own', null, colorsOf(isOwn() ? chosenColors : lastOwn() ?? ['#dfe9f5', '#7a3fd0']))];
+    theme('Your own', null, colorsOf([back.value, accent.value]))];
   const modes = [['Like this computer', ''], ['Light', 'light'], ['Dark', 'dark']].map(([label, value]) => [h('button', { onclick: () => choose({ theme: chosenColors.theme, mode: value }) }, label), value]);
   const light = h('div', { className: 'segments', role: 'group', 'aria-label': 'Light or dark' }, modes.map(([button]) => button));
   dialog.className = 'wide';
@@ -6085,7 +6094,6 @@ function colorsDialog() {
     h('div', { className: 'themes', role: 'group', 'aria-labelledby': 'dialog-title' }, themes.map(([button]) => button)),
     h('div', { className: 'how' }, light, own),
     h('p', { className: 'muted' }, 'Only for this editor, in this browser. Your site stays as it is.')));
-  start();
   choose(chosenColors);
   dialog.showModal();
   dialog.querySelector('.themes [aria-pressed="true"]').focus();

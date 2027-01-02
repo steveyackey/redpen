@@ -285,6 +285,10 @@ try {
       }
     }
     await run('localStorage.removeItem("redpen.colors")');
+    // Forced colors drop gradients, and with them the arrow of a list to choose from.
+    await scheme(false, [{ name: "forced-colors", value: "active" }]);
+    await STATES.list();
+    if (await run('return getComputedStyle(document.querySelector("#welcome select")).appearance') === "none") fail("editor", "a list to choose from has no arrow in forced colors");
   }
 } catch (error) {
   fail("the check", error.stack ?? String(error));

@@ -164,10 +164,11 @@ function colorsDialog() {
   const plain = getComputedStyle(document.documentElement);
   const redpen = ['chrome', 'surface', 'line', 'text', 'muted', 'accent', 'accent-fill', 'accent-soft'].map((name) => ['--' + name, plain.getPropertyValue('--' + name)]);
   document.documentElement.style.cssText = covering;
+  start();
   const themes = [
     theme('Redpen', '', redpen),
     ...Object.keys(THEMES).map((name) => theme(name, name, colorsOf({ theme: name }))),
-    theme('Your own', null, colorsOf(isOwn() ? chosenColors : lastOwn() ?? ['#dfe9f5', '#7a3fd0']))];
+    theme('Your own', null, colorsOf([back.value, accent.value]))];
   const modes = [['Like this computer', ''], ['Light', 'light'], ['Dark', 'dark']].map(([label, value]) => [h('button', { onclick: () => choose({ theme: chosenColors.theme, mode: value }) }, label), value]);
   const light = h('div', { className: 'segments', role: 'group', 'aria-label': 'Light or dark' }, modes.map(([button]) => button));
   dialog.className = 'wide';
@@ -176,7 +177,6 @@ function colorsDialog() {
     h('div', { className: 'themes', role: 'group', 'aria-labelledby': 'dialog-title' }, themes.map(([button]) => button)),
     h('div', { className: 'how' }, light, own),
     h('p', { className: 'muted' }, 'Only for this editor, in this browser. Your site stays as it is.')));
-  start();
   choose(chosenColors);
   dialog.showModal();
   dialog.querySelector('.themes [aria-pressed="true"]').focus();
