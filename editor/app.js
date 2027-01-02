@@ -1394,11 +1394,11 @@ let linking = false;
 function drawTools() {
   if (linking || pointerDown || menu && !onPhone()) return;
   const range = root?.isConnected && !frame.hidden && caretRange();
-  if (picked && onPhone()) return placeTools(null, phoneTools(blockAt(picked), false));
+  if (picked && onPhone() && !page.activeElement?.dataset.rpField) return drawPhoneTools(blockAt(picked), false);
   if (!range || picked) return hideTools();
   const element = elementAt(range.startContainer);
   const block = blockAt(element);
-  if (block && onPhone() && (element.closest('pre') || !range.collapsed || !element.closest('a[href], td, th'))) return placeTools(null, phoneTools(block, !element.closest('pre')));
+  if (block && onPhone()) return drawPhoneTools(block, !element.closest('pre'));
   if (!block || element.closest('pre')) return hideTools();
   const link = element.closest('a[href]');
   const cell = element.closest('td, th');
@@ -1802,11 +1802,14 @@ function placeHandle() {
 function blockMenu(block) {
   const turns = block.matches(TURNABLE) ? [['p', 'Text'], ['h2', 'Heading'], ['h3', 'Smaller heading'], ['ul', 'Bulleted list'], ['ol', 'Numbered list'], ['todo', 'Checklist'], ['quote', 'Quote'], ['code', 'Code']]
     .map(([kind, label]) => ({ label, group: 'Turn into', run: () => turnInto(block, kind) })) : [];
+  const more = phoneActions();
+  const group = more.length ? 'Block' : undefined;
   openMenu([
-    { label: 'Edit as Markdown', hint: '', run: () => editMarkdown(block) },
-    { label: 'Duplicate', hint: hintKey('Mod+D'), run: () => duplicateBlock(block) },
-    { label: 'Move up', hint: hintKey('Alt+Shift+↑'), run: () => moveBlock(block, -1) }, { label: 'Move down', hint: hintKey('Alt+Shift+↓'), run: () => moveBlock(block, 1) },
-    { label: 'Delete', danger: true, run: () => removeBlock(block) },
+    ...more,
+    { label: 'Edit as Markdown', group, hint: '', run: () => editMarkdown(block) },
+    { label: 'Duplicate', group, hint: hintKey('Mod+D'), run: () => duplicateBlock(block) },
+    { label: 'Move up', group, hint: hintKey('Alt+Shift+↑'), run: () => moveBlock(block, -1) }, { label: 'Move down', group, hint: hintKey('Alt+Shift+↓'), run: () => moveBlock(block, 1) },
+    { label: 'Delete', group, danger: true, run: () => removeBlock(block) },
     ...turns,
   ], $('grip').getBoundingClientRect(), { low: true });
 }
@@ -2073,6 +2076,15 @@ $('grip').onpointerdown = startDrag;
 $('grip').onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); blockMenu(handled); } };
 /** Start a block below `block`, or in it when it is empty, and ask which kind. */
 function addBelow(block) {
+  // A second press takes the first one back.
+  if (menu?.slash) {
+    const asked = menu.slash;
+    closeMenu();
+    if (asked.textContent !== '/') return;
+    asked.replaceChildren(page.createElement('br'));
+    placeCaret(asked);
+    return changed();
+  }
   const p = isEmpty(block) ? block : emptyParagraph();
   if (p !== block) block.after(p);
   frame.contentWindow.focus();
@@ -2116,7 +2128,7 @@ addEventListener('hashchange', () => {
   const path = app.gone.has(addressed()) && !app.site.docs.some((doc) => doc.path === addressed()) ? '' : addressed();
   if (!path) { if (app.doc || app.opening || app.listing || app.endpoint) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
 });
-addEventListener('resize', () => { if (onPhone()) dockTools(); else hideTools(); placeHandle(); });
+addEventListener('resize', () => { fitKeyboard(); if (!onPhone()) hideTools(); placeHandle(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && app.autosave) app.headingLeft();
   if (document.hidden) stopListening(); else listenOutside();

@@ -141,6 +141,12 @@ function drawMenu() {
     }, h('span', {}, item.label), item.hint ? h('small', {}, item.hint) : null)].filter(Boolean);
   }));
   if (!menu.shown.length) list.append(h('p', {}, menu.empty ?? 'Nothing matches'));
+  placeMenu();
+  markMenu();
+}
+
+function placeMenu() {
+  const list = $('menu');
   const { innerWidth } = window;
   const innerHeight = seenBottom();
   // On a phone, what belongs to the text opens above the tools and leaves the line in view.
@@ -151,13 +157,11 @@ function drawMenu() {
     const end = $('tools').hidden ? innerHeight : $('tools').getBoundingClientRect().top;
     list.style.left = '.5rem';
     list.style.top = end - height - 6 + 'px';
-    markMenu();
     return showCaret(end - height - 6);
   }
   const below = menu.box.bottom + 6 + height < innerHeight || menu.box.top < height + 6;
   list.style.left = Math.max(8, Math.min(menu.box.left, innerWidth - width - 8)) + 'px';
   list.style.top = Math.max(8, below ? Math.min(menu.box.bottom + 6, innerHeight - height - 8) : menu.box.top - height - 6) + 'px';
-  markMenu();
 }
 
 function markMenu() {

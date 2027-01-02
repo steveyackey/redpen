@@ -116,10 +116,10 @@ const EDITOR_CSS: str = r#":root {
 @media (prefers-contrast: more) { :root { --muted: var(--text); --line: var(--field); --page-muted: light-dark(#1a1c20, #eceef1); } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-/* `--seen` is what the keyboard of a phone leaves. */
+/* The keyboard of a phone leaves `--seen` of the height, below `--over` and above `--under`. */
 html, body { height: 100%; margin: 0; }
 /* The text size is set here and not on :root, so that 1rem stays the 16 px that the sizes below assume. */
-body { display: grid; height: var(--seen, 100%); grid-template-columns: var(--list) minmax(0, 1fr) var(--panel); font: 400 var(--t-s)/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--chrome); color: var(--text); overflow: hidden; -webkit-font-smoothing: antialiased; }
+body { position: fixed; inset: var(--over, 0px) 0 auto; display: grid; height: var(--seen, 100%); grid-template-columns: var(--list) minmax(0, 1fr) var(--panel); font: 400 var(--t-s)/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--chrome); color: var(--text); overflow: hidden; -webkit-font-smoothing: antialiased; }
 body.no-sidebar { grid-template-columns: 0 minmax(0, 1fr) var(--panel); }
 body.no-details { grid-template-columns: var(--list) minmax(0, 1fr) 0; }
 body.no-sidebar.no-details { grid-template-columns: 0 minmax(0, 1fr) 0; }
@@ -400,9 +400,9 @@ iframe { color-scheme: light dark; }
 .toast a { color: inherit; text-underline-offset: 3px; }
 .toast button { min-height: var(--control-s); padding: 0 .25rem; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 
-dialog { width: min(26rem, calc(100vw - 2rem)); padding: 1.5rem; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); color: var(--text); box-shadow: var(--shadow); }
+dialog { inset: var(--over, 0px) 0 var(--under, 0px); width: min(26rem, calc(100vw - 2rem)); max-height: calc(var(--seen, 100vh) - 2rem); padding: 1.5rem; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--raised); color: var(--text); box-shadow: var(--shadow); }
 dialog.wide { width: min(40rem, calc(100vw - 2rem)); }
-dialog.full { width: calc(100vw - 2rem); max-width: none; height: calc(100vh - 2rem); max-height: none; }
+dialog.full { width: calc(100vw - 2rem); max-width: none; height: calc(var(--seen, 100vh) - 2rem); }
 dialog.full .labels { display: flex; flex-direction: column; height: 100%; }
 dialog.full .row { flex-wrap: wrap; align-items: center; }
 dialog.full select { width: auto; max-width: 20rem; }
@@ -480,11 +480,12 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   /* The details lie over the page. */
   body, body.no-details { grid-template-columns: var(--list) minmax(0, 1fr) 0; }
   body.no-sidebar, body.no-sidebar.no-details { grid-template-columns: 0 minmax(0, 1fr) 0; }
-  #details { position: fixed; z-index: 15; inset: var(--bar) 0 0 auto; width: var(--panel); background: var(--chrome); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
+  #details { position: fixed; z-index: 15; inset: calc(var(--over, 0px) + var(--bar)) 0 var(--under, 0px) auto; width: var(--panel); background: var(--chrome); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
 }
 @media (max-width: 760px) {
   /* There is no room side by side. */
   #canvas { flex-direction: column; }
+  #page, #original, #original-page { min-height: 0; }
   #original { flex-basis: 40%; border: 0; border-bottom: 1px solid var(--line); }
   /* The panels lie over the page, so it is the only column. */
   body, body.no-sidebar, body.no-details, body.no-sidebar.no-details { grid-template-columns: minmax(0, 1fr); }
@@ -492,7 +493,7 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   #source { padding: 1rem; }
   #welcome:not(.wide) { padding: 2rem 1.25rem; }
   .listing { padding: 1rem; }
-  #sidebar { position: fixed; z-index: 15; inset: var(--bar) auto 0 0; width: min(20rem, 85vw); background: var(--chrome); border-right: 1px solid var(--line); box-shadow: var(--shadow); }
+  #sidebar { position: fixed; z-index: 15; inset: calc(var(--over, 0px) + var(--bar)) auto var(--under, 0px) 0; width: min(20rem, 85vw); background: var(--chrome); border-right: 1px solid var(--line); box-shadow: var(--shadow); }
   #where, #redo, #publish.over, #bar:has(#publish:not([hidden], .over)) #view { display: none; }
   #toasts { width: calc(100vw - 1rem); bottom: calc(var(--under, 0px) + var(--tools, 0px) + .5rem); }
   /* Writing on a phone: the tools are a row above the keyboard, and the bar has only what is needed all the time. */
@@ -500,10 +501,9 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   #bar #more { display: inline-flex; }
   #bar #view { border-color: transparent; background: none; }
   #stage { padding-bottom: var(--tools, 0px); }
-  #tools { width: 100%; max-width: none; padding: .125rem .25rem; border-width: 1px 0 0; border-radius: 0; box-shadow: none; overflow-x: auto; }
+  #tools { z-index: 12; width: 100%; max-width: none; padding: .125rem .25rem; border-width: 1px 0 0; border-radius: 0; box-shadow: none; overflow-x: auto; }
   #tools:not([hidden]) { animation: none; }
   body #tools > button { flex: 1 0 auto; min-width: 2.25rem; padding-inline: .25rem; }
-  #tools .address { flex: 1 1 4rem; }
   #tools .note, #tools input { width: 100%; }
   #menu.low { width: calc(100vw - 1rem); max-height: min(21rem, calc(var(--seen, 100vh) * .45)); }
   body:not(.no-sidebar) #toasts { bottom: calc(var(--foot, 0px) + .5rem); }
@@ -5056,6 +5056,12 @@ function drawMenu() {
     }, h('span', {}, item.label), item.hint ? h('small', {}, item.hint) : null)].filter(Boolean);
   }));
   if (!menu.shown.length) list.append(h('p', {}, menu.empty ?? 'Nothing matches'));
+  placeMenu();
+  markMenu();
+}
+
+function placeMenu() {
+  const list = $('menu');
   const { innerWidth } = window;
   const innerHeight = seenBottom();
   // On a phone, what belongs to the text opens above the tools and leaves the line in view.
@@ -5066,13 +5072,11 @@ function drawMenu() {
     const end = $('tools').hidden ? innerHeight : $('tools').getBoundingClientRect().top;
     list.style.left = '.5rem';
     list.style.top = end - height - 6 + 'px';
-    markMenu();
     return showCaret(end - height - 6);
   }
   const below = menu.box.bottom + 6 + height < innerHeight || menu.box.top < height + 6;
   list.style.left = Math.max(8, Math.min(menu.box.left, innerWidth - width - 8)) + 'px';
   list.style.top = Math.max(8, below ? Math.min(menu.box.bottom + 6, innerHeight - height - 8) : menu.box.top - height - 6) + 'px';
-  markMenu();
 }
 
 function markMenu() {
@@ -8689,35 +8693,51 @@ function newMenu() {
 // Writing on a phone: the tools stand in a row above the keyboard, and menus open there too, so the text stays in view.
 
 /** The same width as in app.css. */
-const onPhone = () => innerWidth <= 760;
+const narrow = matchMedia('(max-width: 760px)');
+const onPhone = () => narrow.matches;
 
-/** Where the part of the window ends that the keyboard leaves. */
-const seenBottom = () => (visualViewport && visualViewport.scale < 1.01 ? visualViewport.height : document.documentElement.clientHeight);
+/** The part of the window that the keyboard leaves. Two fingers that zoom in change nothing about it. */
+const seen = { top: 0, height: 0 };
+const seenBottom = () => seen.top + (seen.height || document.documentElement.clientHeight);
 
-/** A keyboard on the screen covers the window without making it smaller, so the editor does that itself. */
+/**
+ * A keyboard on the screen covers the window without making it smaller, and Safari also moves the window under it.
+ * The editor keeps to the part that is left: app.css places the page, the panels, and the dialogs by these values.
+ */
 function fitKeyboard() {
-  if (visualViewport.scale >= 1.01) return;
+  const view = window.visualViewport;
+  if (!view || view.scale >= 1.01) return;
   const { style, clientHeight } = document.documentElement;
-  const seen = visualViewport.height;
-  const before = parseFloat(style.getPropertyValue('--seen')) || clientHeight;
-  style.setProperty('--seen', seen + 'px');
-  style.setProperty('--under', Math.max(0, clientHeight - seen) + 'px');
-  // Safari also moves the window up, and the bar at the top out of it.
-  if (visualViewport.offsetTop > 0) scrollTo(0, 0);
+  const before = seenBottom();
+  Object.assign(seen, { top: view.offsetTop, height: view.height });
+  style.setProperty('--over', seen.top + 'px');
+  style.setProperty('--seen', seen.height + 'px');
+  style.setProperty('--under', Math.max(0, clientHeight - seenBottom()) + 'px');
   if (!onPhone()) return;
   dockTools();
-  if (seen < before && document.activeElement === frame) showCaret($('canvas').getBoundingClientRect().bottom);
+  if (seenBottom() < before) showCaret($('canvas').getBoundingClientRect().bottom);
 }
-if (window.visualViewport) for (const type of ['resize', 'scroll']) visualViewport.addEventListener(type, fitKeyboard);
+for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, fitKeyboard);
+// Turning a phone can make the window wide, and its tools are others. Safari says so only after the resize.
+narrow.addEventListener('change', () => { if (!linking) hideTools(); });
+// What stands in the row can grow while somebody writes in it.
+new ResizeObserver(() => dockTools()).observe($('tools'));
 
 /** Put the row of tools at the bottom, and keep the page and the messages above it. */
 function dockTools() {
   const tools = $('tools');
+  const { style } = document.body;
+  const before = parseFloat(style.getPropertyValue('--tools')) || 0;
   const height = tools.hidden || !onPhone() ? 0 : tools.offsetHeight;
-  document.body.style.setProperty('--tools', height + 'px');
+  style.setProperty('--tools', height + 'px');
+  if (height) {
+    tools.style.left = '0';
+    tools.style.top = seenBottom() - height + 'px';
+  }
+  if (menu?.low && !$('menu').hidden && onPhone()) placeMenu();
   if (!height) return;
-  tools.style.left = '0';
-  tools.style.top = seenBottom() - height + 'px';
+  // The page just got shorter, and the line that was tapped may be what went.
+  if (height > before && !linking) showCaret($('canvas').getBoundingClientRect().bottom);
 }
 
 /** Scroll the page until the line with the caret ends above `bottom`. */
@@ -8729,23 +8749,53 @@ function showCaret(bottom) {
   if (box.bottom + 12 > bottom) frame.contentWindow.scrollBy(0, box.bottom + 12 - bottom);
 }
 
+/** Show the row. Buttons that are there stay, or a tap at that moment would hit one that is gone. */
+function drawPhoneTools(block, plain) {
+  const wanted = phoneTools(block, plain).filter(Boolean);
+  const there = [...$('tools').children];
+  if ($('tools').hidden || there.length !== wanted.length || there.some((one, i) => one.ariaLabel !== wanted[i].ariaLabel)) return placeTools(null, wanted);
+  there.forEach((one, i) => { if (wanted[i].ariaPressed !== null) one.ariaPressed = wanted[i].ariaPressed; });
+}
+
 /** What the row has while somebody writes: what a phone keyboard can't do. The rest is behind its first and last button. */
 function phoneTools(block, plain) {
-  // The caret can have gone on since the row was drawn.
-  const here = () => (picked ? blockAt(picked) : caretBlock()) ?? block;
+  // The row stays while the caret goes on, so each button looks where it is when it is pressed.
+  const here = () => (picked ? blockAt(picked) : caretBlock()) ?? blocksIn(root).at(-1);
   const mark = (tag, label, content) => tool(label, content, () => { toggleMark(tag); drawTools(); }, isMarked(tag));
-  const turn = (kind, tag, label, content) => tool(label, content, () => { turnInto(here(), here().matches(tag) ? 'p' : kind); drawTools(); }, block.matches(tag));
+  const turn = (kind, tag, label, content) => tool(label, content, () => { const now = here(); turnInto(now, now.matches(tag) ? 'p' : kind); drawTools(); }, block.matches(tag));
   const top = block.parentElement === root && block.matches(TURNABLE);
   return [
     tool('Add a block', icon('plus'), () => addBelow(here())),
     ...(plain ? [
       mark('strong', 'Bold', h('b', {}, 'B')), mark('em', 'Italic', h('i', {}, 'I')),
-      tool('Link', icon('link'), editLink, !!elementAt(caretRange().startContainer).closest('a[href]')),
+      tool('Link', icon('link'), editLink, !!linkHere()),
       top ? turn('h2', 'h2', 'Heading', 'H') : null,
       top ? turn('ul', 'ul', 'Bulleted list', icon('list')) : null,
     ] : []),
     tool('Add a picture', icon('image'), chooseImage),
     tool('Block actions', icon('grip'), () => blockMenu(here())),
+  ];
+}
+
+const linkHere = () => elementAt(caretRange()?.startContainer)?.closest('a[href]');
+
+/** What the menu of a block also has on a phone: what wide windows show beside the words, the link, or the table. */
+function phoneActions() {
+  const range = !picked && caretRange();
+  if (!onPhone() || !range) return [];
+  const act = (group, label, run, hint) => ({ group, label, hint, run: () => { run(); drawTools(); } });
+  const link = linkHere();
+  const cell = elementAt(range.startContainer).closest('td, th');
+  const change = (label, action) => act('Table', label, () => changeTable(cell.closest('table'), action, cell));
+  return [
+    ...(range.collapsed || elementAt(range.startContainer).closest('pre') ? [] : [
+      act('Selected words', 'Strikethrough', () => toggleMark('del')), act('Selected words', 'Code', () => toggleMark('code')), act('Selected words', 'Clear formatting', clearMarks)]),
+    ...(link && root.contains(link) ? [
+      act('Link', 'Open link', () => canvas.onOpenLink(link.href), app.whyBroken(link.getAttribute('href')) || link.getAttribute('href')),
+      act('Link', 'Remove link', () => { selection().selectAllChildren(link); toggleMark('a'); })] : []),
+    ...(cell && root.contains(cell) ? [
+      change('Add a row below', 'row-after'), change('Add a column to the right', 'column-after'), change('Align left', 'left'), change('Align center', 'center'), change('Align right', 'right'),
+      change('Delete this row', 'row-delete'), change('Delete this column', 'column-delete')] : []),
   ];
 }
 
@@ -10145,11 +10195,11 @@ let linking = false;
 function drawTools() {
   if (linking || pointerDown || menu && !onPhone()) return;
   const range = root?.isConnected && !frame.hidden && caretRange();
-  if (picked && onPhone()) return placeTools(null, phoneTools(blockAt(picked), false));
+  if (picked && onPhone() && !page.activeElement?.dataset.rpField) return drawPhoneTools(blockAt(picked), false);
   if (!range || picked) return hideTools();
   const element = elementAt(range.startContainer);
   const block = blockAt(element);
-  if (block && onPhone() && (element.closest('pre') || !range.collapsed || !element.closest('a[href], td, th'))) return placeTools(null, phoneTools(block, !element.closest('pre')));
+  if (block && onPhone()) return drawPhoneTools(block, !element.closest('pre'));
   if (!block || element.closest('pre')) return hideTools();
   const link = element.closest('a[href]');
   const cell = element.closest('td, th');
@@ -10553,11 +10603,14 @@ function placeHandle() {
 function blockMenu(block) {
   const turns = block.matches(TURNABLE) ? [['p', 'Text'], ['h2', 'Heading'], ['h3', 'Smaller heading'], ['ul', 'Bulleted list'], ['ol', 'Numbered list'], ['todo', 'Checklist'], ['quote', 'Quote'], ['code', 'Code']]
     .map(([kind, label]) => ({ label, group: 'Turn into', run: () => turnInto(block, kind) })) : [];
+  const more = phoneActions();
+  const group = more.length ? 'Block' : undefined;
   openMenu([
-    { label: 'Edit as Markdown', hint: '', run: () => editMarkdown(block) },
-    { label: 'Duplicate', hint: hintKey('Mod+D'), run: () => duplicateBlock(block) },
-    { label: 'Move up', hint: hintKey('Alt+Shift+↑'), run: () => moveBlock(block, -1) }, { label: 'Move down', hint: hintKey('Alt+Shift+↓'), run: () => moveBlock(block, 1) },
-    { label: 'Delete', danger: true, run: () => removeBlock(block) },
+    ...more,
+    { label: 'Edit as Markdown', group, hint: '', run: () => editMarkdown(block) },
+    { label: 'Duplicate', group, hint: hintKey('Mod+D'), run: () => duplicateBlock(block) },
+    { label: 'Move up', group, hint: hintKey('Alt+Shift+↑'), run: () => moveBlock(block, -1) }, { label: 'Move down', group, hint: hintKey('Alt+Shift+↓'), run: () => moveBlock(block, 1) },
+    { label: 'Delete', group, danger: true, run: () => removeBlock(block) },
     ...turns,
   ], $('grip').getBoundingClientRect(), { low: true });
 }
@@ -10824,6 +10877,15 @@ $('grip').onpointerdown = startDrag;
 $('grip').onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); blockMenu(handled); } };
 /** Start a block below `block`, or in it when it is empty, and ask which kind. */
 function addBelow(block) {
+  // A second press takes the first one back.
+  if (menu?.slash) {
+    const asked = menu.slash;
+    closeMenu();
+    if (asked.textContent !== '/') return;
+    asked.replaceChildren(page.createElement('br'));
+    placeCaret(asked);
+    return changed();
+  }
   const p = isEmpty(block) ? block : emptyParagraph();
   if (p !== block) block.after(p);
   frame.contentWindow.focus();
@@ -10867,7 +10929,7 @@ addEventListener('hashchange', () => {
   const path = app.gone.has(addressed()) && !app.site.docs.some((doc) => doc.path === addressed()) ? '' : addressed();
   if (!path) { if (app.doc || app.opening || app.listing || app.endpoint) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
 });
-addEventListener('resize', () => { if (onPhone()) dockTools(); else hideTools(); placeHandle(); });
+addEventListener('resize', () => { fitKeyboard(); if (!onPhone()) hideTools(); placeHandle(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && app.autosave) app.headingLeft();
   if (document.hidden) stopListening(); else listenOutside();
