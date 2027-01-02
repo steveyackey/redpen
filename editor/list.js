@@ -322,16 +322,17 @@ function drawTreeNow() {
   if (!app.doc) scrolledTo = null;
 }
 
-/** The mouse button or a finger is down on a list, on the left or on the start page, and whether they wait for its release. */
+/** The mouse button or a finger is down on a list, on the left or on the start page, or on the details, and whether the lists wait for its release. */
 let pressing = false;
+let pressedOn = '';
 let drawWaits = false;
 const press = (on) => {
   pressing = on;
   // The page in its frame would keep a release over it to itself.
   document.body.classList.toggle('pressing', on);
 };
-const release = () => { press(false); if (!drawWaits) return; drawWaits = false; drawTree(); if (!app.doc && !$('welcome').hidden) welcome(); };
-for (const list of ['tree', 'welcome']) $(list).addEventListener('pointerdown', (event) => { if (event.button === 0) press(true); });
+const release = () => { press(false); if (detailsWait) app.showDetails(); if (!drawWaits) return; drawWaits = false; drawTree(); if (!app.doc && !$('welcome').hidden) welcome(); };
+for (const list of ['tree', 'welcome', 'details']) $(list).addEventListener('pointerdown', (event) => { if (event.button === 0) { pressedOn = list; press(true); } });
 // The click follows the release. What it does finds the list free again.
 for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { if (pressing) setTimeout(release, 50); });
 addEventListener('click', () => { if (pressing) press(false); }, true);

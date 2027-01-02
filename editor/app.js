@@ -955,7 +955,7 @@ const app = {
     if (this.mode !== 'visual') return;
     if (fresh) {
       refreshAround(fresh, known);
-      if (doc.fields.title) showField('title', String(doc.fields.title));
+      if (doc.fields.title || doc.set.title === null) showField('title', String(doc.fields.title ?? ''));
       showField('description', this.titles().description);
     }
     if (this.doc && this.mode === 'visual') await redrawComponents().catch(() => {});

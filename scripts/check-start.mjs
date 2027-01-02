@@ -25,7 +25,7 @@ const title = (file) => /^title: "?(.*?)"?$/m.exec(read(file))?.[1];
 try {
   await size(1280, 800);
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
-  await reach(["app", "drawBar"]);
+  await reach(["app", "drawBar", "drawDetails"]);
   await open(site);
   const before = files();
 
@@ -357,8 +357,28 @@ try {
   await sleep(700);
   await named("One two three");
   expect("the title on the page", await run('const title = document.querySelector("#page").contentDocument.querySelector("[data-rp-field=title]"); return [title?.textContent, title?.isContentEditable]'), ["One two three", true]);
+  // And a title that was taken away meanwhile doesn't come back with it.
+  await soon("the whole title is saved", () => title("posts/older.md") === "One two three");
+  await run("window.fetched = 0; return 1");
+  await named("One two");
+  await until("the page is fetched again", "return window.fetched > 0");
+  await named("");
+  await sleep(700);
+  expect("no title on the page", await run('return document.querySelector("#page").contentDocument.querySelector("[data-rp-field=title]")?.textContent'), "");
+  await named("One two three");
   await run("window.fetch = realFetch; return 1");
   await soon("the title is saved", () => title("posts/older.md") === "One two three");
+
+  // A press on a button of the details outlasts their being drawn again, as when a save gives the page another address.
+  const status = '[...document.querySelectorAll("#details .segments button")].find((one) => one.textContent === "Published")';
+  const over = await run(`const r = ${status}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }`);
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", ...over, button: "left", clickCount: 1 });
+  await run(`window.button = ${status}; inside.drawDetails(); return 1`);
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...over, button: "left", clickCount: 1 });
+  await soon("the press publishes", () => !/^draft: true$/m.test(read("posts/older.md")));
+  await until("the details are drawn again after it", `return !window.button.isConnected && ${status}.getAttribute("aria-pressed") === "true"`);
+  await run('[...document.querySelectorAll("#details .segments button")].find((one) => one.textContent === "Draft").click(); return 1');
+  await soon("a draft again", () => /^draft: true$/m.test(read("posts/older.md")));
 
   // In Markdown too, and with a template that says something else, as those of sites from before 0.41 do.
   await click(button("Markdown"));

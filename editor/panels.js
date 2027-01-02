@@ -329,6 +329,9 @@ const dateEvents = (set) => ({
 function drawDetails() {
   const panel = $('details');
   const { doc } = app;
+  // A button that is replaced under a press never gets its click. Those of another page are wrong, and go at once.
+  detailsWait = pressing && pressedOn === 'details' && drawnFor === doc?.path;
+  if (detailsWait) return;
   // The browser tells that a field changed when it goes, and by now its page may be another one.
   stale = drawnFor !== doc?.path;
   drawnFor = doc?.path;
@@ -337,6 +340,8 @@ function drawDetails() {
 }
 
 let drawnFor;
+/** Whether the details are drawn again when the press on them ends. */
+let detailsWait = false;
 let stale = false;
 $('details').addEventListener('change', (event) => { if (stale) event.stopPropagation(); }, true);
 
