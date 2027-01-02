@@ -10,7 +10,10 @@ const failed = (error) => say(error.message, true);
 const query = new URLSearchParams(location.search), end = query.get('signin');
 const asked = end ? new URLSearchParams(sessionStorage.getItem('asked') ?? '') : query, api = asked.get('api') ?? undefined;
 if (end) history.replaceState(null, '', location.pathname + (asked.size ? '?' + asked : ''));
-const ENDS = { old: 'That sign-in took too long, or began in another window. Try again.', refused: 'You did not let redpen in at GitHub, so you are not signed in.', failed: 'GitHub did not accept this sign-in. Try again.', lost: 'GitHub did not answer, so you are not signed in. Try again.' };
+/** `why` is what GitHub answered when the sign-in asked it for a token, and 0 when nothing whole came in time. */
+const notSigned = (why) => 'You are not signed in: ' + (why === '429' ? 'GitHub gets too many requests now. Try again in a few minutes.'
+  : /^[3-5]\d\d$/.test(why) ? `GitHub answered with error ${why}. Try again in a few minutes.` : /^2\d\d$/.test(why) ? 'GitHub gave an answer that redpen does not understand. Try again.' : 'GitHub did not answer, or not completely. Try again.');
+const ENDS = { old: 'That sign-in took too long, or began in another window. Try again.', refused: 'You did not let redpen in at GitHub, so you are not signed in.', failed: 'GitHub did not accept this sign-in. Try again.', lost: notSigned(query.get('why')) };
 const details = form.querySelector('details'), branch = form.elements.branch, make = form.elements.make, NEW = ' new';
 /** Whose branches are in the list, or on their way. */
 let known = {};

@@ -111,7 +111,7 @@ const calls = [];
 const cut = (req, res, begun) => { if (engine !== "webkit" || begun) return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
 /** GitHub's side of signing in: who may come in next, and the tokens that count now. */
 const people = new Map(), letIn = { me: ["me/another", "me/only-read", "me/site"], you: [] };
-let visitor = "me", renewals = 0, live = "", count = 0;
+let visitor = "me", instead = null, renewals = 0, live = "", count = 0;
 function login(req, send, body) {
   const url = new URL(req.url, "http://x"), form = new URLSearchParams(body);
   if (url.pathname === "/login/oauth/authorize") {
@@ -120,6 +120,7 @@ function login(req, send, body) {
     if (visitor) to.searchParams.set("code", visitor); else to.searchParams.set("error", "access_denied");
     return send.to(to.href);
   }
+  if (instead) return send(...instead);
   if (form.get("client_secret") !== "s3cr&t") return send(200, { error: "incorrect_client_credentials" });
   const old = form.get("grant_type") === "refresh_token";
   if (old && form.get("refresh_token") !== live) return send(200, { error: "bad_refresh_token" });
@@ -136,7 +137,7 @@ function gitItself(req, res, body) {
   if (packs === "old") { packs = ""; people.clear(); }
   if (packs === "ended" || token !== "Bearer good" && !people.has(token)) { res.writeHead(401, { "WWW-Authenticate": "Basic" }); return res.end("Bad credentials"); }
   if (packs === "down") { res.writeHead(502); return res.end(); }
-  if (packs === "busy") { res.writeHead(429); return res.end("Too many requests"); }
+  if (packs === "busy") { res.writeHead(429, { "Retry-After": "600" }); return res.end("Too many requests"); }
   if (packs === "closed") { res.writeHead(403); return res.end("The organization closed this to apps."); }
   if (packs === "moved") { res.writeHead(301, { Location: "https://example.com/" }); return res.end(); }
   if (packs === "unknown") body = Buffer.from(body.toString().replace(/want \w{40}/, "want " + "1".repeat(40)));
@@ -150,7 +151,7 @@ function gitItself(req, res, body) {
 }
 let seen = null;
 const github = http.createServer(async (req, res) => {
-  const send = (status, body, type = "application/json") => { if (send.lost) return cut(req, res); res.writeHead(status, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH", "Content-Type": type }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
+  const send = (status, body, type = "application/json", more = {}) => { if (send.lost) return cut(req, res); res.writeHead(status, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH", "Access-Control-Expose-Headers": "Retry-After, X-RateLimit-Remaining, X-RateLimit-Reset", "Content-Type": type, ...more }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
   send.to = (address) => { res.writeHead(302, { Location: address }); res.end(); };
   if (req.method === "OPTIONS") return send(204, "");
   const parts = []; for await (const part of req) parts.push(part);
@@ -227,7 +228,9 @@ const host = http.createServer(async (req, res) => {
     try { for await (const part of reply.body) res.write(part); res.end(); } catch { req.socket.destroy(); }
     return;
   }
-  const name = path.join(app, new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html"));
+  await holdBack[req.url]?.();
+  // Cloudflare leaves `.html` out of an address.
+  const name = path.join(app, new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html").replace(/\/newest$/, "$&.html"));
   if (!fs.existsSync(name)) { res.writeHead(404); return res.end(); }
   const type = TYPES[path.extname(name)] ?? "text/plain";
   res.writeHead(200, { ...sure, "Content-Type": type }); res.end(added(served === "mixed" && name.endsWith("/redpen.wasm") ? Buffer.concat([fs.readFileSync(name), Buffer.from([0])]) : name.endsWith("/sw.js") ? fs.readFileSync(name, "utf8").replace(/^const BUILD = .*/m, (line) => served ? `const BUILD = '${served}';` : line).replace(served === "kept" ? "await caches.delete(name)" : /$^/, "0") : fs.readFileSync(name), type));
@@ -605,6 +608,15 @@ try {
   const refused = await publish({ token: (await publish()).token });
   expect("a protected branch says so", [refused.end, refused.why], ["failed", "GitHub refused this: Changes must be made through a pull request."]);
 
+  // GitHub's limits. The one for an hour says when it ends, and the one for a short time may say how long to wait.
+  const clock = (time) => page.evaluate((time) => new Date(Math.ceil(time / 60000) * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), time), ends = Math.ceil(Date.now() / 1000) + 1500, limits = [];
+  for (const refuse of [[403, { message: "API rate limit exceeded" }, undefined, { "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": ends }], [403, { message: "You have exceeded a secondary rate limit." }, undefined, { "X-RateLimit-Remaining": "4000", "X-RateLimit-Reset": ends }],
+    [429, { message: "Slow down" }, undefined, { "Retry-After": "600" }]]) { trap = { on: /./, refuse }; const { token } = await publish(); limits.push([(await publish({ token })).why, await clock(Date.now() + 600000)]); }
+  expect("each of GitHub's limits is named, with when it ends", [limits[0][0], limits[1][0], limits[2][0].replace(limits[2][1], "TIME")], ["GitHub’s limit for one hour is reached. All your apps and tools at GitHub share it. Try again after " + await clock(ends * 1000) + ".", "GitHub got too many requests within a short time. Try again in a few minutes.", "GitHub got too many requests within a short time. Try again after TIME."]);
+
+  trap = { on: /^PATCH/, refuse: [403, { message: "Changes must be made through a pull request." }, undefined, { "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": ends }] };
+  expect("and is not blamed for what GitHub refuses for another reason", (await publish({ token: (await publish()).token })).why, "GitHub refused this: Changes must be made through a pull request.");
+
   // F2: the sign-in ends.
   trap = { on: /./, refuse: [401, { message: "Bad credentials" }] };
   expect("an ended token says so (F2)", (await publish({ token: (await publish()).token })).why.startsWith("GitHub does not accept the access token."), true);
@@ -762,7 +774,7 @@ try {
   expect("the plain address opens the editor, and “View the site” its home page", [new URL(view.url()).pathname, landed, new URL(front.url()).pathname], ["/_redpen/edit", "/", "/"]);
   await front.close();
   const rules = Object.fromEntries(fs.readFileSync(path.join(app, "_headers"), "utf8").split(/^(?=\/)/m).slice(1).map((rule) => [rule.split("\n")[0], rule.includes("no-transform")]));
-  expect("Cloudflare is told to add none to pages, and may compress the rest", rules, { "/*": false, "/": true, "/_web/": true });
+  expect("Cloudflare is told to add none to pages, and may compress the rest", rules, { "/*": false, "/": true, "/_web/": true, "/_web/newest": true });
   expect("nothing answers without the header (N4)", await page.evaluate(async () => [(await fetch("/_web/api/place")).status, (await fetch("/_redpen/api/publish", { method: "POST", body: "{}" })).status]), [403, 403]);
 
   // Many files in one answer of Git, and one by one where the editor has no server of its own.
@@ -779,7 +791,7 @@ try {
   await page.goto(home + "/_web/"); await everything();
   // The person reads what went wrong, what is open stays, and no flood of single requests follows. A few files, such as
   // `.gitignore`, are asked for by themselves.
-  for (const [mode, words] of [["down", "GitHub does not answer"], ["cut", "GitHub does not answer"], ["silent", "GitHub does not answer"], ["moved", "another name or owner now"], ["full", "The editor’s own server does not work now (error 429)"], ["busy", "Try again in a few minutes"], ["ended", "does not accept the access token"],
+  for (const [mode, words] of [["down", "GitHub does not answer"], ["cut", "GitHub does not answer"], ["silent", "GitHub does not answer"], ["moved", "another name or owner now"], ["full", "The editor’s own server does not work now (error 429)"], ["busy", "within a short time. Try again after "], ["ended", "does not accept the access token"],
     ["closed", "GitHub refused this: The organization closed this to apps."], ["unknown", "GitHub refused this: upload-pack: not our ref"], ["fewer", "did not send the files as it has them"], ["damaged", "did not send the files as it has them"]]) {
     await forget(); calls.length = 0; packs = mode;
     const [status, , why] = await change("large");
@@ -860,13 +872,33 @@ try {
   }
   await sleep(3000); await openPage(file);
   expect("and it comes afterwards", await until("late"), ["redpen-late"]);
+  // The page that replaces an older version, also one that can't give way: this one here never asks for the newer.
+  {
+    const title = () => page.locator("#version").filter({ hasText: "Version" }).textContent();
+    await page.goto(home + "/_web/newest"); await page.waitForURL("**/_web/");
+    expect("where nothing is newer, the page for the newest editor opens the start page", await title(), "Version late");
+    served = "stuck"; await page.goto(home + "/_web/newest"); await page.waitForURL("**/_web/"); expect("it brings a newer one", [await title(), await until("stuck")], ["Version stuck", ["redpen-stuck"]]);
+    await openPage(file); await save(file, (text) => text + "\nWritten while stuck.\n");
+    await page.goto(home + "/_web/"); const beside = await context.newPage(); beside.setDefaultTimeout(15000); await beside.goto(`${home}/_redpen/edit#${encodeURIComponent(file)}`); await drawn(beside);
+    // Without its script, and when nothing comes, the page still says what to do.
+    for (const lost of ["/_web/newest.js", "/sw.js"]) { let free; const held = new Promise((done) => { free = done; }); holdBack[lost] = () => held; await page.goto(home + "/_web/newest", { waitUntil: "commit" }); await page.getByText(lost === "/sw.js" ? "This takes longer than usual." : "load the page again").waitFor({ timeout: 30000 }); delete holdBack[lost]; free(); await sleep(1000); await page.goto("about:blank"); }
+    served = "free"; await page.goto(home + "/_web/newest"); await page.getByText("The editor is open in another tab.").waitFor();
+    for (const colorScheme of ["dark", "light"]) { await page.emulateMedia({ colorScheme }); await looks("newest-" + colorScheme); }
+    expect("but not under an open editor", (await inUse()).includes("redpen-stuck"), true);
+    await beside.close(); await sleep(3000);
+    // Firefox goes on by itself when the other tab is closed.
+    if (!page.url().endsWith("/_web/")) await page.getByRole("button", { name: "Try again" }).click({ timeout: 3000 }).catch(() => {});
+    await page.waitForURL("**/_web/");
+    expect("and when that is closed, it does", [await title(), await until("free")], ["Version free", ["redpen-free"]]);
+    await openPage(file); await canvas().getByText("Written while stuck.").waitFor();
+  }
   // As on a telephone that stopped the worker while it was removing the files of an older version.
   await openPage(file); await everything(); served = "kept";
-  await page.evaluate(async () => { const old = await caches.open("redpen-a"), now = await caches.open("redpen-late"); for (const name of ["/_web/redpen.wasm", "/_web/start.css"]) await old.put(name, new Response("old")); const all = await Promise.all((await now.keys()).map(async (one) => [one, await now.match(one)])); await caches.delete("redpen-late"); for (const [name, one] of all) await (await caches.open("redpen-late")).put(name, one); await (await navigator.serviceWorker.getRegistration()).update(); });
+  await page.evaluate(async () => { const old = await caches.open("redpen-a"), now = await caches.open("redpen-free"); for (const name of ["/_web/redpen.wasm", "/_web/start.css"]) await old.put(name, new Response("old")); const all = await Promise.all((await now.keys()).map(async (one) => [one, await now.match(one)])); await caches.delete("redpen-free"); for (const [name, one] of all) await (await caches.open("redpen-free")).put(name, one); await (await navigator.serviceWorker.getRegistration()).update(); });
   for (let i = 0; i < 100 && !await waits().catch(() => false); i++) await sleep(100);
   await openPage(file);
   await forget();
-  expect("files of an older version that were left are not used", [(await change("new-look"))[0], (await change("main"))[0], await page.evaluate(async () => (await (await fetch("/_web/start.css")).text()) !== "old"), (await inUse()).sort()], [200, 200, true, ["redpen-a", "redpen-kept", "redpen-late"]]);
+  expect("files of an older version that were left are not used", [(await change("new-look"))[0], (await change("main"))[0], await page.evaluate(async () => (await (await fetch("/_web/start.css")).text()) !== "old"), (await inUse()).sort()], [200, 200, true, ["redpen-a", "redpen-free", "redpen-kept"]]);
   served = "last"; await page.goto(home + "/_web/");
   expect("and go with the next version", await until("last"), ["redpen-last"]);
   // The page loads itself again for it, which must be over before it is sent elsewhere.
@@ -908,6 +940,10 @@ try {
     expect("no answer has the secret, a long-lived token that a script can read, or the access token where it is not asked for (N2)",
       [holding("s3cr", (one) => one), holding("-me", (one) => one.slice(0, 2)), holding("ghu_", (one) => one), holding("-me", (one) => one[2])], [[], [], ["given"], ["ended", "given"]]);
 
+    const answers = [];
+    for (instead of [[429, "Too many requests"], [503, "A page with an error. ".repeat(9000)], [200, "<html>"]]) answers.push((await server("callback?code=me&state=" + state, { headers: { cookie } }))[1]);
+    instead = null; offline = true; answers.push((await server("callback?code=me&state=" + state, { headers: { cookie } }))[1]); offline = false;
+    expect("a sign-in that GitHub does not finish says what it answered", answers, [429, 503, 200, engine === "webkit" ? 502 : 0].map((why) => "/_web/?signin=lost&why=" + why));
     await context.close(); fs.rmSync(profile, { recursive: true, force: true }); await launch();
     const enter = async () => { await page.getByRole("button", { name: "Sign in with GitHub" }).click(); await page.waitForURL("**/_web/**"); };
     const visible = (what) => page.locator(what).isVisible(), listed = () => page.locator("#list [name=repo]").evaluateAll((all) => all.map((one) => one.value));
@@ -918,12 +954,20 @@ try {
     expect("without a sign-in there is only its button", [await visible("form"), await visible("#token"), await visible("#out")], [false, false, false]);
     visitor = ""; await enter();
     await page.getByText("You did not let redpen in at GitHub").waitFor();
-    visitor = "me"; await enter();
+    const renewed = [], asks = { method: "POST", headers: { cookie: given[2][0].split(";")[0], "x-redpen-edit": "1" } };
+    for (instead of [[429, "Too many requests"], [503, "A page with an error. ".repeat(9000)], [200, "<html>"]]) { const [status, body, cookies] = await server("token", asks); renewed.push([status, JSON.parse(body).error, cookies.length]); }
+    instead = null;
+    expect("nor does a renewal hide it, and the cookie stays", renewed, [[502, "GitHub gets too many requests now. Try again in a few minutes.", 0], [502, "GitHub answered with error 503.", 0], [502, "GitHub gave an answer that redpen does not understand.", 0]]);
+    visitor = "me"; for (const [answer, words] of [[[429, "Too many requests"], "GitHub gets too many requests now."], [[500, "Oops"], "GitHub answered with error 500."]]) { instead = answer; await enter(); await page.getByText("You are not signed in: " + words).waitFor(); }
+    instead = null; await enter();
     await page.locator("#list").waitFor();
     await shot("signed-in");
     expect("an organization that closed itself to redpen is named, and hides nothing else", await page.locator("#said p").textContent(), "GitHub does not show what closed has: This installation has been suspended.");
     expect("then a list of what may be changed, with what the address asked for", [await listed(), await page.inputValue("#list [name=repo]:checked"), await page.inputValue("[name=dir]"), await visible("#token"), await page.locator("#more").getAttribute("href"), new URL(page.url()).search.includes("signin")], [["me/site", "me/another"], "me/site", "site", false, "https://github.com/apps/redpen-test/installations/new", false]);
     expect("who is signed in is shown", await page.locator("#who").textContent(), "me");
+    trap = { on: /^GET .user.installations.\d+.repositories/, refuse: [403, { message: "API rate limit exceeded for user ID 1." }, undefined, { "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": Math.ceil(Date.now() / 1000) + 600 }] };
+    await page.reload(); await page.getByText("GitHub’s limit for one hour is reached.").waitFor();
+    await page.reload(); await page.locator("#list").waitFor();
 
     // Choosing one in a long list, as on a phone and with the keyboard.
     letIn.me.push(...Array.from({ length: 8 }, (_, i) => "team-with-a-long-name/website-number-" + i));
