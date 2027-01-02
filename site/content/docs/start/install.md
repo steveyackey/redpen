@@ -179,7 +179,7 @@ blood build redpen.main --release -o redpen
 ```
 
 {{< callout type="warning" title="Use the pinned Blood version" >}}
-A different Blood release on your `PATH` may not match the pinned packages. Prefer `nix develop -c ...`, `nix build`, or a release binary when you need reproducible output.
+`package.blood` names the version in `toolchain`. Another Blood on your `PATH` switches to that version and asks before it downloads it. Without a terminal it stops instead, and on Windows you install that version yourself. Prefer `nix develop -c ...`, `nix build`, or a release binary when you need reproducible output.
 {{< /callout >}}
 
 ## Verify the installation

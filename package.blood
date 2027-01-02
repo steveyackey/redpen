@@ -1,6 +1,7 @@
 Package {
     name: "redpen"
     version: "0.40.1" // x-release-please-version
+    toolchain: "0.0.30"
     entry: "redpen.main"
     windows: Windows { product: "redpen", description: "redpen static site generator" }
     ffi: Ffi { symbols: ["rp_*"] }

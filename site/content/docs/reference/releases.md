@@ -33,7 +33,7 @@ Examples: `feat: add per-section llms bundles`, `fix: prune stale tag pages`. A 
 
 ### Version consistency
 
-`scripts/check-versions.sh` fails if `package.blood`, `flake.nix`, `src/cli.blood`, `site/site.yaml`, and `.release-please-manifest.json` disagree. It runs inside `scripts/check.sh` and CI. It also fails if the newest entry of the changelog is for another version. Do not edit versions or the changelog by hand: the release pull request does it. `scripts/set-version.sh` is for tests.
+`scripts/check-versions.sh` fails if `package.blood`, `flake.nix`, `src/cli.blood`, `site/site.yaml`, and `.release-please-manifest.json` disagree. It runs inside `scripts/check.sh` and CI. It also fails if the newest entry of the changelog is for another version, or if `package.blood`, `package.lock`, and the Windows action name different versions of Blood. Do not edit versions or the changelog by hand: the release pull request does it. `scripts/set-version.sh` is for tests.
 
 ## Binary assets
 

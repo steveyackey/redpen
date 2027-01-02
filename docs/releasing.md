@@ -229,5 +229,6 @@ No commit is marked as breaking until we want 1.0.0. Then:
 
 `scripts/check-versions.sh` (run by `scripts/check.sh` and CI) fails if
 `package.blood`, `flake.nix`, `src/cli.blood`, `site/site.yaml`, `.release-please-manifest.json`, and
-the newest entry of the changelog disagree. Do not hand-edit
+the newest entry of the changelog disagree, or if `package.blood`, `package.lock`, and
+`.github/actions/blood-windows/action.yml` name different versions of Blood. Do not hand-edit
 versions or the changelog: the release pull request does it.

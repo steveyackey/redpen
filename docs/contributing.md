@@ -111,9 +111,13 @@ Blood is pinned by the `blood-nix` flake, which follows new releases by itself.
 
 1. Run `nix flake update blood-nix`, then `blood-upgrade` in the dev shell. It updates `package.lock`, runs Blood's rewrites and `blood lint --fix`, which can edit the source, and lists what to look at by hand. Read the diff and Blood's release notes too, above all the silent changes.
 2. Set `pkgCacheHash` in `flake.nix` (twice) to `nixpkgs.lib.fakeHash`, run `nix build`, and copy the hash that it reports.
-3. Set the version and the checksum of the Windows file in `.github/actions/blood-windows/action.yml`, and the version in the install pages of `site/` and `examples/docs`.
+3. Set `toolchain` in `package.blood` if `blood-upgrade` has not, the version and the checksum of the Windows file in `.github/actions/blood-windows/action.yml`, and the version in the install pages of `site/` and `examples/docs`.
 4. Build the sites and a page with unusual Markdown, frontmatter, and code with the old and the new program, and compare the output. `blood check` does not find everything: run `blood test` as well.
 5. Build the program for macOS with `nix develop .#mac -c scripts/build-mac.sh`. It links with zig, which can refuse what a new Blood asks of a linker, and no check of a pull request builds it.
+
+## Actions of others in the workflows
+
+The workflows name the actions of others by the full SHA of a commit, with its version in a comment: `uses: actions/checkout@<SHA> # v7`. A tag can be moved to other code, a SHA can't. To move to a newer version, look up the commit of its tag with `git ls-remote https://github.com/OWNER/NAME 'refs/tags/vN*'` (the line that ends in `^{}`, if there is one), and change the SHA and the comment everywhere.
 
 ## Commits and releases
 

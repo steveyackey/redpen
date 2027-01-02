@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Fail when package.blood, flake.nix, src/cli.blood, .release-please-manifest.json, site/site.yaml and the newest entry of the changelog disagree on version.
+# Fail when package.blood, flake.nix, src/cli.blood, .release-please-manifest.json, site/site.yaml and the newest entry of the changelog disagree on version,
+# or when package.blood, package.lock and the Windows action disagree on the version of Blood.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -35,4 +36,12 @@ if [ "$newest" != "$pkg" ]; then
   printf 'check-versions: mismatch package.blood=%s %s=%s\n' "$pkg" "$changelog" "$newest" >&2
   exit 1
 fi
-printf 'versions ok: %s\n' "$pkg"
+# Blood from Nix compiles whatever `toolchain` says, so nothing else here notices an old one.
+blood=$(sed -n 's/^[[:space:]]*toolchain: "\([^"]*\)".*/\1/p' package.blood)
+locked=$(sed -n 's/.*ref: "refs\/tags\/v\([^"]*\)".*/\1/p' package.lock | sort -u)
+windows=$(sed -n 's/^[[:space:]]*BLOOD_VERSION: *//p' .github/actions/blood-windows/action.yml)
+if [ -z "$blood" ] || [ "$blood" != "$locked" ] || [ "$blood" != "$windows" ]; then
+  printf 'check-versions: mismatch of the Blood version: toolchain in package.blood=%s package.lock=%s .github/actions/blood-windows/action.yml=%s\n' "$blood" "$locked" "$windows" >&2
+  exit 1
+fi
+printf 'versions ok: %s, Blood %s\n' "$pkg" "$blood"
