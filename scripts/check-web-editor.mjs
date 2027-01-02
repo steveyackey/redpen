@@ -1152,7 +1152,9 @@ try {
     expect("it can be taken away again", await link.count(), 0);
   }
   expect("no error in the page", errors, []);
-} catch (error) { failed++; console.log("FAIL", String(error.stack).slice(0, 900), errors, await page?.evaluate(() => document.querySelector("#said p, #status")?.textContent).catch(() => "")); await shot("failed"); }
+} catch (error) { failed++; console.log("FAIL", String(error.stack).slice(0, 900), errors, await page?.evaluate(() => document.querySelector("#said p, #status")?.textContent).catch(() => "")); await shot("failed");
+  // What is in the frame of the page, for failures that only happen on a busy computer.
+  for (const one of context?.pages() ?? []) console.log("     ", await one.evaluate(() => { const frame = document.querySelector("#page"), there = frame?.contentDocument; return JSON.stringify({ address: location.href, hidden: frame?.hidden, size: [frame?.clientWidth, frame?.clientHeight], page: there?.URL, state: there?.readyState, heading: there?.querySelector("h1")?.outerHTML.slice(0, 200), long: there?.documentElement?.outerHTML.length, notice: document.querySelector("#notice")?.textContent }); }).catch((why) => String(why))); }
 await context?.close(); await signin?.dispose(); github.closeAllConnections(); host.closeAllConnections();
 console.log(failed ? failed + " failed" : "all ok");
 finish(failed ? 1 : 0);

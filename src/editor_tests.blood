@@ -169,6 +169,45 @@ test "editor: only this server's own pages may use it" {
     assert edit_allowed(r)
 }
 
+/// The two counts that an answer to the app has: before its change, and after it.
+priv fn ed_counts(mut p: Preview, target: str, body: str) -> (str, str) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let headers = editor_reply(mut p, ed_request("POST", target, body)).headers
+    (ed_count(headers, "X-Redpen-Before: "), ed_count(headers, "X-Redpen-Version: "))
+}
+
+priv fn ed_count(headers: str, name: str) -> str {
+    let at = headers.find(name) ?? return "none"
+    let rest = headers[at + name.len()..headers.len()]
+    rest[0..rest.find("\r") ?? rest.len()].clone()
+}
+
+priv fn ed_save_p2(body: str, was: str) -> str { "{\"path\":\"content/posts/p2.md\",\"base\":\"${source_hash(was)}\",\"body\":\"$body\"}" }
+
+test "editor: a change by somebody else is not taken for one by a request" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-edit-others")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let p = Preview.open(root, true)
+        let base = std.sys.Fs.read_text("$root/content/posts/p2.md")?
+        // Its own change is the only one.
+        let first = p.version
+        assert ed_counts(mut p, "/_redpen/api/save", ed_save_p2("One", base)) == ("$first", "${first + 1u64}")
+        // Somebody writes in another file just before. Both changes are noticed at once.
+        pv_write(root, "posts/p3.md", "title: Post 3\ndate: 2026-01-03\ntags: [a, t3]", "Words of somebody else.")?
+        base = std.sys.Fs.read_text("$root/content/posts/p2.md")?
+        assert ed_counts(mut p, "/_redpen/api/save", ed_save_p2("Two", base)) == ("${first + 2u64}", "${first + 2u64}")
+        // A question changes nothing, and leaves what others wrote to be noticed.
+        pv_write(root, "posts/p3.md", "title: Post 3\ndate: 2026-01-03\ntags: [a, t3]", "More words of somebody else.")?
+        assert ed_counts(mut p, "/_redpen/api/render", "{\"markdown\":\"x\"}") == ("${first + 2u64}", "${first + 2u64}")
+        // The look at an update changes no file, but notices what others wrote.
+        p.trial.dir = "$root-trial"
+        defer std.sys.Fs.remove_tree("$root-trial") ?? ()
+        assert ed_counts(mut p, "/_redpen/api/trial", "{}") == ("${first + 3u64}", "${first + 3u64}")
+    }
+}
+
 test "editor: opening, saving, creating, trashing and restoring" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-edit")?

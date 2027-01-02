@@ -21,7 +21,8 @@ let notRunning = 'The editor is not running. Start "redpen edit" again; your tex
 async function request(action, options = {}) {
   let response;
   // Pictures take as long as they take. Everything else is done in a few seconds, on large sites too.
-  const signal = /^(upload|optimize|trial|update)/.test(action) ? null : AbortSignal.timeout(30000);
+  const slow = /^(upload|optimize|trial|update)/.test(action);
+  const signal = slow ? null : AbortSignal.timeout(30000);
   try {
     // Which version and language the lists are about. A request about a page is about those it is in.
     const listed = Object.entries({ docs: app.docs, lang: app.language }).filter(([, value]) => value).map(([name, value]) => name + '=' + encodeURIComponent(value)).join('&');
@@ -30,8 +31,9 @@ async function request(action, options = {}) {
   } catch (error) {
     throw new Error(error?.name === 'TimeoutError' ? 'The editor does not answer. Your text is still here.' : notRunning);
   }
-  const version = Number(response.headers.get('X-Redpen-Version') ?? 0);
-  if (version) app.version = Math.max(app.version, version);
+  // Once somebody else changed something before this request, or maybe during a slow one, the event about it is still to be heard.
+  const [before, version] = ['Before', 'Version'].map((name) => Number(response.headers.get('X-Redpen-' + name) ?? 0));
+  if (version && !slow && before <= app.version) app.version = Math.max(app.version, version);
   const body = await response.json().catch(() => { throw new Error('Unexpected answer from the server.'); });
   if (!response.ok) throw Object.assign(new Error(body.error), { status: response.status });
   if (body.unkept) toast('Your pages are saved, but redpen can’t keep earlier versions of them: ' + body.unkept.replace(/\.$/, '') + '.');
@@ -896,7 +898,8 @@ const app = {
         if (moved) drawDetails();
       }
       if (this.doc === doc) { this.refreshPage(); this.drawChanges(); if (this.mode === 'visual') drawNotes(); }
-      if (!fields.length && change.source === undefined) this.findBroken();
+      // The lists have when a page was edited, and this one again if its file was gone. The page is saved without them too.
+      if (!fields.length && change.source === undefined && !saved.doc) this.loadSite().catch(() => {});
       this.takeUp();
       setTimeout(() => this.titleLeft());
       if (!this.heading && this.mode === 'visual' && !this.dirty) setTimeout(() => this.followHeading());
@@ -2138,12 +2141,15 @@ addEventListener('beforeunload', (event) => { if (app.dirty) { if (app.autosave)
 /** Follow changes made outside the editor. */
 let refreshTimer = 0;
 const outside = (event) => {
-  if (Number(event.data.split('-')[1]) <= app.version) return;
+  const version = Number(event.data.split('-')[1]);
+  if (version <= app.version) return;
   clearTimeout(refreshTimer);
   const look = async (tries) => {
     if (saving) await saving;
-    // One question that gets no answer must not hide the change.
-    try { await app.refresh(); } catch { if (tries) refreshTimer = setTimeout(look, 1000, tries - 1); }
+    // The answer to a request of its own can come after the event about it.
+    if (version <= app.version) return;
+    // One question that gets no answer must not hide the change. It counts as seen only once it is.
+    try { await app.refresh(); app.version = Math.max(app.version, version); } catch { if (tries) refreshTimer = setTimeout(look, 1000, tries - 1); }
   };
   refreshTimer = setTimeout(look, 60, 5);
 };
@@ -2161,6 +2167,7 @@ const listenOutside = () => {
   events.addEventListener('hooks', () => app.findHooks());
   events.addEventListener('branch', () => app.findBranch());
   events.addEventListener('reload', outside);
+  // This counts nothing as seen: a page that changed just before may still have to be read.
   events.addEventListener('styles', () => app.doc && app.mode === 'visual' && !app.dirty && app.open(app.doc.path));
 };
 const stopListening = () => { clearInterval(polling); events?.close(); events = null; };
