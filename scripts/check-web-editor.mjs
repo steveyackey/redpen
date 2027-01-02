@@ -101,7 +101,7 @@ git(other, "checkout", "-q", "-b", "main"); git(other, "add", "-A"); git(other, 
 git(other, "push", "-q", "origin", "main:refs/heads/new-look");
 
 /** What happens to the next request that fits: `before` runs first, `lose` breaks the connection after the work, `drop` gets it in the place of GitHub, `refuse` answers. */
-let trap = null, offline = false, down = false, batches = "";
+let trap = null, offline = false, down = false, batches = "", hiccups = 0;
 const calls = [];
 /** Break the connection. In Playwright's WebKit for Linux its network process sometimes crashes from that, so there it is an answer that means the same. */
 const cut = (req, res) => { if (engine !== "webkit") return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
@@ -145,6 +145,13 @@ const github = http.createServer(async (req, res) => {
     // As GitHub does it: no bytes, no long texts, and only a part of the answer when it is too much.
     const asked = [...body.query.matchAll(/(f\d+): object\(oid: "(\w+)"\)/g)];
     if (batches === "down" || batches === "busy" && asked.length > 30) return send(502, {});
+    if (batches === "hiccup" && asked.length <= 10 && !hiccups++) return send(502, {});
+    if (batches === "slow" && asked.length > 10) return; // no answer at all
+    if (batches === "stuffed" && asked.length > 30) return send(200, { data: null, errors: [{ message: "Something went wrong while executing your query. This may be the result of a timeout, or it could be a GitHub bug." }] });
+    if (batches === "none") return send(200, { data: { repository: null }, errors: [{ type: "FORBIDDEN", message: "Resource not accessible by integration" }] });
+    if (batches === "full") return send(200, { data: { repository: Object.fromEntries(asked.map(([, name]) => [name, null])) }, errors: [{ type: "RESOURCE_LIMITS_EXCEEDED", message: "Resource limits for this query exceeded." }] });
+    if (batches === "empty") return send(200, { data: null });
+    if (batches === "hidden") return send(200, { data: null, errors: [{ type: "FORBIDDEN", message: "You have exceeded a secondary rate limit." }] });
     if (batches === "soon") return send(403, { message: "You have exceeded a secondary rate limit. Please wait a few minutes before you try again." });
     if (batches === "limit") return send(200, { data: null, errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] });
     if (batches === "ended") return send(401, { message: "Bad credentials" });
@@ -603,12 +610,12 @@ try {
   const counted = () => [calls.filter((one) => one.endsWith("/graphql")).length, calls.filter((one) => one.startsWith("GET /git/blobs/")).length];
   await page.goto(home + "/_web/"); await everything();
   // GitHub refuses, or does not answer: the person reads why, and no flood of single requests follows.
-  for (const [mode, words] of [["down", "GitHub does not answer"], ["soon", "Try again in a few minutes"], ["limit", "Try again in an hour"], ["ended", "does not accept the access token"]]) {
+  for (const [mode, words] of [["down", "GitHub does not answer"], ["soon", "Try again in a few minutes"], ["limit", "Try again in an hour"], ["ended", "does not accept the access token"], ["none", "GitHub refused this: Resource not accessible"], ["empty", "GitHub refused this"], ["hidden", "Try again in a few minutes"], ["full", "Resource limits"]]) {
     calls.length = 0; batches = mode;
     const [status, , why] = await change("large");
-    expect("no answer for many files, " + mode, [status, why.includes(words), counted()[1]], [409, true, 0]);
+    expect("no answer for many files, " + mode, [status, why.includes(words), counted()[1], counted()[0] < 30], [409, true, 0, true]);
   }
-  for (const mode of ["", "busy"]) {
+  for (const mode of ["", "busy", "stuffed", "hiccup", "slow"]) {
     await change("main"); await forget();
     calls.length = 0; batches = mode;
     const [status, took] = await change("large"), [many, single] = counted();
@@ -620,7 +627,7 @@ try {
       return wrong;
     }, [Object.fromEntries(Object.entries(odd).map(([name, bytes]) => [name, [...bytes]])), texts]);
     console.log(`     opening ${posts} posts more took ${Math.round(took)} ms, ${many} requests for many files and ${single} for one`);
-    expect("many files at once are the ones at GitHub" + (mode && ", also when it wants fewer at once"), [status, wrong, (await publish()).files, single < 12], [200, [], [], true]);
+    expect("many files at once are the ones at GitHub" + ({ busy: ", also when it wants fewer at once", stuffed: ", also when it says so in an answer", hiccup: ", also when one request fails once", slow: ", also on a slow connection" }[mode] ?? ""), [status, wrong, (await publish()).files, single < 12], [200, [], [], true]);
   }
   await change("main");
 

@@ -101,16 +101,26 @@ export class Site {
     if (missing.length > FEW && await this.github.key()) {
       const groups = [];
       for (let i = 0; i < missing.length; i += MANY) groups.push(missing.slice(i, i + MANY));
-      const load = async (group) => {
+      // How many fit in one request. Too much leads to half as many, for the rest too, and a slow connection to few.
+      let most = MANY;
+      const load = async (group, again) => {
+        if (group.length > most) { for (let i = 0, size = most; i < group.length; i += size) await load(group.slice(i, i + size)); return; }
         let some;
-        // What is too much for one request can be asked for in halves. Any other error is one for the person: asking for
-        // each file instead would only bring GitHub's limits closer. What is here by then stays for the next try.
-        try { some = await this.github.texts(group); } catch (error) { if (!(error.status >= 500) || group.length <= FEW) throw error; some = new Map(); }
+        // Any other error is one for the person: asking for each file instead would only bring GitHub's limits closer.
+        // What is here by then stays for the next try.
+        try { some = await this.github.texts(group, group.length > FEW ? 20000 : 60000); } catch (error) {
+          if (!error.much && !error.slow || group.length <= FEW && (again || error.slow)) throw error;
+          some = new Map();
+          most = Math.min(most, error.slow ? FEW : Math.max(FEW, Math.ceil(group.length / 2)));
+        }
         const left = group.filter((sha) => !some.has(sha));
+        if (left.length && some.size) most = Math.min(most, Math.max(FEW, some.size));
         // A text that is not the file byte for byte is asked for below.
         for (const [sha, bytes] of some) if (!bytes || await nameOf(bytes) !== sha) some.delete(sha);
         if (some.size) await store(some);
-        if (left.length > 1) for (const half of [left.slice(0, left.length / 2), left.slice(left.length / 2)]) await load(half);
+        // Few that do not come, a second time too, are asked for below.
+        const same = left.length === group.length;
+        if (left.length && !(again && same)) await load(left, same && group.length <= FEW);
       };
       await each(4, groups, load);
     }
