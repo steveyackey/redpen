@@ -53,6 +53,17 @@ try {
     const bar = await run('return [...document.querySelectorAll("#bar > *")].filter((one) => one.checkVisibility() && one.id).map((one) => { const r = one.getBoundingClientRect(); return [one.id, r.left, r.right, one.scrollWidth > one.clientWidth + 1]; })');
     expect(`nothing in the bar is cut or covers something else at ${width} px`, bar.filter(([, left, right, cut], i) => cut || left < 0 || right > width || i && left < bar[i - 1][2]), []);
   }
+  // This site has no Git, so that Publish is shown by hand.
+  for (const width of [320, 390, 760]) {
+    await size(width, 700);
+    const seen = await run(`const publish = document.querySelector("#publish"); publish.hidden = false; publish.textContent = "Publish";
+      const r = publish.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, hit = (x, y) => document.elementFromPoint(x, y) === publish;
+      const words = document.createRange(); words.selectNodeContents(publish);
+      const first = document.querySelector("#toggle-sidebar svg").getBoundingClientRect(), last = document.querySelector("#toggle-details svg").getBoundingClientRect();
+      const found = { height: r.height, pressed: [hit(x, y - 21.5), hit(x, y + 21.5)], sides: words.getBoundingClientRect().left - r.left >= 14, next: document.querySelector("#more").getBoundingClientRect().left - r.right >= 4, edges: Math.abs(first.left - (innerWidth - last.right)) <= 1 && first.left >= 16 };
+      publish.hidden = true; return found;`);
+    expect(`Publish has room around it, and is pressed on 44 px, at ${width} px`, seen, { height: 36, pressed: [true, true], sides: true, next: true, edges: true });
+  }
   await size(390, 844);
 
   // ---- The row of tools -----------------------------------------------------------------

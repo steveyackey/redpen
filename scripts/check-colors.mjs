@@ -184,7 +184,11 @@ try {
   await click(button("Editor colors…", "#welcome"));
   await click(button("Dark", "#dialog"));
   expect("dark on a light computer", await ground(), "rgb(23, 24, 27)");
-  await click(button("Like this computer", "#dialog"));
+  await click(button("Automatic", "#dialog"));
+  await size(390, 844);
+  expect("on a phone the three share the width, and the cross ends where the themes do", await run(`const at = (one) => document.querySelector("#dialog " + one).getBoundingClientRect(), themes = at(".themes");
+    const widths = [...document.querySelectorAll("#dialog .how .segments button")].map((one) => Math.round(one.getBoundingClientRect().width));
+    return [Math.max(...widths) - Math.min(...widths) <= 1, Math.abs(at(".how .segments").right - themes.right) <= 1, Math.abs(at("header svg").right - themes.right) <= 1]`), [true, true, true]);
   expect("nothing is left", [await ground(), await run('return localStorage.getItem("redpen.colors")')], [plain, null]);
   expect("the site is as it was", files() === old, true);
 } catch (error) {
