@@ -152,6 +152,8 @@ progress::-moz-progress-bar { background: var(--fill); }
 @media (max-width: 30rem) {
   .actions, .actions .button { width: 100%; }
   .actions button { flex: 1; }
+  /* The harmless one lies where the first button was. */
+  #keep, #really { flex-basis: 100%; }
   #in button { width: 100%; }
   #open > button { align-self: stretch; }
   #out { margin-right: -.625rem; padding-inline: .625rem; }

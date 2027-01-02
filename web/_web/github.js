@@ -25,7 +25,7 @@ export class GitHub {
   /** Who is signed in, to show it. */
   async person() { const { login, avatar_url } = await this.call('/user'); return { name: login, picture: avatar_url }; }
 
-  /** The repositories that the person let redpen into, the last changed first, and why there may be more: `{ sites: [{ name, closed, pushed }], why }`. */
+  /** The repositories that the person let redpen into, the last changed first, and each reason why there may be more: `{ sites: [{ name, closed, pushed }], why: [] }`. */
   async repositories() {
     const pages = async (path, name) => {
       const all = [];
@@ -39,7 +39,7 @@ export class GitHub {
     })));
     const sites = lists.flat().filter((one) => one.permissions?.push && !one.archived).map((one) => ({ name: one.full_name, closed: !!one.private, pushed: one.pushed_at ?? '' }))
       .sort((a, b) => b.pushed.localeCompare(a.pushed) || a.name.localeCompare(b.name));
-    return { sites, why: why.join(' ') };
+    return { sites, why };
   }
 
   async send(path, key, { method = 'GET', body, raw }) {

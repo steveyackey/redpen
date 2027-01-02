@@ -102,7 +102,7 @@ function showList(sites) {
   // Who comes back to this page finds it as it was.
   const now = JSON.stringify(sites);
   if (now === listed) return;
-  const wanted = pending || chosen(), at = list.contains(document.activeElement) ? document.activeElement : null, caret = at?.type === 'text' ? [at.selectionStart, at.selectionEnd] : null;
+  const before = chosen(), at = list.contains(document.activeElement) ? document.activeElement : null, caret = at?.type === 'text' ? [at.selectionStart, at.selectionEnd] : null;
   listed = now;
   $('#typed')?.remove();
   form.append($('#open'));
@@ -114,9 +114,11 @@ function showList(sites) {
     row.dataset.name = name.toLowerCase();
     return row;
   }));
-  const take = sites.some((one) => one.name === wanted) ? wanted : sites.length === 1 && !place.open ? sites[0].name : '';
+  const has = (name) => sites.some((one) => one.name === name);
+  // The only one is chosen by itself, but not in the place of another that was asked for.
+  const take = has(pending) ? pending : has(before) ? before : sites.length === 1 && !place.open && !pending ? sites[0].name : '';
   // The branch and the folder are those of another site.
-  if (take && take === pending) { for (const name of ['branch', 'dir']) form.elements[name].value = asked.get(name) ?? ''; pending = ''; } else if (wanted ? take !== wanted : place.open) forget();
+  if (take && take === pending) { for (const name of ['branch', 'dir']) form.elements[name].value = asked.get(name) ?? ''; pending = ''; } else if (before ? take !== before : place.open) forget();
   const radio = [...list.querySelectorAll('[name=repo]')].find((one) => one.value === take);
   if (radio) radio.checked = true;
   find.hidden = sites.length < 7;
@@ -161,7 +163,7 @@ async function showAccount() {
   $('#more').href = install;
   showList(repositories.sites);
   // What the address asked for is not left out without a word.
-  tell([repositories.why, pending && `redpen can’t open ${pending}. Choose it at GitHub with the link above, or sign in as somebody who may change it.`].filter(Boolean).map((one) => /[.!?]$/.test(one) ? one : one + '.').join(' '));
+  tell([...repositories.why, pending && `redpen can’t open ${pending}. Choose it at GitHub with the link above, or sign in as somebody who may change it.`].filter(Boolean).map((one) => /[.!?]$/.test(one) ? one : one + '.').join(' '));
 }
 /** A Publish ends as the person who began it, so signing out waits for it. */
 const leave = async (then) => { say($('#signed').hidden ? 'Going to GitHub…' : 'Signing out. What is going online now comes first…'); try { await ask('out', {}); then(); } catch (error) { failed(error); } };

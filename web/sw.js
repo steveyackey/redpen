@@ -75,7 +75,7 @@ const actions = {
     try {
       // Without a name to show, one can still open a site.
       const [repositories, person] = await Promise.all([github.repositories(), github.person().catch((error) => ({ why: 'GitHub does not say who you are: ' + (error.said || error.message) }))]);
-      if (person.why) repositories.why = [repositories.why, person.why].filter(Boolean).join(' ');
+      if (person.why) repositories.why.push(person.why);
       return { signin: true, ...is, repositories, person: person.why ? null : person };
     } catch (error) {
       // The cookie was there, but GitHub takes it no more.

@@ -778,13 +778,15 @@ try {
     expect("and a repository that they add on GitHub", await listed(), ["you/first"]);
     await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}&repo=you%2Fsecond&dir=docs`);
     const cannot = page.getByText("redpen can’t open you/second."), again = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await cannot.waitFor(); await again(); await sleep(300);
+    await cannot.waitFor();
+    expect("another one is not chosen in its place", await page.locator("#list :checked").count(), 0);
+    await again(); await sleep(300);
     expect("what the address asked for is still missing after coming back", await cannot.count(), 1);
     letIn.you.push("you/second"); await again(); await page.locator("#list [value='you/second']").waitFor();
     expect("and chosen once it is there, with its folder", [await page.inputValue("#list :checked"), await page.inputValue("[name=dir]"), await cannot.count()], ["you/second", "docs", 0]);
     expect("the name is that of this person", await page.locator("#who").textContent(), "you");
     trap = { on: /^GET .user$/, refuse: [403, { message: "Not now" }] };
-    await again(); await page.getByText("GitHub does not say who you are: Not now.").waitFor();
+    await again(); await page.getByText("This installation has been suspended. GitHub does not say who you are: Not now.").waitFor();
     expect("and nobody's when GitHub doesn't say it", [await page.locator("#who").textContent(), (await listed()).length], ["", 2]);
   }
   if (process.env.SIGNIN) {
