@@ -563,21 +563,30 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
     json_reply(200u16, m)
 }
 
+/// Whether this request changes nothing in the site.
+priv fn only_asks(r: EditRequest) -> bool {
+    for asking in ["render", "links", "compare", "trial", "places", "newer"] { if r.path == "$EDIT_API$asking" { return true } }
+    false
+}
+
 /// Whether the hooks run after this request: they do for whatever was saved. Text that is only typed
 /// stays in memory, and some requests only ask.
 priv fn asks_for_hooks(r: EditRequest, reply: Reply) -> bool {
     if r.method != "POST" || reply.status != 200u16 { return false }
-    for asking in ["render", "stash", "links", "compare", "trial", "places", "newer"] { if r.path == "$EDIT_API$asking" { return false } }
+    if only_asks(r) || r.path == "${EDIT_API}stash" { return false }
     r.path != "${EDIT_API}headings" || !std.text.from_utf8_lossy(reply.body).contains("\"files\":[]")
 }
 
 /// Answer a request under `/_redpen/edit` or `/_redpen/api/`.
 pub fn editor_reply(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     if !edit_allowed(r) { return edit_error(403u16, "The editor only answers its own pages.") }
+    // What others changed and nobody noticed yet counts as a change before this one. It is only noted here:
+    // what a request may do does not depend on it.
+    let before = if r.method == "POST" && !only_asks(r) && Preview.is_behind(p) { p.version + 1u64 } else { p.version }
     let reply = editor_answer(mut p, r)
     if asks_for_hooks(r, reply) { p.hooks.saved = true }
-    // The app ignores change events up to this one: it caused them.
-    if r.method == "POST" { reply.headers.push("X-Redpen-Version: ${p.version}\r\n") }
+    // The app ignores change events from the first to the second: it caused them.
+    if r.method == "POST" { reply.headers.push("X-Redpen-Before: $before\r\nX-Redpen-Version: ${p.version}\r\n") }
     reply
 }
 

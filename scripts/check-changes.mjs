@@ -7,7 +7,7 @@ import path from "node:path";
 import { sleep } from "./browser.mjs";
 import { editorCheck } from "./editor-check.mjs";
 
-const { redpen, work, send, run, size, press, open, until, expect, click, button, settled, end } = await editorCheck("changes", 2);
+const { redpen, work, send, run, size, press, reach, open, until, expect, click, button, settled, end } = await editorCheck("changes", 3);
 const site = path.join(work, "site");
 const file = path.join(site, "content/docs/page.md");
 const read = () => fs.readFileSync(file, "utf8");
@@ -33,8 +33,13 @@ try {
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
   fs.mkdirSync(path.dirname(file), { recursive: true });
   write(start);
+  await reach(["request"]);
+  // What the server tells on its own comes a little later than its answers, as it can on a slow connection.
+  await send("Page.enable");
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "const listen = EventSource.prototype.addEventListener; EventSource.prototype.addEventListener = function (type, does) { return listen.call(this, type, (event) => setTimeout(does, 60, event)); };" });
   await open(site, "content/docs/page.md");
   await settled("content/docs/page.md");
+  expect("events come later than answers", await run('return EventSource.prototype.addEventListener.toString().includes("setTimeout")'), true);
 
   // ---- An agent writes while nobody does: the caret and the elements stay (CA4) ---------------
   await clickBlock(1);
@@ -44,6 +49,13 @@ try {
   expect("the paragraph with the caret stayed", await run(`${inPage} return root.children[2] === window.kept`), true);
   await type(" Mine.");
   await soon("what is typed next goes where the caret was", () => read().includes("Second paragraph with some more words in it. Mine.") && read().includes("An agent was here."));
+
+  // ---- And in the very moment in which the editor changes something itself -----------------------
+  for (let i = 1; i <= 8; i++) {
+    write(read().replace(/An agent was here[^\n]*/, `An agent was here, ${i} times.`));
+    await run('return inside.request("stash", { method: "POST", body: JSON.stringify({ path: "content/docs/index.md", source: null }) }).then(() => 1)');
+    await until(`what it wrote for the ${i}. time is on the page`, `${inPage} return root.children[0].textContent === "An agent was here, ${i} times."`);
+  }
 
   // ---- An agent writes to other paragraphs while someone types without a pause (CA2) -----------
   await clickBlock(2);

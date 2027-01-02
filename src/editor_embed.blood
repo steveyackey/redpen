@@ -9116,8 +9116,9 @@ async function request(action, options = {}) {
   } catch (error) {
     throw new Error(error?.name === 'TimeoutError' ? 'The editor does not answer. Your text is still here.' : notRunning);
   }
-  const version = Number(response.headers.get('X-Redpen-Version') ?? 0);
-  if (version) app.version = Math.max(app.version, version);
+  // A change by somebody else came before this request. The event about it is still to be heard.
+  const [before, version] = ['Before', 'Version'].map((name) => Number(response.headers.get('X-Redpen-' + name) ?? 0));
+  if (version && before <= app.version) app.version = Math.max(app.version, version);
   const body = await response.json().catch(() => { throw new Error('Unexpected answer from the server.'); });
   if (!response.ok) throw Object.assign(new Error(body.error), { status: response.status });
   if (body.unkept) toast('Your pages are saved, but redpen can’t keep earlier versions of them: ' + body.unkept.replace(/\.$/, '') + '.');
@@ -11224,10 +11225,13 @@ addEventListener('beforeunload', (event) => { if (app.dirty) { if (app.autosave)
 /** Follow changes made outside the editor. */
 let refreshTimer = 0;
 const outside = (event) => {
-  if (Number(event.data.split('-')[1]) <= app.version) return;
+  const version = Number(event.data.split('-')[1]);
+  if (version <= app.version) return;
   clearTimeout(refreshTimer);
   const look = async (tries) => {
     if (saving) await saving;
+    // What is asked for now has everything up to there.
+    app.version = Math.max(app.version, version);
     // One question that gets no answer must not hide the change.
     try { await app.refresh(); } catch { if (tries) refreshTimer = setTimeout(look, 1000, tries - 1); }
   };
@@ -11247,7 +11251,10 @@ const listenOutside = () => {
   events.addEventListener('hooks', () => app.findHooks());
   events.addEventListener('branch', () => app.findBranch());
   events.addEventListener('reload', outside);
-  events.addEventListener('styles', () => app.doc && app.mode === 'visual' && !app.dirty && app.open(app.doc.path));
+  events.addEventListener('styles', (event) => {
+    app.version = Math.max(app.version, Number(event.data.split('-')[1]) || 0);
+    if (app.doc && app.mode === 'visual' && !app.dirty) app.open(app.doc.path);
+  });
 };
 const stopListening = () => { clearInterval(polling); events?.close(); events = null; };
 addEventListener('pagehide', stopListening);

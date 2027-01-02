@@ -165,6 +165,12 @@ priv fn empty_preview(root: str, force_drafts: bool) -> Preview needs { std.task
 /// Pick up edits, additions and removals since the last call. Looks at every source file.
 pub fn Preview.refresh(mut p: Preview) -> PreviewChange needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } { refresh_files(mut p, true) }
 
+/// Whether files changed since the last call of `refresh`. Looks at every source file, and changes nothing.
+pub fn Preview.is_behind(p: Preview) -> bool needs { std.sys.Fs } {
+    let config = config_marks(p)
+    config != p.seen.config || scan_site(p, config) != p.seen
+}
+
 /// Pick up edits to the files `touched` looks at, and nothing else.
 pub fn Preview.refresh_touched(mut p: Preview) -> PreviewChange needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } { refresh_files(mut p, false) }
 
