@@ -185,7 +185,7 @@ label.page input { flex: none; }
 #status::before { content: ''; flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--saved); }
 #status[data-state="dirty"]::before { background: var(--unsaved); }
 .segments { display: inline-flex; padding: 2px; border-radius: var(--radius); background: var(--hover); }
-.segments button { min-height: calc(var(--control) - 4px); padding: 0 .75rem; border: 0; border-radius: var(--radius-s); background: none; color: var(--muted); }
+.segments button { min-height: calc(var(--control) - 4px); padding: 0 .625rem; border: 0; border-radius: var(--radius-s); background: none; color: var(--muted); }
 .segments button[aria-pressed="true"] { background: var(--pressed); color: var(--text); box-shadow: 0 1px 2px var(--shade); }
 .segments.wide { display: flex; flex-wrap: wrap; }
 .segments.wide button { flex: 1 1 auto; padding-inline: .25rem; }
@@ -353,6 +353,7 @@ dialog.full .wrong { padding: .5rem .75rem; border-radius: var(--radius); backgr
 .sketch i i:last-child { width: 60%; }
 .sketch > i + i i:first-child { width: 75%; height: .5rem; background: var(--text); }
 .how { display: flex; align-items: center; min-height: var(--control); }
+.how .segments button { padding-inline: .75rem; }
 .own-colors { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
 input[type="color"] { width: 3rem; height: var(--control); padding: .125rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
 .own-colors label { display: flex; align-items: center; gap: .5rem; }
@@ -490,7 +491,7 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   input:not([type="checkbox"], [type="radio"], [type="color"]), textarea, select, #source { font-size: var(--t-l); }
 }
 /* After a tap the last button would keep the look of a mouse that is over it. */
-@media (hover: none) { #bar button.icon:hover:not(:active) { background: none; color: var(--muted); } }
+@media (hover: none) { #bar button.icon:hover:not(:active) { background: none; color: var(--muted); } #bar button.primary:hover:not(:active, [aria-disabled="true"]) { background: var(--accent-fill); } }
 /* Forced colors drop backgrounds, so what is chosen needs another mark. */
 @media (forced-colors: active) {
   :is(.segments, .tabs, .themes, #tools) button[aria-pressed="true"], .page[aria-current], #menu button.at { forced-color-adjust: none; background: Highlight; color: HighlightText; outline-color: CanvasText; }
