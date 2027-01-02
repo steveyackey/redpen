@@ -204,7 +204,7 @@ If something else builds your site too, such as a deploy workflow, update redpen
 
 *New in 0.30*
 
-**Editor colors…**, on the start page and in the **Saved** menu, changes the look of the editor. Each theme has a light and a dark version. It follows your computer, or stays **Light** or **Dark** if you choose that.
+**Editor colors…**, on the start page and in the **Saved** menu, changes the look of the editor. Each theme has a light and a dark version. **Automatic** follows your computer or phone, and **Light** and **Dark** stay as they are.
 
 The themes, apart from redpen's own, are ones that many people know from other programs: [Flexoki](https://stephango.com/flexoki), [Everforest](https://github.com/sainnhe/everforest), [Nord](https://www.nordtheme.com), [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme), [Catppuccin](https://catppuccin.com), and [Rosé Pine](https://rosepinetheme.com). Some of their colors are a little stronger here, so that everything is easy to read. *New in 0.41*
 

@@ -170,7 +170,7 @@ function colorsDialog() {
     theme('Redpen', '', redpen),
     ...Object.keys(THEMES).map((name) => theme(name, name, colorsOf({ theme: name }))),
     theme('Your own', null, [])];
-  const modes = [['Like this computer', ''], ['Light', 'light'], ['Dark', 'dark']].map(([label, value]) => [h('button', { onclick: () => choose({ theme: chosenColors.theme, mode: value }) }, label), value]);
+  const modes = [['Automatic', ''], ['Light', 'light'], ['Dark', 'dark']].map(([label, value]) => [h('button', { onclick: () => choose({ theme: chosenColors.theme, mode: value }) }, label), value]);
   const light = h('div', { className: 'segments', role: 'group', 'aria-label': 'Light or dark' }, modes.map(([button]) => button));
   dialog.className = 'wide';
   dialog.replaceChildren(h('div', { className: 'labels' },

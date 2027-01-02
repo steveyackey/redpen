@@ -221,7 +221,7 @@ try {
       for (const odd of await run(`
         const rem = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) * 16;
         const fine = [rem("--control"), rem("--control-s"), rem("--row"), rem("--control") - 4];
-        return [...document.querySelectorAll("button, .button, input:not([type=checkbox], [type=radio], [type=color]), select")].filter((e) => e.checkVisibility() && !e.closest(".chips, th, td, .themes, #handle, .toast, .page.full")).map((e) => [e.offsetHeight, e]).filter(([height]) => !fine.includes(height)).map(([height, e]) => height + " px: " + (e.id || e.textContent.trim() || e.className));`)) fail(where, "a button or field with a height of its own, " + odd);
+        return [...document.querySelectorAll("button, .button, input:not([type=checkbox], [type=radio], [type=color]), select")].filter((e) => e.checkVisibility() && !(e.id === "publish" && rem("--control") === 44 && e.offsetHeight === 36) && !e.closest(".chips, th, td, .themes, #handle, .toast, .page.full")).map((e) => [e.offsetHeight, e]).filter(([height]) => !fine.includes(height)).map(([height, e]) => height + " px: " + (e.id || e.textContent.trim() || e.className));`)) fail(where, "a button or field with a height of its own, " + odd);
     };
     const STATES = {
       start: async () => { await open(`${editor}?n=${++nth}`, "!document.getElementById('welcome').hidden"); },

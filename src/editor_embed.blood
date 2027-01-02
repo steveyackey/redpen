@@ -425,6 +425,7 @@ dialog.full .wrong { padding: .5rem .75rem; border-radius: var(--radius); backgr
 .sketch i i:last-child { width: 60%; }
 .sketch > i + i i:first-child { width: 75%; height: .5rem; background: var(--text); }
 .how { display: flex; align-items: center; min-height: var(--control); }
+.how .segments button { padding-inline: .75rem; }
 .own-colors { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
 input[type="color"] { width: 3rem; height: var(--control); padding: .125rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
 .own-colors label { display: flex; align-items: center; gap: .5rem; }
@@ -436,6 +437,8 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
 .labels .side { display: grid; gap: .25rem; width: 100%; }
 .side .output { max-height: 25vh; }
 .labels header { display: flex; align-items: center; justify-content: space-between; }
+/* The cross itself ends where the rest of the window does, not the space around it. */
+.labels header .icon { margin-inline-end: calc((1rem - var(--control)) / 2); }
 .labels section { display: grid; gap: .5rem; justify-items: start; padding-top: 1rem; border-top: 1px solid var(--line); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
 .actions button { min-width: 5rem; }
@@ -515,13 +518,16 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
 @media (max-width: 380px) { #undo { display: none; } }
 @media (max-width: 520px) {
   .themes { grid-template-columns: 1fr 1fr; }
-  #bar { gap: .125rem; padding-inline: .125rem; }
+  /* So that the first and the last icon stand as far from the edges as what the list shows. */
+  #bar { gap: .125rem; padding-inline: .25rem; }
   #bar button, #bar .button { padding-inline: .5rem; font-size: var(--t-s); }
   #bar button.icon { min-width: 2.25rem; padding: 0; }
   /* A dot takes over from the words where nothing else fits; the notice then says what is wrong. */
   #bar #status { display: block; flex: 0 1 auto; min-width: 1.25rem; padding-inline: 0; font-size: var(--t-xs); overflow: hidden; text-overflow: ellipsis; }
   #status::before { display: inline-block; margin-right: .25rem; }
-  :is(#bar, #dialog) .segments button { padding-inline: .375rem; }
+  #dialog .row .segments button { padding-inline: .375rem; }
+  .how .segments { flex: 1; }
+  .how .segments button { flex: 1 1 0; }
   #view span { display: none; }
   #view svg { display: block; }
 }
@@ -541,6 +547,9 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   #tree section > h2 { font-size: var(--t-s); padding-block: .5rem .25rem; }
   /* The bar has a lot to hold. */
   .segments button, #bar :is(button, .button) { font-size: var(--t-s); }
+  /* As tall as the bar lets it, it would be a block. It looks smaller, and is pressed on all of --control. */
+  #bar #publish { position: relative; min-height: 2.25rem; padding-inline: .875rem; margin-inline: .25rem; }
+  #publish::after { content: ""; position: absolute; inset: calc((2.25rem - var(--control)) / 2 - 1px) -1px; }
   input[type="color"] { width: var(--control); height: var(--control); }
   #welcome:not(.wide) a:not(.button) { min-height: var(--control); }
   #tools button { min-height: var(--control); }
@@ -553,6 +562,8 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   /* Safari zooms in on smaller text fields. */
   input:not([type="checkbox"], [type="radio"], [type="color"]), textarea, select, #source { font-size: var(--t-l); }
 }
+/* After a tap the last button would keep the look of a mouse that is over it. */
+@media (hover: none) { #bar button.icon:hover:not(:active) { background: none; color: var(--muted); } #bar button.primary:hover:not(:active, [aria-disabled="true"]) { background: var(--accent-fill); } }
 /* Forced colors drop backgrounds, so what is chosen needs another mark. */
 @media (forced-colors: active) {
   :is(.segments, .tabs, .themes, #tools) button[aria-pressed="true"], .page[aria-current], #menu button.at { forced-color-adjust: none; background: Highlight; color: HighlightText; outline-color: CanvasText; }
@@ -6404,7 +6415,7 @@ function colorsDialog() {
     theme('Redpen', '', redpen),
     ...Object.keys(THEMES).map((name) => theme(name, name, colorsOf({ theme: name }))),
     theme('Your own', null, [])];
-  const modes = [['Like this computer', ''], ['Light', 'light'], ['Dark', 'dark']].map(([label, value]) => [h('button', { onclick: () => choose({ theme: chosenColors.theme, mode: value }) }, label), value]);
+  const modes = [['Automatic', ''], ['Light', 'light'], ['Dark', 'dark']].map(([label, value]) => [h('button', { onclick: () => choose({ theme: chosenColors.theme, mode: value }) }, label), value]);
   const light = h('div', { className: 'segments', role: 'group', 'aria-label': 'Light or dark' }, modes.map(([button]) => button));
   dialog.className = 'wide';
   dialog.replaceChildren(h('div', { className: 'labels' },
