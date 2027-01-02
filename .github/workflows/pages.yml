@@ -26,7 +26,7 @@ jobs:
     outputs:
       ref: ${{ steps.pick.outputs.ref }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - id: pick
@@ -57,19 +57,19 @@ jobs:
       group: deploy-site
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.pick.outputs.ref }}
 
       - name: Install Nix
-        uses: cachix/install-nix-action@v32
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
             sandbox = false
 
       - name: Set up Cachix
-        uses: cachix/cachix-action@v18
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18
         with:
           name: redpen
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
@@ -99,7 +99,7 @@ jobs:
 
       - name: Deploy to Cloudflare Pages
         if: steps.creds.outputs.configured == 'true'
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

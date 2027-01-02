@@ -4,7 +4,7 @@ description: Install Nix, fetch the pinned Blood toolchain from the binary cache
 runs:
   using: composite
   steps:
-    - uses: cachix/install-nix-action@v32
+    - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32
       with:
         extra_nix_config: |
           experimental-features = nix-command flakes

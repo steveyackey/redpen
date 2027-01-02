@@ -5,6 +5,7 @@
 /.claude/skills/blood
 /.agents/skills/blood
 /.blood-nix-version
+.blood/
 public/
 .DS_Store
 bloodtest.graph
