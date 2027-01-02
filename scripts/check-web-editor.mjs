@@ -910,7 +910,7 @@ try {
       [holding("s3cr", (one) => one), holding("-me", (one) => one.slice(0, 2)), holding("ghu_", (one) => one), holding("-me", (one) => one[2])], [[], [], ["given"], ["ended", "given"]]);
 
     const answers = [];
-    for (instead of [[429, "Too many requests"], [503, "Away"], [200, "<html>"]]) answers.push((await server("callback?code=me&state=" + state, { headers: { cookie } }))[1]);
+    for (instead of [[429, "Too many requests"], [503, "A page with an error. ".repeat(9000)], [200, "<html>"]]) answers.push((await server("callback?code=me&state=" + state, { headers: { cookie } }))[1]);
     instead = null; offline = true; answers.push((await server("callback?code=me&state=" + state, { headers: { cookie } }))[1]); offline = false;
     expect("a sign-in that GitHub does not finish says what it answered", answers, [429, 503, 200, engine === "webkit" ? 502 : 0].map((why) => "/_web/?signin=lost&why=" + why));
     await context.close(); fs.rmSync(profile, { recursive: true, force: true }); await launch();
@@ -924,7 +924,7 @@ try {
     visitor = ""; await enter();
     await page.getByText("You did not let redpen in at GitHub").waitFor();
     const renewed = [], asks = { method: "POST", headers: { cookie: given[2][0].split(";")[0], "x-redpen-edit": "1" } };
-    for (instead of [[429, "Too many requests"], [503, "Away"], [200, "<html>"]]) { const [status, body, cookies] = await server("token", asks); renewed.push([status, JSON.parse(body).error, cookies.length]); }
+    for (instead of [[429, "Too many requests"], [503, "A page with an error. ".repeat(9000)], [200, "<html>"]]) { const [status, body, cookies] = await server("token", asks); renewed.push([status, JSON.parse(body).error, cookies.length]); }
     instead = null;
     expect("nor does a renewal hide it, and the cookie stays", renewed, [[502, "GitHub gets too many requests now. Try again in a few minutes.", 0], [502, "GitHub answered with error 503.", 0], [502, "GitHub gave an answer that redpen does not understand.", 0]]);
     visitor = "me"; for (const [answer, words] of [[[429, "Too many requests"], "GitHub gets too many requests now."], [[500, "Oops"], "GitHub answered with error 500."]]) { instead = answer; await enter(); await page.getByText("You are not signed in: " + words).waitFor(); }
