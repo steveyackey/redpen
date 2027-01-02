@@ -216,6 +216,8 @@ iframe { color-scheme: light dark; }
 #welcome:not(.wide) a:not(.button, :has(+ a:not(.button))) { border-bottom-width: 1px; border-bottom-left-radius: var(--radius-l); border-bottom-right-radius: var(--radius-l); }
 #welcome:not(.wide) a:not(.button):hover { background: var(--hover); }
 #welcome:not(.wide) a small { flex: none; }
+#welcome a span { min-width: 0; }
+#welcome a .start { display: block; margin-top: .125rem; overflow: hidden; color: var(--muted); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 #welcome:not(.wide) .muted { margin-bottom: 1rem; }
 #welcome:not(.wide) .quiet { margin: .25rem 0 0 -.75rem; }
 

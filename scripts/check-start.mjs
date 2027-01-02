@@ -299,6 +299,18 @@ try {
     for (const letter of "Every letter of it.") await type(letter);
     await soon(`all letters of page ${name}`, () => title(`posts/typed-without-a-pause-${name}.md`) === `Typed without a pause ${name}` && body(`posts/typed-without-a-pause-${name}.md`) === "Every letter of it.");
   }
+
+  // ---- The start page: the draft that was written in last is first, and shows how it begins -------------
+  for (const [name, date, text] of [["older", "2026-12-01", "Why do <b>all</b> my tomatoes *split*?"], ["newer", "2026-01-01", "Ferry times."]]) {
+    fs.writeFileSync(path.join(site, "content/posts", name + ".md"), `---\ndraft: true\ndate: ${date}\n---\n\n${text}\n`);
+    await sleep(30);
+  }
+  await run('location.hash = ""; return 1');
+  const rows = '[...[...document.querySelectorAll("#welcome h2")].find((one) => one.textContent === "Drafts").parentElement.querySelectorAll("a:not(.button)")]';
+  await until("the newest drafts are first", `return ${rows}[0].href.includes("newer.md") && ${rows}[1].href.includes("older.md")`);
+  expect("with how they begin, as text", await run(`return ${rows}.slice(0, 2).map((one) => [one.querySelector(".start").textContent, one.querySelectorAll("b").length])`), [["Ferry times.", 0], ["Why do <b>all</b> my tomatoes split?", 0]]);
+  await click(rows + "[1]");
+  await until("a press opens the draft", 'return document.querySelector("#where").title.endsWith("older.md")');
 } catch (error) {
   failures.push(String(error.stack ?? error));
   failures.push("toasts: " + await run('return document.querySelector("#toasts").textContent').catch(() => ""));

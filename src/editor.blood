@@ -24,6 +24,9 @@ priv fn hide_trash(root: str) needs { std.sys.Fs } {
 /// How many of the last edited documents the start page is told about.
 const EDIT_RECENT: u64 = 12
 
+/// How much of a draft's text the start page shows.
+const EDIT_START: u64 = 120
+
 pub struct EditRequest {
     pub method: str
     /// Path without the query, still percent-encoded.
@@ -103,12 +106,13 @@ priv fn doc_entry(p: Preview, d: Doc, originals: Map<str, Doc>) -> Value {
     Value.Map(m)
 }
 
-/// The documents whose files changed last, newest first.
-priv fn last_edited(p: Preview) -> Vec<str> {
+/// The documents whose files changed last, newest first. With `only`, those among them.
+priv fn last_edited(p: Preview, only: Option<Set<str>>) -> Vec<str> {
     let found: Vec<(i64, str)> = Vec.new()
     for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
         for m in place_marks(p.seen, open_place(p, kind)) {
             if m.stat is .Some(s) && m.rel.ends_with(".md") && (found.len() < EDIT_RECENT || s.modified.ns > found[found.len() - 1u64].0) {
+                if only is .Some(these) && !these.contains("${open_dir(p, kind)}/${m.rel}") { continue }
                 let at = found.len()
                 found.push((s.modified.ns, "${open_dir(p, kind)}/${m.rel}"))
                 while at > 0u64 && found[at - 1u64].0 < found[at].0 {
@@ -195,7 +199,26 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     m.insert("post_fields", post_fields_value(p.cfg.post_fields))
     m.insert("authors", Value.List(strings_to_values(p.cfg.authors.keys_view().to_vec())))
     m.insert("trash", Value.UInt(trash_files(p).len()))
-    m.insert("recent", Value.List(strings_to_values(last_edited(p))))
+    m.insert("recent", Value.List(strings_to_values(last_edited(p, .None))))
+    // For the start page: what somebody is in the middle of, each with how its text begins, and what was finished.
+    let starts: Map<str, str> = Map.new()
+    let done: Set<str> = Set.new()
+    for list in [b.posts.view_of(), b.pages.view_of(), b.sets[at].docs.view_of()] {
+        for d in list {
+            if !d.draft { let _ = done.insert(doc_file(p.cfg, d)) } else if d.publish_at is .None { starts.insert(doc_file(p.cfg, d), d.excerpt.clone()) }
+        }
+    }
+    let drafts: Vec<Value> = Vec.new()
+    let open: Set<str> = Set.new()
+    for path in starts.keys() { let _ = open.insert(path.clone()) }
+    for path in last_edited(p, .Some(open)) {
+        let one: Map<str, Value> = Map.new()
+        one.insert("path", Value.Str(path.clone()))
+        one.insert("start", Value.Str(truncate_text(starts.lookup(path) ?? "", EDIT_START)))
+        drafts.push(Value.Map(one))
+    }
+    m.insert("drafts", Value.List(drafts))
+    m.insert("edited", Value.List(strings_to_values(last_edited(p, .Some(done)))))
     m.insert("topics", value_get(p.cfg.raw, "topics"))
     m.insert("components", components_value(p.site.ts))
     // How formulas and diagrams look, on a site that has them.

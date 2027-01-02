@@ -395,12 +395,14 @@ function welcome() {
   drawUndo();
   if (app.endpoint) return drawEndpoint();
   if (app.listing) return drawListing();
-  const { recent } = app.site;
   const docs = app.site.docs.filter(isThere);
-  const drafts = docs.filter((doc) => doc.draft && !waits(doc));
+  const named = (paths) => paths.map((path) => docs.find((doc) => doc.path === path)).filter(Boolean);
+  // What was written last comes first, so that going on is one press. How its text begins tells drafts without a title apart.
+  const starts = new Map(app.site.drafts.map((one) => [one.path, one.start]));
+  const drafts = [...new Set([...named([...starts.keys()]), ...docs])].filter((doc) => doc.draft && !waits(doc));
   const next = docs.filter(waits).sort((a, b) => Date.parse(a.publish_at) - Date.parse(b.publish_at));
-  const edited = recent.map((path) => docs.find((doc) => doc.path === path)).filter((doc) => doc && !doc.draft).slice(0, 6);
-  const list = (label, entries, more) => entries.length ? h('div', {}, h('h2', {}, label), ...entries.map((doc) => h('a', { href: linkOf(doc.path) }, doc.title || 'Untitled', waits(doc) ? h('small', {}, inShort(new Date(doc.publish_at))) : null)), more) : null;
+  const edited = named(app.site.edited).filter((doc) => !doc.draft).slice(0, 6);
+  const list = (label, entries, more) => entries.length ? h('div', {}, h('h2', {}, label), ...entries.map((doc) => h('a', { href: linkOf(doc.path) }, starts.get(doc.path) ? h('span', {}, doc.title || 'Untitled', h('small', { className: 'start' }, starts.get(doc.path))) : doc.title || 'Untitled', waits(doc) ? h('small', {}, inShort(new Date(doc.publish_at))) : null)), more) : null;
   box.replaceChildren(...[
     updateLine(),
     online.message ? h('div', {}, h('p', { className: 'muted' }, 'The editor can’t put the site online: ' + plainWords(online.message))) : null,

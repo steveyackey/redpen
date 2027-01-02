@@ -183,6 +183,33 @@ priv fn ed_count(headers: str, name: str) -> str {
 
 priv fn ed_save_p2(body: str, was: str) -> str { "{\"path\":\"content/posts/p2.md\",\"base\":\"${source_hash(was)}\",\"body\":\"$body\"}" }
 
+test "editor: the start page gets the drafts that were written last, and what was finished" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-edit-drafts")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        // The newest date is not the one that was written last.
+        pv_write(root, "posts/d1.md", "title: One\ndraft: true\ndate: 2026-03-03", "## Head\n\nThe *first* idea.\n\nMore of it.")?
+        pv_write(root, "posts/later.md", "title: Later\ndraft: true\npublish_at: 2999-01-01", "Waits.")?
+        for i in 0i64..15i64 {
+            pv_write(root, "posts/e$i.md", "draft: true\ndate: 2025-01-01", "Idea $i.")?
+            let at = std.time.Timestamp { ns: std.sys.Clock.wall().ns + (i + 60i64) * 1000000000i64 }
+            std.sys.Fs.set_times("$root/content/posts/e$i.md", .Omit, .At { value: at })?
+        }
+        let p = Preview.open(root, true)
+        let site = ed_call(mut p, "GET", "/_redpen/api/site", "").1
+        let drafts: Vec<Value> = if value_get(site, "drafts") is .List(all) { all.clone() } else { Vec.new() }
+        let got = std.text.join(drafts.map(|d| "${value_str_or(d, "path", "")} ${value_str_or(d, "start", "")}"), "\n")
+        let want: Vec<str> = Vec.new()
+        for i in 0u64..12u64 { want.push("content/posts/e${14u64 - i}.md Idea ${14u64 - i}.") }
+        assert got == std.text.join(want, "\n")
+        // Many drafts push nothing else out.
+        let edited = value_string_list(site, "edited")
+        assert edited.contains("content/posts/p2.md") && !edited.any(|f| f.contains("posts/e") || f.contains("d1.md") || f.contains("later.md"))
+    }
+}
+
 test "editor: a change by somebody else is not taken for one by a request" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-edit-others")?
