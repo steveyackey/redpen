@@ -26,8 +26,9 @@ on:
 permissions:
   contents: read
 
+# A start by hand, which deploys, has its own group: in one group, it cancelled the run of the push, and the commit looked failed.
 concurrency:
-  group: web-editor-${{ github.ref }}
+  group: web-editor-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
