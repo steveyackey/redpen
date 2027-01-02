@@ -229,6 +229,42 @@ test "editor: the start page gets the drafts that were written last, and what wa
     }
 }
 
+test "editor: an empty description comes with what the page says in its place" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-edit-about")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        pv_site(root)?
+        let config = std.sys.Fs.read_text("$root/site.yaml")?
+        std.sys.write_text("$root/site.yaml", "$config\ndescription: All of it\n")?
+        write_text_file(root, "templates/post.html", "<meta name=\"description\" content=\"{{ page.meta_description | default(site.description) }}\">")?
+        // The head of the page is the judge: whatever it says is what the editor shows.
+        let cases = [
+            ("plain", "", "Rain & *then* sun.\n\nMore.", "Rain & then sun."),
+            ("type", "", "A `Vec<T>` holds them.", "A Vec<T> holds them."),
+            ("own", "excerpt: Mine", "Text.", "Mine"),
+            ("table", "", "| a | b |\n| --- | --- |\n| 1 | 2 |", ""),
+            ("nothing", "", "", ""),
+            ("said", "description: Said", "Text.", ""),
+        ]
+        for (name, more, body, _) in cases { pv_write(root, "posts/$name.md", "title: $name\ndate: 2025-01-01\n$more", body)? }
+        let p = Preview.open(root, true)
+        for (name, _, _, want) in cases {
+            let (status, doc) = ed_call(mut p, "GET", "/_redpen/api/doc?path=content/posts/$name.md", "")
+            assert status == 200u16
+            assert "$name: ${value_str_or(doc, "about", "-")}" == "$name: $want"
+            let head = Preview.render(mut p, "blog/$name/index.html")? ?? ""
+            let told = if !want.is_empty() { want.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") } else if name == "said" { "Said" } else { "All of it" }
+            assert head.contains("<meta name=\"description\" content=\"$told\">")
+        }
+        // It follows the text with each save, and is never written into the file.
+        let (_, doc) = ed_call(mut p, "GET", "/_redpen/api/doc?path=content/posts/plain.md", "")
+        let (status, saved) = ed_call(mut p, "POST", "/_redpen/api/save", "{\"path\":\"content/posts/plain.md\",\"base\":\"${value_str_or(doc, "hash", "")}\",\"body\":\"Snow.\\n\"}")
+        assert status == 200u16 && value_str_or(saved, "about", "") == "Snow."
+        assert !std.sys.Fs.read_text("$root/content/posts/plain.md")?.contains("description")
+    }
+}
+
 test "editor: without times of files the order of the site stays, after what was written" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-edit-order")?

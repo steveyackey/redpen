@@ -368,10 +368,11 @@ const app = {
   },
 
   /** Take over how the page is in other languages, which changes without a change to its file. */
-  takeLanguages({ languages, original }) {
+  takeLanguages({ languages, original, about }) {
     if (!this.doc) return;
-    Object.assign(this.doc, { languages, original });
+    Object.assign(this.doc, { languages, original, about });
     drawAbove();
+    drawAbout();
   },
 
   /** What is typed in the details belongs to the page that is still open. */
@@ -1069,7 +1070,7 @@ const app = {
     Object.assign(doc, there, { fields: there.fields ?? {}, set });
     this.markBroken();
     drawBar();
-    if (fresh) this.showDetails();
+    if (fresh) this.showDetails(); else drawAbout();
     this.status();
     this.refreshPage();
   },

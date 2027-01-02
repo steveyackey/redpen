@@ -27,7 +27,7 @@ pub fn image_link(base_url: str, image: str) -> str {
 
 /// What search engines and link previews say about a page: its description, or else its excerpt. Empty when that
 /// is markup, such as raw HTML or a table, which says less than the description of the site.
-priv fn meta_description(d: Doc) -> str {
+pub fn meta_description(d: Doc) -> str {
     if !d.description.is_empty() { return d.description.clone() }
     if !value_str_or(d.extra, "excerpt", "").is_empty() { return d.excerpt.clone() }
     let text = d.excerpt

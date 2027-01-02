@@ -324,6 +324,24 @@ try {
   await until("a press on the left doesn't keep the start page old", `return ${rows}[0].querySelector(".start").textContent === "Ferry times. More of it."`);
   await during(rows + "[1]", "newer.md", "\nAnd more.\n");
   await until("a press opens the draft", 'return document.querySelector("#where").title.endsWith("older.md")');
+
+  // ---- Below an empty description: what search results show in its place --------------------------------
+  await settled("content/posts/older.md");
+  const field = '[...document.querySelectorAll("#details label")].find((one) => one.textContent.startsWith("Description"))';
+  const note = `return ${field}.querySelector("small").textContent`;
+  const shows = (text) => until("the details say: " + text, `return ${field}?.querySelector("small").textContent === ${JSON.stringify(text)}`);
+  await shows("Without one, search results show: “Why do <b>all</b> my tomatoes split?”");
+  await run('document.body.classList.remove("no-details"); return 1');
+  await click(field + '.querySelector("textarea")');
+  await run("window.field = document.activeElement; return 1");
+  fs.writeFileSync(path.join(site, "content/posts/older.md"), read("posts/older.md").replace("Why do", "How can"));
+  await shows("Without one, search results show: “How can <b>all</b> my tomatoes split?”");
+  expect("whoever is in the field stays there", await run("return document.activeElement === window.field && window.field.isConnected && window.field.value"), "");
+  await type("Too much rain");
+  await until("what is typed counts", note + '.startsWith("13 characters")');
+  await soon("the description is in the file", () => /^description: "?Too much rain"?$/m.test(read("posts/older.md")));
+  await run('window.field.value = ""; window.field.dispatchEvent(new Event("input", { bubbles: true })); return 1');
+  await shows("Without one, search results show: “How can <b>all</b> my tomatoes split?”");
 } catch (error) {
   failures.push(String(error.stack ?? error));
   failures.push("toasts: " + await run('return document.querySelector("#toasts").textContent').catch(() => ""));

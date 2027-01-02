@@ -102,6 +102,8 @@ On a Mac, press {{< kbd >}}⌘{{< /kbd >}} instead of {{< kbd >}}Ctrl{{< /kbd >}
 
 The side panel holds the title, description, date, status, tags, and address. Docs also have a section and an order.
 
+While the description is empty, the sentence that search results show in its place is below it. If it says what the page is about, you need no description.
+
 Categories and series appear once your site uses them. Until then, find them under **Add a field**.
 
 **Tags and categories** at the bottom left lists every label with its pages. Renaming, merging, or removing one updates all of them.
