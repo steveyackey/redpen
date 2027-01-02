@@ -101,7 +101,7 @@ git(other, "checkout", "-q", "-b", "main"); git(other, "add", "-A"); git(other, 
 git(other, "push", "-q", "origin", "main:refs/heads/new-look");
 
 /** What happens to the next request that fits: `before` runs first, `lose` breaks the connection after the work, `drop` gets it in the place of GitHub, `refuse` answers. */
-let trap = null, offline = false, down = false;
+let trap = null, offline = false, down = false, batches = "";
 const calls = [];
 /** Break the connection. In Playwright's WebKit for Linux its network process sometimes crashes from that, so there it is an answer that means the same. */
 const cut = (req, res) => { if (engine !== "webkit") return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
@@ -141,6 +141,19 @@ const github = http.createServer(async (req, res) => {
   if (at === "/user/installations") return send(200, { installations: [{ id: 7, account: { login: "me" } }, { id: 8, account: { login: "closed" } }] });
   if (at.startsWith("/user/installations/8/")) return send(403, { message: "This installation has been suspended" });
   if (at.startsWith("/user/installations/")) return send(200, { repositories: (letIn[who] ?? []).map((full_name) => ({ full_name, permissions: { push: full_name !== "me/only-read" } })) });
+  if (at === "/graphql") {
+    // As GitHub does it: no bytes, no long texts, and only a part of the answer when it is too much.
+    const asked = [...body.query.matchAll(/(f\d+): object\(oid: "(\w+)"\)/g)];
+    if (batches === "down") return send(502, {});
+    const all = spawnSync("git", ["cat-file", "--batch"], { cwd: bare, input: asked.map(([, , sha]) => sha + "\n").join(""), maxBuffer: 1e9 }).stdout, repository = {};
+    let from = 0;
+    for (const [, name] of asked) {
+      const line = all.indexOf(10, from), size = Number(all.toString("utf8", from, line).split(" ")[2]), bytes = all.subarray(line + 1, line + 1 + size), isBinary = bytes.includes(0);
+      from = line + 2 + size;
+      if (Object.keys(repository).length < 90) repository[name] = { isBinary, isTruncated: size > 512000, text: isBinary ? null : bytes.toString("utf8", 0, 512000).replace(/^\uFEFF/, "") }; else repository[name] = null;
+    }
+    return send(200, { data: { repository }, errors: asked.length > 90 ? [{ type: "RESOURCE_LIMITS_EXCEEDED" }] : undefined });
+  }
   const env = { ...process.env, GIT_INDEX_FILE: path.join(work, "index" + calls.length), GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@t" };
   const run = (args, input) => execFileSync("git", args, { cwd: bare, env, input, maxBuffer: 1e9, stdio: ["pipe", "pipe", "ignore"] });
   const line = (...all) => run(...all).toString().trim();
@@ -573,6 +586,26 @@ try {
   }
   expect("Cloudflare is told to add none", /no-transform/.test(sure["cache-control"]), true);
   expect("nothing answers without the header (N4)", await page.evaluate(async () => [(await fetch("/_web/api/place")).status, (await fetch("/_redpen/api/publish", { method: "POST", body: "{}" })).status]), [403, 403]);
+
+  // Many files in one request. What GitHub can't give that way, or gives wrongly, is asked for one by one.
+  const posts = Number(process.env.POSTS ?? 300), odd = { "latin.txt": Buffer.from("caf\xe9", "latin1"), "mark.txt": Buffer.from("\uFEFFmark"), "lines.txt": Buffer.from("a\r\nb\r\n"), "empty.txt": Buffer.alloc(0), "bytes.txt": Buffer.from([1, 0, 2]), "long.txt": Buffer.from("0123456789".repeat(60000)) };
+  git(other, "checkout", "-q", "-B", "large", "origin/main");
+  fs.mkdirSync(inSite("content/posts"), { recursive: true });
+  for (let i = 0; i < posts; i++) fs.writeFileSync(inSite(`content/posts/many-${i}.md`), `---\ntitle: Post ${i}\ndescription: Number ${i}.\ndate: 2026-01-0${1 + i % 9}\n---\n\n` + `Words of post ${i} with **bold** ones. `.repeat(40) + "\n");
+  for (const [name, bytes] of Object.entries(odd)) fs.writeFileSync(inSite("static/" + name), bytes);
+  git(other, "add", "-A"); git(other, "commit", "-qm", "many"); git(other, "push", "-q", "-f", "origin", "large"); git(other, "checkout", "-q", "main");
+  const change = async (branch) => page.evaluate(async (branch) => { const from = performance.now(), reply = await fetch("/_web/api/branch", { method: "POST", headers: { "X-Redpen-Edit": "1" }, body: JSON.stringify({ branch }) }); return [reply.status, performance.now() - from]; }, branch);
+  for (const down of ["", "down"]) {
+    await page.goto(home + "/_web/"); await everything(); await change("main");
+    if (down) await page.evaluate(() => new Promise((done) => { const ask = indexedDB.open("redpen-editor"); ask.onsuccess = () => { const change = ask.result.transaction("kept", "readwrite"); change.objectStore("kept").delete(IDBKeyRange.bound("blob:", "blob;")); change.oncomplete = () => { ask.result.close(); done(); }; }; }));
+    calls.length = 0; batches = down;
+    const [status, took] = await change("large"); batches = "";
+    const same = await page.evaluate(async (odd) => { const wrong = []; for (const [name, bytes] of Object.entries(odd)) if (String(new Uint8Array(await (await fetch("/" + name)).arrayBuffer())) !== String(bytes)) wrong.push(name); return wrong; }, Object.fromEntries(Object.entries(odd).map(([name, bytes]) => [name, [...bytes]])));
+    const many = calls.filter((one) => one.endsWith("/graphql")).length, single = calls.filter((one) => one.startsWith("GET /git/blobs/")).length;
+    console.log(`     opening ${posts} posts more took ${Math.round(took)} ms, ${many} requests for many files and ${single} for one`);
+    expect("many files at once are the same as one by one" + (down ? ", and come that way when GitHub gives no answer" : ""), [status, same, (await publish()).files, down ? single > posts : single < posts / 5], [200, [], [], true]);
+  }
+  await change("main");
 
   // Signing in, with the Worker as Cloudflare runs it, in a browser that knows nothing yet.
   if (process.env.SIGNIN) {

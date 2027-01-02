@@ -3,10 +3,12 @@
 import { Engine } from './engine.js';
 import { GitHub } from './github.js';
 import { attributes, ignoring } from './rules.js';
-import { allChanges, asset, blobKeys, get, put, step } from './store.js';
+import { allChanges, asset, blobKeys, getAll, putAll, step } from './store.js';
 
 const LATER = /\.(png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp4|webm|mov|mp3|wav|pdf|zip)$/i;
 const TRASH = '.redpen-trash/';
+/** From how many files on they are asked for together, and how many at once: GitHub ends a request that takes 10 seconds. */
+const FEW = 10, MANY = 100;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const hex = (bytes) => new Uint8Array(bytes).toHex();
 const same = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
@@ -86,17 +88,28 @@ export class Site {
 
   /** The bytes of files in the repository, `[path, sha]` each, from this browser where it has them. */
   async bytes(wanted, at, say = () => {}) {
-    const found = new Map(), queue = [...wanted].values();
+    const shas = [...new Set(wanted.map(([, sha]) => sha))], here = new Map(), kept = await getAll(shas.map((sha) => 'blob:' + sha));
+    const pathOf = new Map(wanted.map(([path, sha]) => [sha, path])), missing = shas.filter((sha, i) => !(kept[i] && here.set(sha, kept[i])));
     let done = 0;
-    await Promise.all(Array.from({ length: 16 }, async () => {
-      for (const [path, sha] of queue) {
-        let bytes = await get('blob:' + sha);
-        if (!bytes) { bytes = await this.github.blob(sha, at, path); await put('blob:' + sha, bytes); }
-        found.set(path, bytes);
-        if (++done % 20 === 0) say(`Loading ${done} of ${wanted.length} files…`);
-      }
-    }));
-    return found;
+    const store = async (some) => {
+      await putAll([...some].map(([sha, bytes]) => ['blob:' + sha, bytes]));
+      for (const [sha, bytes] of some) here.set(sha, bytes);
+      done += some.size;
+      if (missing.length > 20) say(`Loading ${done} of ${missing.length} files…`);
+    };
+    const each = (count, list, job) => { const queue = list.values(); return Promise.all(Array.from({ length: count }, async () => { for (const one of queue) await job(one); })); };
+    if (missing.length > FEW && await this.github.key()) {
+      const groups = [];
+      for (let i = 0; i < missing.length; i += MANY) groups.push(missing.slice(i, i + MANY));
+      await each(4, groups, async (group) => {
+        // A group that GitHub does not answer, or a text that is not the file byte for byte, is asked for again below.
+        const some = await this.github.texts(group).catch((error) => { if (error.status === 401) throw error; return new Map(); });
+        for (const [sha, bytes] of some) if (await nameOf(bytes) !== sha) some.delete(sha);
+        if (some.size) await store(some);
+      });
+    }
+    await each(16, missing.filter((sha) => !here.has(sha)), async (sha) => store(new Map([[sha, await this.github.blob(sha, at, pathOf.get(sha))]])));
+    return new Map(wanted.map(([path, sha]) => [path, here.get(sha)]));
   }
 
   /** What redpen gets for `paths` of the commit `head`, whose files are `files`: texts as they are, and a mark for the rest. */

@@ -1,9 +1,9 @@
-// What the editor needs of GitHub, through its REST API. It never forces a branch.
+// What the editor needs of GitHub, through its REST API, and GraphQL for many files at once. It never forces a branch.
 
 import { renew } from './session.js';
 import { get } from './store.js';
 
-const API = 'https://api.github.com';
+const API = 'https://api.github.com', encoder = new TextEncoder();
 const branchPath = (branch) => branch.split('/').map(encodeURIComponent).join('/');
 
 export class GitHub {
@@ -45,7 +45,7 @@ export class GitHub {
     const lost = () => Object.assign(new Error('GitHub does not answer. Check the connection.'), { lost: true });
     let response;
     try {
-      response = await fetch((path.startsWith('/user/') ? this.api : this.base) + path, { method, headers, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(60000) });
+      response = await fetch((/^\/(user\/|graphql$)/.test(path) ? this.api : this.base) + path, { method, headers, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(60000) });
       if (response.ok) return raw ? new Uint8Array(await response.arrayBuffer()) : await response.json();
     } catch { throw lost(); }
     if (response.status >= 500) throw lost();
@@ -97,6 +97,19 @@ export class GitHub {
     const response = await fetch(`https://raw.githubusercontent.com/${this.repo}/${at}/${path.split('/').map(encodeURIComponent).join('/')}`, { signal: AbortSignal.timeout(60000) }).catch(() => null);
     if (!response?.ok) throw new Error('GitHub does not hand out ' + path + '.');
     return new Uint8Array(await response.arrayBuffer());
+  }
+
+  /**
+   * The texts of many files in one request, by their id. What is missing in the answer has to be asked for with `blob`:
+   * GitHub gives no bytes and no long files here, and stops when a request is too much for it. Needs a token.
+   */
+  async texts(shas) {
+    const [owner, name] = this.repo.split('/');
+    const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${shas.map((sha, i) => `f${i}: object(oid: "${sha}") { ... on Blob { text isBinary isTruncated } }`).join(' ')} } }`;
+    const { data } = await this.call('/graphql', { method: 'POST', body: { query, variables: { owner, name } } });
+    const found = new Map();
+    shas.forEach((sha, i) => { const one = data?.repository?.['f' + i]; if (one && !one.isBinary && !one.isTruncated && one.text !== null) found.set(sha, encoder.encode(one.text)); });
+    return found;
   }
 
   /**
