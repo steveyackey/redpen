@@ -184,9 +184,9 @@ const github = http.createServer(async (req, res) => {
     for (const [, name] of asked) {
       const line = all.indexOf(10, from), size = Number(all.toString("utf8", from, line).split(" ")[2]), bytes = all.subarray(line + 1, line + 1 + size), isBinary = bytes.includes(0);
       from = line + 2 + size;
-      repository[name] = Object.keys(repository).length < 90 ? { isBinary, isTruncated: size > 512000, text: isBinary ? null : bytes.toString("utf8", 0, 512000).replace(/^\uFEFF/, "") } : null;
+      repository[name] = Object.keys(repository).length < (batches === "few" ? 2 : 90) ? { isBinary, isTruncated: size > 512000, text: isBinary ? null : bytes.toString("utf8", 0, 512000).replace(/^\uFEFF/, "") } : batches === "part" ? { isBinary: null, isTruncated: false, text: null } : null;
     }
-    return send(200, { data: { repository }, errors: asked.length > 90 ? [{ type: "RESOURCE_LIMITS_EXCEEDED" }] : undefined });
+    return send(200, { data: { repository }, errors: asked.length > (batches === "few" ? 2 : 90) ? [{ type: "RESOURCE_LIMITS_EXCEEDED" }] : undefined });
   }
   const env = { ...process.env, GIT_INDEX_FILE: path.join(work, "index" + calls.length), GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@t" };
   const run = (args, input) => execFileSync("git", args, { cwd: bare, env, input, maxBuffer: 1e9, stdio: ["pipe", "pipe", "ignore"] });
@@ -817,16 +817,11 @@ try {
     packs = "";
     expect("many files at once, " + mode, [status, why.includes(words) || why, counted()[0], counted()[1] < 4, (await publish()).files], [409, true, 1, true, []]);
   }
-  // GitHub refuses the address of the editor's server: the files come straight from GitHub, or the person reads why not.
-  for (const [mode, words] of [["down", "GitHub does not answer"], ["soon", "Try again in a few minutes"], ["limit", "limit for one hour"], ["none", "GitHub refused this: Resource not accessible"], ["full", "Resource limits"]]) {
-    await forget(); calls.length = 0; packs = "busy"; batches = mode;
-    const [status, , why] = await change("large");
-    packs = batches = "";
-    expect("nor straight from GitHub, " + mode, [status, why.includes(words) || why, counted()[1] < 4, counted()[2] < 30, (await publish()).files], [409, true, true, true, []]);
-  }
-  for (const mode of ["", "busy", "full", "less", "no server"]) {
+  for (const mode of ["", "busy", "full", "less", "part", "few", "down", "no server"]) {
     await change("main"); await forget();
-    calls.length = 0; server = mode !== "no server"; packs = { busy: "busy", full: "full", less: "busy" }[mode] ?? ""; batches = mode === "less" ? "less" : "";
+    calls.length = 0; server = mode !== "no server"; packs = { busy: "busy", full: "full", less: "busy", part: "busy", few: "busy", down: "busy" }[mode] ?? ""; batches = ["less", "part", "few", "down"].includes(mode) ? mode : "";
+    // Where GitHub gives nothing or too little at once, a few hundred files still come one by one.
+    const oneByOne = ["few", "down"].includes(mode);
     const [status, took] = await change("large"), [many, single, straight] = counted();
     server = true; packs = batches = "";
     const wrong = await page.evaluate(async ([odd, posts]) => {
@@ -836,7 +831,7 @@ try {
       return wrong;
     }, [Object.fromEntries(Object.entries(odd).map(([name, bytes]) => [name, [...bytes]])), texts]);
     console.log(`     opening ${posts} posts more took ${Math.round(took)} ms, ${many} requests for Git, ${straight} straight to GitHub, and ${single} for one file`);
-    expect("many files are the ones at GitHub" + (mode && ", also straight from there: " + mode), [status, wrong, (await publish()).files, single < 12, mode ? straight > 0 && many < 2 : many === 1 && !straight], [200, [], [], true, true]);
+    expect("many files are the ones at GitHub" + (mode && ", also straight from there: " + mode), [status, wrong, (await publish()).files, oneByOne ? single > 200 : single < 12, mode ? straight > 0 && straight < 60 && many < 2 : many === 1 && !straight], [200, [], [], true, true]);
   }
   git(other, "checkout", "-q", "-B", "larger", "origin/main"); for (let i = 0; i < 650; i++) fs.writeFileSync(inSite(`static/many-${i}.txt`), Buffer.from([0, i >> 8, i & 255]));
   git(other, "add", "-A"); git(other, "commit", "-qm", "x"); git(other, "push", "-q", "-f", "origin", "larger"); git(other, "checkout", "-q", "main");
@@ -844,6 +839,18 @@ try {
   const [tooMany, , reason] = await change("larger");
   server = true;
   expect("GitHub is not asked for very many files one by one", [tooMany, reason.includes("only one by one"), counted()[1] < 4], [409, true, true]);
+  // GitHub refuses the address of the editor's server: the files come straight from GitHub, or the person reads why not.
+  for (const [mode, words] of [["down", "GitHub does not answer"], ["soon", "Try again in a few minutes"], ["limit", "limit for one hour"], ["none", "GitHub refused this: Resource not accessible"], ["full", "Resource limits"]]) {
+    await forget(); calls.length = 0; packs = "busy"; batches = mode;
+    const [status, , why] = await change("larger");
+    packs = batches = "";
+    expect("nor straight from GitHub, " + mode, [status, why.includes(words) || why, counted()[1] < 4, counted()[2] < 50, (await publish()).files], [409, true, true, true, []]);
+  }
+  // When GitHub asks for fewer requests, a few hundred files are no reason for more of them.
+  await forget(); calls.length = 0; packs = "busy"; batches = "soon";
+  const [fewer] = await change("large");
+  packs = batches = "";
+  expect("nor one by one when GitHub asks for fewer requests", [fewer, counted()[1] < 12], [409, true]);
   git(other, "checkout", "-q", "-B", "like-a-mark", "origin/large"); fs.writeFileSync(inSite("static/x.txt"), "redpen: this file is at GitHub, as " + "a".repeat(40));
   git(other, "add", "-A"); git(other, "commit", "-qm", "x"); git(other, "push", "-q", "-f", "origin", "like-a-mark"); git(other, "checkout", "-q", "main");
   await forget();

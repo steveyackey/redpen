@@ -116,18 +116,18 @@ export class GitHub {
   /**
    * The texts of many files in one request that goes straight to GitHub, by their id. It gives no bytes and no long
    * files: those are missing in `found`, and `left` are the ones that were too much for this request. An error with
-   * `much` says that fewer may work. Needs a token.
+   * `much` says that fewer may work, and one with `soon` that GitHub wants no more requests now. Needs a token.
    */
   async texts(shas) {
     const [owner, name] = this.repo.split('/');
     const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${shas.map((sha, i) => `f${i}: object(oid: "${sha}") { ... on Blob { text isBinary isTruncated } }`).join(' ')} } }`;
-    const { data, errors = [] } = await this.call('/graphql', { method: 'POST', body: { query, variables: { owner, name } } }).catch((error) => { throw Object.assign(error, { much: error.status >= 500 }); });
+    const { data, errors = [] } = await this.call('/graphql', { method: 'POST', body: { query, variables: { owner, name } } }).catch((error) => { throw Object.assign(error, { much: error.status >= 500, soon: error.limit }); });
     // GitHub refuses here with the status of an answer, too.
     const said = errors.map((one) => one.message ?? '').join(' ').trim(), much = errors.some((one) => one.type === 'RESOURCE_LIMITS_EXCEEDED') || /timeout|timed out/i.test(said);
-    if (errors.some((one) => one.type === 'RATE_LIMITED') || /rate limit/i.test(said)) throw new Error(/secondary/i.test(said) ? 'GitHub got too many requests within a short time. Try again in a few minutes.' : 'GitHub’s limit for one hour is reached. Try again within the hour.');
+    if (errors.some((one) => one.type === 'RATE_LIMITED') || /rate limit/i.test(said)) throw Object.assign(new Error(/secondary/i.test(said) ? 'GitHub got too many requests within a short time. Try again in a few minutes.' : 'GitHub’s limit for one hour is reached. Try again within the hour.'), { soon: /secondary/i.test(said) });
     if (!data?.repository || errors.length && !much) throw Object.assign(new Error('GitHub refused this: ' + (said || 'it gave no files.')), { much });
     const found = [], left = [];
-    shas.forEach((sha, i) => { const one = data.repository['f' + i]; if (!one) left.push(sha); else if (!one.isBinary && !one.isTruncated && one.text !== null) found.push([sha, encoder.encode(one.text)]); });
+    shas.forEach((sha, i) => { const one = data.repository['f' + i]; if (much && (!one || one.text === null && !one.isBinary)) left.push(sha); else if (one && !one.isBinary && !one.isTruncated && one.text !== null) found.push([sha, encoder.encode(one.text)]); });
     if (much && left.length === shas.length) throw Object.assign(new Error('GitHub refused this: ' + (said || 'it was too much.')), { much });
     return { found, left };
   }

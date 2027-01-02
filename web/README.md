@@ -34,7 +34,8 @@ Workers share their outgoing addresses with everybody else's, and GitHub refuses
 whatever the person did. That is the likely reason why signing in and large sites failed on 2027-01-02. So the Worker asks up to twice more
 through Cloudflare’s cache, which others saw leave from other addresses. When that does not help, or there is no Worker, the browser asks
 GitHub's GraphQL API itself, for 100 files at once. What that can't give, such as a file that is no text, is asked for
-one by one, and so is everything for who is not signed in.
+one by one, up to 600 files. With more, the person reads what GitHub said. Who is not signed in gets every file one by
+one.
 
 To put it online, run the workflow "web editor" on `main`. It needs, once:
 

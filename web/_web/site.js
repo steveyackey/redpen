@@ -139,8 +139,11 @@ export class Site {
       }
     }
     const rest = missing.filter((sha) => !here.has(sha));
-    if (rest.length > FEW && await this.github.key()) await this.texts(rest, store);
+    let refused;
+    if (rest.length > FEW && await this.github.key()) await this.texts(rest, store).catch((error) => { refused = error; });
     const single = missing.filter((sha) => !here.has(sha)), queue = single.values();
+    // So few can come one by one, unless GitHub asks for fewer requests.
+    if (refused && (refused.soon || single.length > SINGLE)) throw refused;
     if (single.length > SINGLE && await this.github.key()) throw new Error(`GitHub gives ${single.length} files of this site only one by one, and does not allow so many requests.`);
     await Promise.all(Array.from({ length: 16 }, async () => { for (const sha of queue) await store([await this.github.blob(sha, at, pathOf.get(sha))], [sha]); }));
     return new Map(wanted.map(([path, sha]) => [path, here.get(sha)]));
@@ -149,22 +152,27 @@ export class Site {
   /** Load what GitHub gives as text. Any file that is missing after that has to be asked for by itself. */
   async texts(shas, store) {
     const load = async (group) => {
+      const halves = async (some, error) => {
+        if (group.length <= LEAST) throw error;
+        const half = Math.ceil(some.length / 2);
+        await load(some.slice(0, half));
+        await load(some.slice(half));
+      };
       let answer;
-      try { answer = await this.github.texts(group); } catch (error) {
-        if (!error.much || group.length <= LEAST) throw error;
-        const half = Math.ceil(group.length / 2);
-        await load(group.slice(0, half));
-        return load(group.slice(half));
-      }
+      try { answer = await this.github.texts(group); } catch (error) { if (!error.much) throw error; return halves(group, error); }
       // A text that is not the file byte for byte, such as one in an old encoding, is no use.
       const right = (await Promise.all(answer.found.map(async ([sha, bytes]) => await hashOf(bytes) === sha && [sha, bytes]))).filter(Boolean);
       if (right.length) await store(right.map(([, bytes]) => bytes), right.map(([sha]) => sha));
-      if (answer.left.length && answer.left.length < group.length) await load(answer.left);
+      // An answer with only a few of them would mean a request for almost each file.
+      if (answer.left.length > group.length * 3 / 4) await halves(answer.left, new Error('GitHub gives only a few files of this site at once. Try again later.'));
+      else if (answer.left.length) await load(answer.left);
     };
     const groups = [];
     for (let i = 0; i < shas.length; i += SOME) groups.push(shas.slice(i, i + SOME));
     const queue = groups.values();
-    await Promise.all(Array.from({ length: 4 }, async () => { for (const group of queue) await load(group); }));
+    let failed;
+    await Promise.all(Array.from({ length: 4 }, async () => { for (const group of queue) { if (failed) return; try { await load(group); } catch (error) { failed ??= error; } } }));
+    if (failed) throw failed;
   }
 
   /** What redpen gets for `paths` of the commit `head`, whose files are `files`: texts as they are, and a mark for the rest. */
