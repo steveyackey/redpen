@@ -23,8 +23,9 @@ Publish that is under way: that one ends as the person who began it. If the conn
 
 The Worker also passes files on, from GitHub to the browser. GitHub's API gives one file per request and allows 900 of them
 a minute, so a site with 2,000 posts would not open. Git gives them all in one answer, and GitHub lets no web page speak
-Git with it. So the editor asks the Worker, which hands GitHub's answer on while it comes in and keeps none of it. It can
-only read. Publishing goes straight to GitHub's API. Without the Worker, files are asked for one by one.
+Git with it. So the editor asks the Worker, which hands GitHub's answer on while it comes in and keeps none of it. The
+access token goes along, so this is only for who is signed in, and it can only read. 1,000 files take about 2 ms of
+computing (measured in Cloudflare's runtime on a computer), and the free plan allows 10 ms. Publishing goes straight to GitHub's API. Without the Worker, files are asked for one by one.
 
 To put it online, run the workflow "web editor" on `main`. It needs, once:
 

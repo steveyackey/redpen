@@ -63,10 +63,12 @@ export class GitHub {
 
   /**
    * The files with the names `shas` in one pack, which `rp_unpack` reads, asked for as Git does it. That goes through
-   * the sign-in's server, because GitHub answers no web page in this language. Returns null where the editor has none.
+   * the sign-in's server, because GitHub answers no web page in this language. Returns null where the editor has none,
+   * and without a token.
    */
   pack(shas) {
     return this.signed(async (key) => {
+      if (!key) return null;
       this.requests++;
       const line = (text) => (text.length + 4).toString(16).padStart(4, '0') + text;
       const body = [line('command=fetch\n'), line('object-format=sha1\n'), '0001', line('no-progress\n'), line('ofs-delta\n'), ...shas.map((sha) => line(`want ${sha}\n`)), line('done\n'), '0000'].join('');
@@ -76,13 +78,16 @@ export class GitHub {
       const wait = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 20000); };
       wait();
       try {
-        response = await fetch('/auth/git/' + this.repo, { method: 'POST', headers: { 'X-Redpen-Edit': '1', ...key && { Authorization: 'Bearer ' + key } }, body, cache: 'no-store', signal: stop.signal });
+        response = await fetch('/auth/git/' + this.repo, { method: 'POST', headers: { 'X-Redpen-Edit': '1', Authorization: 'Bearer ' + key }, body, cache: 'no-store', signal: stop.signal });
         const reader = response.body.getReader();
         for (let part; !(part = await reader.read()).done;) { wait(); parts.push(part.value); }
       } catch { throw lost(); } finally { clearTimeout(timer); }
+      const from = response.headers.get('X-Redpen-Git'), all = new Uint8Array(await new Blob(parts).arrayBuffer());
+      // What servers say that only hand out files. Anything else is no reason to ask for each file by itself.
+      if (!from && [404, 405, 501].includes(response.status)) return null;
+      if (!from) throw new Error(`The editor’s own server does not work now (error ${response.status}). Try again later.`);
+      if (from === 'refused') throw Object.assign(new Error(JSON.parse(decoder.decode(all)).error), { status: response.status });
       if (response.status >= 500) throw lost();
-      if (!response.headers.has('X-Redpen-Git')) return null;
-      const all = new Uint8Array(await new Blob(parts).arrayBuffer());
       if (!response.ok) throw Object.assign(new Error(response.status === 429 ? LIMIT + 'Try again in a few minutes.' : REFUSED[response.status] ?? 'GitHub refused this: ' + decoder.decode(all).slice(0, 200)), { status: response.status });
       // Each piece begins with its length. One with files begins with 1, one with an error with 3.
       const pack = [], said = [];

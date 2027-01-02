@@ -29,11 +29,12 @@ export function marked(bytes) {
 }
 
 const names = new WeakMap();
-/** The name that Git gives a file. */
+const hashOf = async (bytes) => hex(await crypto.subtle.digest('SHA-1', await new Blob([`blob ${bytes.length}\0`, bytes]).arrayBuffer()));
+/** The name that Git gives a file, or the one that a picture’s mark stands for. */
 async function nameOf(bytes) {
   const known = marked(bytes) ?? names.get(bytes);
   if (known) return known;
-  const name = hex(await crypto.subtle.digest('SHA-1', await new Blob([`blob ${bytes.length}\0`, bytes]).arrayBuffer()));
+  const name = await hashOf(bytes);
   names.set(bytes, name);
   return name;
 }
@@ -92,7 +93,10 @@ export class Site {
     (await getAll(shas.map((sha) => 'blob:' + sha))).forEach((bytes, i) => { if (bytes) here.set(shas[i], bytes); });
     const missing = shas.filter((sha) => !here.has(sha));
     // What is stored stays for the next try, when a later part does not come.
-    const store = async (some) => {
+    const store = async (files, asked) => {
+      // Only what has the name that was asked for is the file that GitHub has.
+      const some = new Map(await Promise.all(files.map(async (bytes) => [await hashOf(bytes), bytes])));
+      if (some.size !== asked.length || !asked.every((sha) => some.has(sha))) throw new Error('GitHub did not send the files as it has them. Try again.');
       await putAll([...some].map(([sha, bytes]) => ['blob:' + sha, bytes]));
       for (const [sha, bytes] of some) here.set(sha, bytes);
       if (missing.length > FEW) say(`Loading ${missing.filter((sha) => here.has(sha)).length} of ${missing.length} files…`);
@@ -102,14 +106,11 @@ export class Site {
       for (let i = 0; i < missing.length; i += MANY) {
         const asked = missing.slice(i, i + MANY), pack = await this.github.pack(asked);
         if (!pack) break;
-        // Only what has the name that was asked for is the file that GitHub has.
-        const some = new Map(await Promise.all(reader.unpack(pack).map(async (bytes) => [await nameOf(bytes), bytes])));
-        if (some.size !== asked.length || !asked.every((sha) => some.has(sha))) throw new Error('GitHub did not send the files as it has them. Try again.');
-        await store(some);
+        await store(reader.unpack(pack), asked);
       }
     }
     const queue = missing.filter((sha) => !here.has(sha)).values();
-    await Promise.all(Array.from({ length: 16 }, async () => { for (const sha of queue) await store(new Map([[sha, await this.github.blob(sha, at, pathOf.get(sha))]])); }));
+    await Promise.all(Array.from({ length: 16 }, async () => { for (const sha of queue) await store([await this.github.blob(sha, at, pathOf.get(sha))], [sha]); }));
     return new Map(wanted.map(([path, sha]) => [path, here.get(sha)]));
   }
 
