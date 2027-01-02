@@ -3,10 +3,13 @@
 import { marked, plainDir, Site } from './_web/site.js';
 import { GitHub } from './_web/github.js';
 import { account, signOut } from './_web/session.js';
-import { allChanges, asset, get, put } from './_web/store.js';
+import { allChanges, asset, filesIn, fresh, get, put } from './_web/store.js';
 
 /** Names this version of the editor. scripts/build-web-editor.sh puts it in. */
 const BUILD = 'BUILD';
+/** What each file of this version must be, as `integrity` has it, from the same script: one can be put online while a browser loads another. */
+const SUMS = {};
+const CACHE = 'redpen-' + BUILD, FILES = ['/_web/', '/_web/start.css', '/_web/start.js', '/_web/pen.svg', '/_web/favicon.svg', '/_web/edit.js', '/_web/redpen.wasm'];
 /** Requests that write nothing in the site. */
 const ASKS = /\/(render|stash|links|compare|trial|places|newer|publish)$/;
 /** What `web/signin` answers. */
@@ -51,7 +54,7 @@ const alone = async (job) => {
     if (done) return done.is;
   }
 };
-const GONE = 'Another site or branch was opened in this browser, so this page can’t be saved any more. Copy what you wrote since, and load the page again.';
+const GONE = 'Another site or branch, or a newer editor, was opened in this browser, so this page can’t be saved any more. Copy what you wrote since, and load the page again.';
 
 const actions = {
   async open({ api, repo, branch, main, make, dir, token }, say) {
@@ -104,11 +107,13 @@ const actions = {
   async out() { await alone(signOut); },
   /** `seen` are the changes that the answer is about. */
   async place() {
-    const place = await get('place');
-    if (!place) return { open: false };
+    const place = await get('place'), version = BUILD;
+    // A browser can have stopped this worker before it was done with that.
+    await tidy();
+    if (!place) return { open: false, version };
     const changes = await allChanges(), site = await working().catch(() => null), { repo, branch, dir } = place;
     const files = site ? await site.differences().then(({ out, ignored }) => out.size + ignored.length) : [...changes.keys()].filter((path) => !path.startsWith('.redpen-trash/')).length;
-    return { open: true, repo, branch, dir, signed: !!(await get('token') || await get('session')), changes: files || (place.sent?.length ? 1 : 0), seen: [...changes.values()].map((one) => one.stamp), notes: site?.notes ?? [] };
+    return { open: true, version, repo, branch, dir, signed: !!(await get('token') || await get('session')), changes: files || (place.sent?.length ? 1 : 0), seen: [...changes.values()].map((one) => one.stamp), notes: site?.notes ?? [] };
   },
   async close({ seen }) { await alone(async () => { await Site.forget(new Set(seen)); open = null; }); },
   async branches() { return { branches: await (await working()).github.branches() }; },
@@ -118,8 +123,8 @@ const actions = {
       if (!site) throw new Error('No site is open.');
       if (make) {
         // The browser may ask twice.
-        if (site.place.branch === make && site.place.from === id) return;
-        if (site.place.id !== id) throw new Error(GONE);
+        if (site.place.branch === make && site.place.from + BUILD === id) return;
+        if (site.place.id + BUILD !== id) throw new Error(GONE);
         await site.fork(make);
         open = null;
         return;
@@ -161,7 +166,7 @@ async function answer(request, url) {
   // Who types the plain address wants the editor. Only its own pages lead to the home page of the site, which is there too.
   if (url.pathname === '/' && request.destination === 'document' && !request.referrer.startsWith(location.origin + '/')) return Response.redirect('/_redpen/edit');
   const from = request.headers.get('X-Redpen-Site');
-  if (from && from !== site.place.id) return json({ error: GONE }, 410);
+  if (from && from !== site.place.id + BUILD) return json({ error: GONE }, 410);
   // Nobody may take for saved what is only in memory.
   if (site.unkept) await site.keep();
   if (url.pathname === '/_redpen/events') return events(site, url);
@@ -182,21 +187,58 @@ async function answer(request, url) {
   const mark = marked(reply.body);
   let bytes = mark ? await site.fetch(mark) : reply.body;
   const out = new Headers(reply.headers);
-  if (url.pathname === '/_redpen/edit/app.js') bytes = new Blob([bytes, `\nconst SITE = '${site.place.id}';\n`, await (await asset('/_web/edit.js')).blob()]);
+  if (url.pathname === '/_redpen/edit/app.js') bytes = new Blob([bytes, `\nconst SITE = '${site.place.id}${BUILD}';\n`, await (await asset('/_web/edit.js')).blob()]);
   // The site's own scripts would share this address with the editor, and could read the access token.
   if (url.pathname !== '/_redpen/edit') out.append('Content-Security-Policy', "script-src 'none'; object-src 'none'; form-action 'none'");
   return new Response([204, 301, 302, 303, 304].includes(reply.status) ? null : bytes, { status: reply.status, headers: out });
 }
 
-// A newer worker waits until the last page of the older one is closed, so two never work on the same changes.
-const CACHE = 'redpen-' + BUILD, FILES = ['/_web/', '/_web/start.css', '/_web/start.js', '/_web/pen.svg', '/_web/favicon.svg', '/_web/edit.js', '/_web/redpen.wasm'];
-addEventListener('install', (event) => event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((name) => new Request(name, { cache: 'reload' }))))));
-addEventListener('activate', (event) => event.waitUntil((async () => { for (const name of await caches.keys()) if (name !== CACHE) await caches.delete(name); await clients.claim(); })()));
+// A newer worker waits until no page of the older one is left, so two never work on the same changes. Browsers see to that
+// only when all tabs are closed, and then show the older one once more. So the only tab can ask for the newer one: `giveWay`
+// holds back a page that loads, and `_web/start.js` loads its page again when nobody did anything there yet.
+filesIn(CACHE, SUMS);
+/** Remove the files of older versions. They are first in the list, and those of a newer one, which may be coming just now, last. */
+async function tidy() { const names = await caches.keys(); for (const name of names.slice(0, Math.max(0, names.indexOf(CACHE)))) await caches.delete(name); }
+const tabs = async () => (await clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((one) => one.frameType !== 'nested');
+addEventListener('install', (event) => event.waitUntil((async () => {
+  const all = await Promise.all(FILES.map(async (name) => { const response = await fetch(fresh(name)); if (!response.ok) throw new Error(`${name}: ${response.status}`); return [name, response]; }));
+  // Files of the same version can be left from before it was taken back. In a new place they are the last in the list again.
+  await caches.delete(CACHE);
+  const cache = await caches.open(CACHE);
+  for (const [name, response] of all) await cache.put(name, response);
+})()));
+addEventListener('activate', (event) => event.waitUntil((async () => { await tidy(); await clients.claim(); })()));
+const respond = async (request, url) => url.pathname.startsWith('/_web/') ? FILES.includes(url.pathname) ? asset(url.pathname) : fetch(request) : answer(request, url).catch((error) => url.pathname.startsWith('/_redpen/api/') ? json({ error: error.message }, 500)
+    : new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>redpen</title><link rel="stylesheet" href="/_web/start.css"><main><h1>This did not work</h1><p class="lead">${error.message.replace(/[<&]/g, (c) => `&#${c.charCodeAt(0)};`)}</p><p><a class="button primary" href="/_web/">Open a site</a></p></main>`, { status: 500, headers: headed('text/html') }));
+/** When a page was last held back. The next one a moment later gets its answer, so no page loads for ever when the newer worker can't take over. */
+let held = 0;
+/** How many requests are being answered. */
+let busy = 0;
+const counted = async (job) => { busy++; try { return await job(); } finally { busy--; } };
+// The worker that waits decides, and only now: a tab that is being loaded is not in the list yet when its page is asked for.
+addEventListener('message', (event) => {
+  if (event.data === 'take over') event.waitUntil((async () => { if ((await tabs()).some((one) => one.id !== event.source.id)) event.source.postMessage('stay'); else await skipWaiting(); })());
+});
+/**
+ * Let the newer worker answer this page, unless another tab is open. The page loads again when that is settled. The newer
+ * one can't begin before this one is done, such as with a Publish, and would then do so under a page that is open by then.
+ */
+async function giveWay() {
+  for (let i = 0; busy && i < 20; i++) await new Promise((done) => setTimeout(done, 100));
+  if (busy || (await tabs()).length > 1 || !registration.waiting) return null;
+  held = Date.now();
+  // `Refresh` instead of a script leaves the page empty in Chromium when its address has a `#`.
+  return new Response(`<!doctype html><meta name="color-scheme" content="light dark"><title>redpen</title><script>
+    const again = () => { clearTimeout(late); location.reload(); }, late = setTimeout(again, 2000), worker = navigator.serviceWorker;
+    for (const name of ['controllerchange', 'message']) worker.addEventListener(name, again, { once: true });
+    worker.startMessages();
+    worker.getRegistration().then(({ waiting }) => waiting ? waiting.postMessage('take over') : again());
+  </script>`, { headers: headed('text/html') });
+}
 addEventListener('fetch', (event) => {
   const { request, clientId } = event, url = new URL(request.url);
   if (url.origin !== location.origin || url.pathname === '/sw.js' || SIGNIN.test(url.pathname)) return;
-  if (url.pathname.startsWith('/_web/api/')) return event.respondWith(own(url.pathname.slice(10), request, clientId));
-  if (url.pathname.startsWith('/_web/')) { return FILES.includes(url.pathname) ? event.respondWith(asset(url.pathname)) : undefined; }
-  event.respondWith(answer(request, url).catch((error) => url.pathname.startsWith('/_redpen/api/') ? json({ error: error.message }, 500)
-    : new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>redpen</title><link rel="stylesheet" href="/_web/start.css"><main><h1>This did not work</h1><p class="lead">${error.message.replace(/[<&]/g, (c) => `&#${c.charCodeAt(0)};`)}</p><p><a class="button primary" href="/_web/">Open a site</a></p></main>`, { status: 500, headers: headed('text/html') })));
+  if (request.destination === 'document' && registration.waiting && Date.now() - held > 3000) return event.respondWith(giveWay().then((gone) => gone ?? counted(() => respond(request, url))));
+  if (url.pathname.startsWith('/_web/api/')) return event.respondWith(counted(() => own(url.pathname.slice(10), request, clientId)));
+  if (!url.pathname.startsWith('/_web/') || FILES.includes(url.pathname)) event.respondWith(counted(() => respond(request, url)));
 });
