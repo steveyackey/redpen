@@ -285,7 +285,7 @@ function newMenu() {
 // Safari still gives a key to this window when the caret went into the page while it was on its way, and then it is
 // lost. Other browsers never do that.
 addEventListener('keydown', (event) => {
-  if (!event.isTrusted || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || document.activeElement !== frame || app.mode !== 'visual' || !page?.activeElement?.isContentEditable) return;
+  if (!event.isTrusted || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey || document.activeElement !== frame || app.mode !== 'visual' || !page?.activeElement?.isContentEditable) return;
   const command = event.key.length === 1 ? 'insertText' : { Enter: event.shiftKey ? 'insertLineBreak' : 'insertParagraph', Backspace: 'delete' }[event.key];
   if (!command) return;
   event.preventDefault();
