@@ -696,6 +696,7 @@ const app = {
       this.address();
     } else if (own) {
       if (this.fresh?.isOpen()) this.fresh.path = own.path;
+      detailsMoved(this.doc.path, own.path);
       Object.assign(this.doc, { path: own.path, hash: own.hash });
     }
     return own;
@@ -955,7 +956,7 @@ const app = {
     if (this.mode !== 'visual') return;
     if (fresh) {
       refreshAround(fresh, known);
-      if (doc.fields.title) showField('title', String(doc.fields.title));
+      if (doc.fields.title || doc.set.title === null) showField('title', String(doc.fields.title ?? ''));
       showField('description', this.titles().description);
     }
     if (this.doc && this.mode === 'visual') await redrawComponents().catch(() => {});
