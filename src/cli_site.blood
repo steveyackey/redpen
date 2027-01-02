@@ -484,7 +484,7 @@ priv fn template_addresses(text: str, at: str) -> Vec<str> {
         let value = markup[start..end].clone()
         if out.contains(value) { continue() }
         // It counts when a page with it would lead somewhere else under another path.
-        let site = SitePath { at: "/-", origin: "", known: Set.new(), patterns: Vec.new(), language: .None }
+        let site = SitePath { at: "/-", origin: "", known: Set.new(), patterns: Vec.new(), language: .None, page: "" }
         site.known.insert(value[0..path_end(value)].clone())
         if site.html(markup.clone()) != markup { out.push(value) }
         continue()

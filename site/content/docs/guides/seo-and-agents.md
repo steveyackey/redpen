@@ -3,7 +3,7 @@ title: "SEO and agents"
 description: "Help people find your site in search engines and AI assistants: what each company documents, which redpen setting it maps to, and the files redpen writes."
 order: 8
 sidebar_label: "SEO & agents"
-updated: "2026-12-27"
+updated: "2027-01-02"
 ---
 
 Search engines and AI assistants find a page the same way: a crawler fetches it, an index stores it, and an answer may quote it. redpen takes care of the technical part by default. This page says what each company documents, what is not confirmed, and what is left for you to do. Nobody can promise a ranking or a citation.
@@ -67,7 +67,9 @@ Exact paths and content details are in the [outputs reference](../reference/outp
 
 ### RSS feed
 
-`feed.xml` is RSS 2.0 with channel title, home link, description, language, managing editor (when `author` is set), `atom:link`, `lastBuildDate` (the newest post date), and one item per published post with `title`, `link`, `guid`, `pubDate`, excerpt `description`, full `content:encoded`, and tag `category` elements. URLs are absolute using `base_url`. Set `feed_path: ""` to disable it.
+`feed.xml` is RSS 2.0 with channel title, home link, description, language, managing editor (when `author` is set), `atom:link`, `lastBuildDate` (the newest post date), and one item per published post with `title`, `link`, `guid`, `pubDate`, excerpt `description`, full `content:encoded`, and tag `category` elements. URLs are absolute using `base_url`, also those of the links and pictures in a post, so that they work in an email. Set `feed_path: ""` to disable it.
+
+Services can send your posts by email or share them from the feed: see [Email and social media](sharing.md).
 
 ### Sitemap
 

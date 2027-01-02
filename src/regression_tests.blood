@@ -510,3 +510,29 @@ test "openapi: U+FEFF inside a file stays in its texts and addresses" {
     let .Some(get) = s.at(path, "get") else { assert false; return }
     assert s.text(get, "summary") == "S\u{feff}um" && s.pairs(paths)[0].0 == "/a\u{feff}b"
 }
+
+test "feed: pictures and links of a post have full addresses, for mail and feed readers" {
+    for (base, at) in [("https://example.com", ""), ("https://example.com/docs-site/", "/docs-site")] {
+        let cfg = default_config()
+        cfg.base_url = base.clone()
+        let d = reg_post("p.md", "x")?
+        d.url = "/blog/p/"
+        d.html = "<p><img src=\"/a.svg\" srcset=\"/a-1.png 1x, b.png 2x\"> <a href=\"/about/?x=1&amp;y=2#z\">a</a> <a href=\"../q/\">b</a> <a href='pic.jpg'>c</a> <a href=\"#fn1\">d</a> <a href=\"?p=2\">e</a> <a href=\"//cdn.example/x\">f</a> <a href=\"mailto:a@b.c\">g</a> <a href=\"https://other.example/x\">h</a> <a href=\"../../../up\">i</a></p><div style=\"background:url(c.png)\"></div><code>href=\"/x\"</code>"
+        let path = SitePath.of(base)
+        for file in ["a.svg", "a-1.png", "about/index.html"] { path.add_file(file) }
+        let o = "https://example.com"
+        let want = "<p><img src=\"$o$at/a.svg\" srcset=\"$o$at/a-1.png 1x, $o$at/blog/p/b.png 2x\"> <a href=\"$o$at/about/?x=1&amp;y=2#z\">a</a> <a href=\"$o$at/blog/q/\">b</a> <a href='$o$at/blog/p/pic.jpg'>c</a> <a href=\"#fn1\">d</a> <a href=\"$o$at/blog/p/?p=2\">e</a> <a href=\"https://cdn.example/x\">f</a> <a href=\"mailto:a@b.c\">g</a> <a href=\"https://other.example/x\">h</a> <a href=\"$o/up\">i</a></p><div style=\"background:url($o$at/blog/p/c.png)\"></div><code>href=\"/x\"</code>"
+        let xml = rss_xml(cfg, [d], path)
+        let start = (xml.find("<![CDATA[") ?? 0u64) + 9u64
+        std.test.assert_eq("$base", xml[start..xml.find("]]>") ?? start], want)
+    }
+}
+
+test "feed: without base_url the addresses of a post stay as they are" {
+    let cfg = default_config()
+    cfg.base_url = ""
+    let d = reg_post("p.md", "x")?
+    d.url = "/blog/p/"
+    d.html = "<a href=\"/about/\">a</a><a href=\"../q/\">b</a>"
+    assert rss_xml(cfg, [d.clone()], SitePath.of("")).contains("<![CDATA[${d.html}]]>")
+}

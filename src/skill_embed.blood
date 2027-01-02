@@ -430,7 +430,7 @@ The builder emits these automatically (toggle in `site.yaml`):
 "# })
     files.push(SkillFile { path: "references/owners.md", text: r#"# Running a site for its owner
 
-The first two parts are for a person who asks for a post or a change and doesn't want to learn redpen, Markdown, or Git. [Put it online](#put-it-online) is for every site.
+The parts before [Put it online](#put-it-online) are for a person who asks for a post or a change and doesn't want to learn redpen, Markdown, or Git. That one is for every site.
 
 ## Talk about the site, not the tools
 
@@ -446,7 +446,8 @@ The first two parts are for a person who asks for a post or a change and doesn't
 | They say | What to do |
 | --- | --- |
 | "Write a post about …" | `redpen new post "Title" --draft`. It stays a draft until they have read it |
-| "Publish it" | Remove `draft: true`, set the `date` of a new post to today (one that was online before keeps its date), then [put it online](#put-it-online). A date in the future doesn't hold a post back: without `draft: true`, the next build publishes it |
+| "Look it over" | Give it [a last look](#a-last-look): a list for them, with nothing changed |
+| "Publish it" | If they wrote it themselves, [a last look](#a-last-look) first. Remove `draft: true`, set the `date` of a new post to today (one that was online before keeps its date), then [put it online](#put-it-online). A date in the future doesn't hold a post back: without `draft: true`, the next build publishes it |
 | "Publish it on Monday at nine" | Keep `draft: true` and add `publish_at: 2027-03-01 09:00 -05:00`, with the UTC offset of their place on that day (ask where, and mind summer time). Then put the site online, since the time has to be there too. It only works when something builds the site at that time: look for a timer in the host's files, such as `worker/timer.js` or `schedule:` in a workflow. If there is none, set one up from <https://use-redpen.dev/docs/guides/scheduling/>, or say that the post goes online with the first push after its time. Pictures in `static/` are public with the next build |
 | "Take it down" | Set `draft: true`, so that the text is kept, fix the links to it that `redpen audit` names, then put the site online again. In a public repository, the text stays readable there, also in the history: say so if it was taken down for privacy. Delete only when they say delete |
 | "Change the title" | Change `title`. The address comes from the file name and stays the same |
@@ -455,7 +456,19 @@ The first two parts are for a person who asks for a post or a change and doesn't
 | "I don't like how it looks" | Change `theme` in `site.yaml` first; see **Change the look** in `SKILL.md`. Show one or two choices rather than asking for colors in numbers |
 | "Can we have it in Spanish too?" | See **Translations** in `content.md`. Ask which pages matter, translate those, and have someone who speaks the language read them before they go online. Say that the other docs show the original with a note |
 | "Undo that" | Reverse your own edit by hand when it isn't committed: restoring the whole file also loses other changes in it. Before a change to many files, keep a copy |
+| "Send my posts by email" or "share them" | A service reads the feed and does it; the site needs no script. Follow <https://use-redpen.dev/docs/guides/sharing/>. They make the account, and the first email goes only to them. Mind afterwards that a post with a new address is sent again |
 | "Is it up to date?" | `redpen update --check`, tell them what it says, then `--yes` after their yes; see **Install and update** in `cli.md`. Show them the site after the update, before it goes online |
+
+## A last look
+
+For "look it over", and before you publish a text that they wrote themselves. Read it as a careful friend would and **list** what you find. Change nothing until they answer: it is their text, in their voice.
+
+- **Links.** `redpen check` skips drafts, so build with them into a temporary folder, `redpen build --drafts -o /tmp/look`, and run `redpen audit -o /tmp/look`: it names links and pictures of the site itself that lead nowhere. It doesn't visit other websites, so open those links too. Name the ones that are gone or show something else. When a website only refuses you, say that you couldn't look.
+- **Mistakes.** Typos, missing or doubled words, a name spelled in two ways, numbers or dates that contradict each other, a sentence or a "TODO" left unfinished. Keep opinions about style to yourself unless they ask.
+- **Pictures without a description.** Look at the picture and draft one: a sentence that says what it shows and why it is there. A picture that only decorates keeps an empty one.
+- **What no command mentions.** A post without a `title` shows its file name. `[[links]]`, `![[pictures]]`, and `%%private notes%%` from Obsidian go online exactly as typed.
+
+Give each finding the words it is about and your suggestion, the most important first, and ask which ones to fix. Then fix those and nothing else. When nothing is wrong, say so in one line and go on.
 
 ## Put it online
 

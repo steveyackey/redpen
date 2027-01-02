@@ -17,6 +17,9 @@ struct SitePath {
     patterns: Vec<str>
     /// On the site of another language than the main one, whose pages it leads to as well.
     language: Option<LanguagePath>
+    /// The full address of a page whose content goes elsewhere, as in the feed. Then every address in it
+    /// becomes a full one, and the fields above have no effect.
+    page: str
 }
 
 /// What the site of a language knows about the main one. Its own `at` ends in `/de`.
@@ -92,7 +95,13 @@ priv fn path_start(base_url: str) -> u64 {
 
 pub fn SitePath.of(base_url: str) -> SitePath {
     let start = path_start(base_url)
-    SitePath { at: site_path(base_url), origin: if start == u64.MAX { base_url.clone() } else { base_url[0..start].clone() }, known: Set.new(), patterns: Vec.new(), language: .None }
+    SitePath { at: site_path(base_url), origin: if start == u64.MAX { base_url.clone() } else { base_url[0..start].clone() }, known: Set.new(), patterns: Vec.new(), language: .None, page: "" }
+}
+
+/// For content of the page at the full address `page` that is read elsewhere, such as in a mail.
+fn SitePath.away_from(page: str) -> SitePath {
+    // Without `base_url` there is nothing to put before an address.
+    SitePath { at: "", origin: "", known: Set.new(), patterns: Vec.new(), language: .None, page: if path_start(page) == u64.MAX { "" } else { page.clone() } }
 }
 
 /// Take in the output or static file at `rel`, under each address a host answers for it.
@@ -161,6 +170,7 @@ priv fn is_address_space(b: u8) -> bool { b <= ' ' }
 /// `raw` with the path of the site, or `None` when it stays. `entities` tells whether it is an
 /// attribute of HTML, where `/` may be written as `&#47;`.
 fn SitePath.address(site: SitePath, raw: str, entities: bool, from: str = "") -> Option<str> {
+    if !site.page.is_empty() { return full_address(site.page, raw, entities) }
     if site.language is .Some(l) { return site.language_address(l, raw, entities, from) }
     let start: u64 = 0u64
     while start < raw.len() && is_address_space(raw.byte(start)) { start += 1u64 }
@@ -186,6 +196,40 @@ fn SitePath.address(site: SitePath, raw: str, entities: bool, from: str = "") ->
         }
     }
     .Some("${raw[0..start]}${site.at}$value")
+}
+
+/// `raw` as a full address, read from the page at `page`, or `None` when it is one already. A link to a
+/// place on the same page stays: programs that read feeds follow it where they show the post.
+priv fn full_address(page: str, raw: str, entities: bool) -> Option<str> {
+    let read = (if entities && raw.contains("&") { decode_entities(raw) } else { raw.clone() }).replace("\n", "").replace("\t", "").replace("\r", "").trim().clone()
+    if read.is_empty() || read.starts_with("#") || has_url_scheme(read) { return .None }
+    let start = path_start(page)
+    let next = if read.starts_with("//") {
+        "${page[0u64..(page.find("//") ?? 0u64)]}$read"
+    } else if read.starts_with("?") {
+        "$page$read"
+    } else {
+        let end = path_end(read)
+        let path = read[0u64..end].clone()
+        let from = if path.starts_with("/") { "" } else { page[start..(page.rfind("/") ?? start) + 1u64] }
+        "${page[0u64..start]}${without_dots("$from$path")}${read[end..read.len()]}"
+    }
+    .Some(if entities { escape_html(next) } else { next })
+}
+
+/// `path` without `.` and `..`. The rest stays as it is written.
+priv fn without_dots(path: str) -> str {
+    if !has_dot_parts(path) { return path.clone() }
+    let parts: Vec<str> = Vec.new()
+    let open = false
+    let rest = path[1u64..path.len()].clone()
+    for part in rest.split("/") {
+        open = part == "." || part == ".."
+        if part == ".." {
+            if parts.len() > 0u64 { parts.truncate(parts.len() - 1u64) }
+        } else if !open { parts.push(part.clone()) }
+    }
+    "/${std.text.join(parts, "/")}${if open && !parts.is_empty() { "/" } else { "" }}"
 }
 
 /// The same on the site of a language. A page that the language has stays in it, and any other one that the
@@ -268,7 +312,7 @@ priv fn css_string_end(css: str, at: u64) -> u64 {
 
 /// `css` with the path in `url()`, `@import`, and `image-set()`, or `None` when nothing changes.
 pub fn SitePath.css(site: SitePath, css: str, from: str = "") -> Option<str> {
-    if site.at.is_empty() || !css.contains("/") { return .None }
+    if if site.page.is_empty() { site.at.is_empty() || !css.contains("/") } else { !css.contains("(") && !css.contains("@") } { return .None }
     let r = Rewrite { out: "", done: 0u64 }
     let i: u64 = 0u64
     let n = css.len()
@@ -586,7 +630,7 @@ priv fn leave_element(html: str, start: u64, end: u64, mut inside: Vec<bool>) {
 /// `html` with the path of the site in the addresses that browsers follow or load. Text, code, comments,
 /// and scripts stay as they are.
 pub fn SitePath.html(site: SitePath, move html: str, from: str = "") -> str {
-    if site.at.is_empty() { return html }
+    if site.at.is_empty() && site.page.is_empty() { return html }
     let r = Rewrite { out: "", done: 0u64 }
     let spots: Vec<AttributeSpot> = Vec.new()
     let n = html.len()
