@@ -512,14 +512,14 @@ try {
   await sleep(1200);
   await run('location.hash = ""');
   await until("the start page", 'return !document.querySelector("#welcome").hidden');
-  const first = await run('return document.querySelector("#welcome h2 + a").textContent');
+  const first = await run('return document.querySelector("#welcome h2 + a span").firstChild.textContent');
   await click(`document.querySelector('#tree .door[href="#?show=Drafts"]')`);
   await click(`[...document.querySelectorAll("#welcome tbody a")].find((a) => a.querySelector("span").textContent === ${JSON.stringify(first)})`, 8);
   await click(button("Publish", "#welcome .choice"));
   await until("a draft is published from the list", 'return /Published 1 page/.test(document.querySelector("#toasts").textContent)');
   await run('location.hash = ""');
   await until("the start page again", 'return !document.querySelector("#welcome .listing")');
-  expect("the start page no longer lists it as a draft", await run('return document.querySelector("#welcome h2 + a").textContent') === first, false);
+  expect("the start page no longer lists it as a draft", await run('return document.querySelector("#welcome h2 + a span").firstChild.textContent') === first, false);
 
   // ---- A page made of components: the home page of use-redpen.dev ------------
   const home = path.join(work, "home"), words = path.join(home, "content/pages/index.md");
