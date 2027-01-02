@@ -6056,7 +6056,7 @@ function colorsDialog() {
     for (const [button, value] of modes) button.setAttribute('aria-pressed', String(value === mode));
     [own.hidden, light.hidden] = [!isOwn(), isOwn()];
     // What a click on it would give.
-    if (!isOwn()) start();
+    start();
     paint(themes.at(-1)[0], colorsOf([back.value, accent.value]));
   };
   const shown = (name) => {

@@ -153,6 +153,12 @@ try {
   await send("Page.navigate", { url: address + "?again" });
   await until("it opens again", 'return document.querySelector("#tree a") && window.first?.length > 5');
   expect("no other color before it", await run('return [...new Set(first)]'), ["rgb(255, 241, 241)"]);
+  // The fields have the saved colors, so that changing one keeps the other.
+  await sleep(300);
+  await click(button("Editor colors…", "#welcome"));
+  expect("the saved colors are in the fields and on the card", await run('return [...[...document.querySelectorAll("#dialog input")].map((one) => one.value), getComputedStyle([...document.querySelectorAll("#dialog .themes button")].at(-1).querySelector("i")).backgroundColor]'), ["#fff1f1", "#7aa2f7", "rgb(255, 241, 241)"]);
+  await run('const one = document.querySelectorAll("#dialog input")[1]; one.value = "#35a77c"; one.dispatchEvent(new Event("input")); return 1');
+  expect("the other color stays", await run('return ["colors", "own-colors"].map((name) => localStorage.getItem("redpen." + name))'), ['["#fff1f1","#35a77c"]', '["#fff1f1","#35a77c"]']);
 
   // ---- What was chosen in an earlier version ---------------------------------------------------------------
   await computer("light");
