@@ -195,7 +195,8 @@ const freshPages = {
       fresh.named = title;
       fresh.failed = '';
       if (this.doc !== doc || doc.path === path) return true;
-      this.address();
+      // Somebody may be on the way to another page this very moment.
+      if (addressed() === path) this.address();
       this.status();
       await this.loadSite();
       if (this.doc !== doc) return true;

@@ -248,6 +248,16 @@ try {
   await until("the page again", 'return !window.before && document.querySelector("#where")?.title');
   await settled("content/translations/de/posts/trip.md");
   await until("the original", 'return !document.querySelector("#original").hidden');
+  // What is found in the page list has room above the keyboard.
+  await click('document.querySelector("#toggle-sidebar")');
+  await click('document.querySelector("#filter")');
+  await keyboard(336);
+  await type("trip");
+  await until("what is found", 'return [...document.querySelectorAll("#tree a")].some((one) => one.textContent.includes("Trip"))');
+  await sleep(100);
+  expect("what is found can be seen", await run('const r = [...document.querySelectorAll("#tree a")].find((one) => one.textContent.includes("Trip")).getBoundingClientRect(); return r.bottom <= innerHeight - 336 && document.elementFromPoint(r.left + 20, r.top + r.height / 2)?.closest("a.page") !== null && document.querySelector("#tree").clientHeight >= 88'), true);
+  await keyboard(0);
+  await run('document.body.classList.add("no-sidebar")');
   await tap("Line number 5");
   await keyboard(300);
   const [own, end] = [await box("#page"), (await box("#tools")).top];

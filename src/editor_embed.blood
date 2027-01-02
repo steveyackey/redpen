@@ -506,7 +506,8 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   body #tools > button { flex: 1 0 auto; min-width: 2.25rem; padding-inline: .25rem; }
   #tools .note, #tools input { width: 100%; }
   #menu.low { width: calc(100vw - 1rem); max-height: min(21rem, calc(var(--seen, 100vh) * .45)); }
-  body:not(.no-sidebar) #toasts { bottom: calc(var(--foot, 0px) + .5rem); }
+  body:not(.no-sidebar) #toasts { bottom: calc(var(--under, 0px) + var(--foot, 0px) + .5rem); }
+  body.typing #sidebar > :is(footer, #language, #docs-version, #branches) { display: none; }
 }
 @media (max-width: 380px) { #undo { display: none; } }
 @media (max-width: 520px) {
@@ -8604,7 +8605,8 @@ const freshPages = {
       fresh.named = title;
       fresh.failed = '';
       if (this.doc !== doc || doc.path === path) return true;
-      this.address();
+      // Somebody may be on the way to another page this very moment.
+      if (addressed() === path) this.address();
       this.status();
       await this.loadSite();
       if (this.doc !== doc) return true;
@@ -8713,6 +8715,8 @@ function fitKeyboard() {
   style.setProperty('--over', seen.top + 'px');
   style.setProperty('--seen', seen.height + 'px');
   style.setProperty('--under', Math.max(0, clientHeight - seenBottom()) + 'px');
+  // While somebody types in the page list, what is found needs the room. A bar of the browser comes and goes too, and is lower.
+  document.body.classList.toggle('typing', clientHeight - seenBottom() > 120);
   if (!onPhone()) return;
   dockTools();
   if (seenBottom() < before) showCaret($('canvas').getBoundingClientRect().bottom);

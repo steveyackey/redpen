@@ -21,6 +21,8 @@ function fitKeyboard() {
   style.setProperty('--over', seen.top + 'px');
   style.setProperty('--seen', seen.height + 'px');
   style.setProperty('--under', Math.max(0, clientHeight - seenBottom()) + 'px');
+  // While somebody types in the page list, what is found needs the room. A bar of the browser comes and goes too, and is lower.
+  document.body.classList.toggle('typing', clientHeight - seenBottom() > 120);
   if (!onPhone()) return;
   dockTools();
   if (seenBottom() < before) showCaret($('canvas').getBoundingClientRect().bottom);
