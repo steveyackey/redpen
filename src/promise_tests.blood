@@ -73,6 +73,11 @@ authors:
     image: bob.png
     url: /elsewhere/
     role: Editor
+    same_as: https://bob.example
+organization:
+  name: All Inc
+  logo: logo.png
+  same_as: [https://code.example/all]
 post_fields:
   mine:
     required: true
@@ -140,7 +145,7 @@ priv fn promise_site(root: str, config: str) needs { std.sys.Fs } fails { std.sy
         write_text_file(root, "looks/${pair.before}.html", out)?
     }
     let write = [
-        ("posts/2026-first.md", "title: First\ndescription: The first one\ndate: \"2026-01-02\"\nupdated: \"2026-01-05\"\nslug: first\ntags: [one, big idea]\ntag: two\ncategories: [c]\naliases: [/old/]\nimage: /first.png\nimage_alt: One\nrobots: nosnippet\nauthor: Bob\nseries: Tale\nseries_order: 2\nmine: 7", "## Part\n\nWords <b>here</b>."),
+        ("posts/2026-first.md", "title: First\ndescription: The first one\ndate: \"2026-01-02\"\nupdated: \"2026-01-05\"\nslug: first\ntags: [one, big idea]\ntag: two\ncategories: [c]\naliases: [/old/]\nimage: /first.png\nimage_alt: One\nrobots: nosnippet\nseo_title: First of all\nauthor: Bob\nseries: Tale\nseries_order: 2\nmine: 7", "## Part\n\nWords <b>here</b>."),
         ("posts/second.md", "summary: The second one\ndate: 2026-01-03\nexcerpt: My excerpt\ntags: [one]\nseries: Tale\nseries_order: 1\ntoc: false", "## Part\n\nMore."),
         ("posts/third.md", "title: Third\ntags: [one]\ndate: 2025-12-31\nurl: /elsewhere/", "A text that is longer than the excerpt."),
         ("posts/fourth.md", "title: Fourth\ndraft: true", "Not yet."),
@@ -513,6 +518,10 @@ const PROMISED: str = r#"
   site.allow_ai_search = true
   site.image = "/card.png"
   site.image_alt = "A card"
+  site.organization.name = "All Inc"
+  site.organization.url = "https://all.example/team/"
+  site.organization.logo_url = "https://all.example/team/logo.png"
+  site.organization.same_as[0] = "https://code.example/all"
   site.theme.accent = "teal"
   site.nav[0].title = "Manual"
   site.nav[0].url = "/manual/"
@@ -762,6 +771,7 @@ const PROMISED: str = r#"
 /more/index.md
 /news/first/index.html
   page.title = "First"
+  page.seo_title = "First of all"
   page.description = "The first one"
   page.date = "2026-01-02"
   page.updated = "2026-01-05"
@@ -781,6 +791,7 @@ const PROMISED: str = r#"
   author_links[0].image = "/bob.png"
   author_links[0].permalink = "https://all.example/team/elsewhere/"
   author_links[0].role = "Editor"
+  author_links[0].same_as = "https://bob.example"
   page.series[0].title = "Second"
   page.series[0].url = "/news/second/"
   page.series[1].title = "First"

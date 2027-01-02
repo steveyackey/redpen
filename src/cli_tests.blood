@@ -342,7 +342,7 @@ test "cli: check validates config, templates, and content" {
         assert cli_test_new_site("/site") == 0u8
         let ok = cli_test_run(["check", "/site"])
         assert ok.0 == 0u8
-        assert ok.1.starts_with("check ok: 1 pages, 1 posts, 3 docs (0 drafts), 2 tags, 37 templates")
+        assert ok.1.starts_with("check ok: 1 pages, 1 posts, 3 docs (0 drafts), 2 tags, 39 templates")
         let ok_json = cli_test_run(["check", "/site", "--json"])
         assert ok_json.0 == 0u8
         let c = std.json.Cursor.new(std.bytes.of_str(ok_json.1))

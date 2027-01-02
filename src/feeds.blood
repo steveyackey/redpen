@@ -146,11 +146,12 @@ priv fn sitemap_xml(entries: Vec<(str, str)>, start: u64, end: u64) -> str {
     out
 }
 
-/// Collect text to train models. `Google-Extended` and `Applebot-Extended` are names for this choice
-/// only: Google Search and Siri use other crawlers.
-const AI_TRAINING_BOTS: str = "GPTBot ClaudeBot Google-Extended Applebot-Extended CCBot"
+/// Collect text to train models. `__usage_ai-training` is no crawler but the name that Anthropic, Google, Microsoft,
+/// and OpenAI agreed on for this choice; rules for `*` don't count for it. `Google-Extended` and `Applebot-Extended`
+/// are names for it too: Google Search and Siri use other crawlers.
+const AI_TRAINING_BOTS: str = "__usage_ai-training GPTBot ClaudeBot Google-Extended Applebot-Extended CCBot meta-externalagent Amazonbot MistralAI-Training"
 /// Find and open pages to answer someone's question.
-const AI_SEARCH_BOTS: str = "OAI-SearchBot ChatGPT-User Claude-SearchBot Claude-User PerplexityBot Perplexity-User"
+const AI_SEARCH_BOTS: str = "OAI-SearchBot ChatGPT-User Claude-SearchBot Claude-User PerplexityBot Perplexity-User meta-webindexer meta-externalfetcher Amzn-SearchBot Amzn-User MistralAI-Index MistralAI-User DuckAssistBot"
 
 priv fn push_bots(mut out: str, bots: str, allowed: bool) {
     let rule = if allowed { "Allow" } else { "Disallow" }

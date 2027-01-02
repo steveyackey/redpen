@@ -183,6 +183,7 @@ Exit codes: `0` success, `1` build/runtime failure, `2` usage error. With `--jso
 | `formulas` | `false` | `true`: `$x$` in text and `$$x$$` on lines of its own are TeX, drawn without a script. Then write `\$` where a dollar sign of the text could pair up with another, as in `$5 or 10$`, and `\|` for a `|` of a formula in a table. Android has no font for formulas: the docs say how to add one |
 | `diagrams` | `false` | `true`: code in the language `mermaid` is drawn without a script: `flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `pie`. Other kinds, and `click`, `linkStyle`, or `classDef` in a class diagram, stop the build. Colors come from the theme |
 | `topics` | `[]` | Topic groups `{slug, name, tags: [str]}`; adds `topics` context and `/topics/` + `/topics/<slug>/` routes when templates exist |
+| `organization` | none | For a company, club, or project: `name`, `url`, `logo` (112 by 112 pixels or more), `same_as` (full addresses of its profiles). Goes into the data for search engines. Ask for the profiles; don't guess them |
 | `authors` | none | People who write posts; see [Authors and required fields](#authors-and-required-fields) |
 | `post_fields` | none | Fields that every post has, which are required, and what they may be; see the same part |
 
@@ -197,6 +198,7 @@ authors:
   - name: Ann Lee               # as posts write it: author: Ann Lee, or [Ann Lee, Bob Ray]
     image: /images/ann.jpg      # optional, like url; other keys are for templates
     url: /about/ann/
+    same_as: https://github.com/annlee   # or a list: profiles elsewhere, for search engines
 post_fields:                    # posts only, not pages or docs
   author:
     required: true              # its values are the names in authors
@@ -273,6 +275,7 @@ publish_at: 2027-03-01 09:00 -05:00 # with draft: true: published from then on, 
 aliases: ["/old-path/"]             # 301 redirects emitted to _redirects
 image: "/images/card.png"           # path from the site root or URL; og:image / twitter:image / JSON-LD image
 image_alt: "What the card shows"    # og:image:alt
+seo_title: "Run payroll | Acme"      # the whole <title>, only where search results should say something else than title
 robots: "noindex"                   # robots meta tag; noindex also leaves the sitemap
 series: "zero-js"                   # optional post series name
 series_order: 2                     # optional u64; series ordering (default 1000000)
@@ -398,6 +401,7 @@ A site can be in several languages. `languages: [en, de]` in `site.yaml` lists t
 - **Cards:** `{{< cards >}}` wrapping `{{< link-card … >}}` and/or `{{< card … >}}…{{< /card >}}`; a Markdown link remains fine for simple lists.
 - **Fence titles:** Starlight/Expressive Code ` ```toml title="file.toml" ` works directly (`.code-frame`/`.code-title`); bold code labels above fences are no longer needed.
 - **Frontmatter:** singular `tag` merges into `tags`; extras like `readTime`/`tagColor` are available as `page.*`; set `list_posts: true` + `template: archive.html` for an archive; configure `topics` in `site.yaml` for topic hubs.
+- **SEO titles** (Yoast and similar plugins): put the finished title into `seo_title` where it differs from the heading, with the site name if it had one. redpen adds nothing to it.
 - **Several authors** (WordPress above all): put the display name in `author` of each post, and the people in `authors` in `site.yaml`; see `configuration.md`. Set the fields that every post must have in `post_fields` before you convert, and `redpen check` lists the posts where something got lost.
 - **Docs sections without `index.md`** now render in nav with a derived title and link their first visible doc (no broken `/docs/<section>/` breadcrumbs); add a hidden section `index.md` for a custom `section_title` or route. `section_order` may also be set on a doc.
 - **Homepage** is included in search/llms (no need to duplicate overview content). **Drafts** never leak into production outputs.

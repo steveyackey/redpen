@@ -67,6 +67,39 @@ priv fn add_author(cfg: SiteConfig, v: Value, mut seen: Set<str>, mut out: Vec<V
     out.push(Value.Map(m))
 }
 
+/// `organization` of `site.yaml` for the templates: its name, or the title of the site, and the full address of its
+/// logo. A site may have had a key of that name with a text, which stays as it is.
+priv fn organization_value(cfg: SiteConfig) -> Value {
+    let given = value_get(cfg.raw, "organization")
+    let .Map(fields) = given else { return given.clone() }
+    let m = fields.clone()
+    let name = author_name(given)
+    m.insert("name", Value.Str(if name.is_empty() { cfg.title.clone() } else { name }))
+    m.insert("logo_url", Value.Str(image_link(cfg.files_url, author_address(value_str_or(given, "logo", "")))))
+    m.insert("url", Value.Str(image_link(cfg.files_url, author_address(value_str_or(given, "url", "/")))))
+    Value.Map(m)
+}
+
+/// What is wrong with `organization` and the other profiles that `authors` names.
+priv fn profile_problems(cfg: SiteConfig) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let given = value_get(cfg.raw, "organization")
+    if !(given is .Null) && !(given is .Map(_)) { out.push("`organization` is not used: write `name`, `url`, `logo`, and `same_as` on lines of their own below it") }
+    add_profile_problems("organization", given, mut out)
+    for name in cfg.authors.keys_view() { add_profile_problems("authors: $name", cfg.authors.lookup(name) ?? .Null, mut out) }
+    out
+}
+
+priv fn add_profile_problems(whose: str, entry: Value, mut out: Vec<str>) {
+    let written = value_get(entry, "same_as")
+    if written is .Null { return }
+    let profiles: Vec<Value> = if written is .List(items) { items.clone() } else { [written.clone()] }
+    for p in profiles {
+        let address = value_text(p).trim().clone()
+        if !is_absolute(address) { out.push("$whose: `same_as` has \"$address\", which search engines can't follow. Write the full address, with https://") }
+    }
+}
+
 /// What lists show of the post `d`, with its authors when a template asks for those of a post in a list.
 priv fn summary_with_authors(cfg: SiteConfig, ts: TemplateSet, d: Doc) -> Value {
     let summary = doc_summary_value(d, cfg)

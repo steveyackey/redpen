@@ -104,9 +104,9 @@ Warnings do not change the exit code unless you pass `--strict`. Each names the 
 | --- | --- |
 | Accessibility | `<html>` without `lang`, images without an `alt` attribute (`alt=""` is fine for decoration), links and buttons without a name, form fields without a label, skipped heading levels |
 | Links | Text such as "here" or "read more" that says nothing on its own (Lighthouse's English list), and a web address as text, except in [the prompt for an agent](../guides/api-docs.md#the-prompt-for-an-agent). With a path in `base_url`, a link in Markdown, a template, or `site.yaml` that [can mean two pages](../guides/deploying.md#under-a-path) until you write its full address |
-| Settings | A `base_url` that the address of a page cannot follow, with what to write |
+| Settings | A `base_url` that the address of a page cannot follow, with what to write, and a `same_as` that is not a full address |
 | Search | With a path in `base_url`, a template whose script looks for `/search-index.json` at the top of the domain, as themes before 0.3.1 do |
-| Metadata | Missing `<title>` or viewport, the same title or description on several pages, relative addresses in `og:image`, `og:url`, `twitter:image`, or the canonical link |
+| Metadata | Missing `<title>` or viewport, the same title or description on several pages, relative addresses in `og:image`, `og:url`, `twitter:image`, or the canonical link, and a share image or logo of the site that has no file |
 | Structured data | No `WebSite` on the home page, `BreadcrumbList` with relative addresses or fewer than two steps |
 | Sitemap | An address without a page, twice, outside the site, or different from the page's canonical link; a `noindex` page in it; an indexable page missing from it; a date that is invalid or in the future in every time zone |
 | Loading | Images without `width` and `height`, more than 100 rules in `_headers` (the Cloudflare Pages limit) |

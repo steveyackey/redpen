@@ -7,6 +7,7 @@
 - **Cards:** `{{< cards >}}` wrapping `{{< link-card … >}}` and/or `{{< card … >}}…{{< /card >}}`; a Markdown link remains fine for simple lists.
 - **Fence titles:** Starlight/Expressive Code ` ```toml title="file.toml" ` works directly (`.code-frame`/`.code-title`); bold code labels above fences are no longer needed.
 - **Frontmatter:** singular `tag` merges into `tags`; extras like `readTime`/`tagColor` are available as `page.*`; set `list_posts: true` + `template: archive.html` for an archive; configure `topics` in `site.yaml` for topic hubs.
+- **SEO titles** (Yoast and similar plugins): put the finished title into `seo_title` where it differs from the heading, with the site name if it had one. redpen adds nothing to it.
 - **Several authors** (WordPress above all): put the display name in `author` of each post, and the people in `authors` in `site.yaml`; see `configuration.md`. Set the fields that every post must have in `post_fields` before you convert, and `redpen check` lists the posts where something got lost.
 - **Docs sections without `index.md`** now render in nav with a derived title and link their first visible doc (no broken `/docs/<section>/` breadcrumbs); add a hidden section `index.md` for a custom `section_title` or route. `section_order` may also be set on a doc.
 - **Homepage** is included in search/llms (no need to duplicate overview content). **Drafts** never leak into production outputs.

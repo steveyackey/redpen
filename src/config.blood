@@ -225,6 +225,7 @@ pub fn site_value_with_docs(cfg: SiteConfig, feed_url: str, has_docs: bool) -> V
     m.insert("home_url", Value.Str(join_url(cfg.base_url, "/")))
     m.insert("image_url", Value.Str(image_link(cfg.files_url, value_str_or(cfg.raw, "image", ""))))
     m.insert("url", Value.Str(cfg.base_url.clone()))
+    if m.contains("organization") { m.insert("organization", organization_value(cfg)) }
     m.insert("author", Value.Str(cfg.author.clone()))
     m.insert("language", Value.Str(cfg.language.clone()))
     m.insert("blog_path", Value.Str(cfg.blog_path.clone()))
