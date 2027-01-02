@@ -151,7 +151,7 @@ function gitItself(req, res, body) {
 }
 let seen = null;
 const github = http.createServer(async (req, res) => {
-  const send = (status, body, type = "application/json") => { if (send.lost) return cut(req, res); res.writeHead(status, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH", "Content-Type": type }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
+  const send = (status, body, type = "application/json", more = {}) => { if (send.lost) return cut(req, res); res.writeHead(status, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH", "Access-Control-Expose-Headers": "Retry-After, X-RateLimit-Remaining, X-RateLimit-Reset", "Content-Type": type, ...more }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
   send.to = (address) => { res.writeHead(302, { Location: address }); res.end(); };
   if (req.method === "OPTIONS") return send(204, "");
   const parts = []; for await (const part of req) parts.push(part);
@@ -228,7 +228,8 @@ const host = http.createServer(async (req, res) => {
     try { for await (const part of reply.body) res.write(part); res.end(); } catch { req.socket.destroy(); }
     return;
   }
-  const name = path.join(app, new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html"));
+  // Cloudflare leaves `.html` out of an address.
+  const name = path.join(app, new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html").replace(/\/newest$/, "$&.html"));
   if (!fs.existsSync(name)) { res.writeHead(404); return res.end(); }
   const type = TYPES[path.extname(name)] ?? "text/plain";
   res.writeHead(200, { ...sure, "Content-Type": type }); res.end(added(served === "mixed" && name.endsWith("/redpen.wasm") ? Buffer.concat([fs.readFileSync(name), Buffer.from([0])]) : name.endsWith("/sw.js") ? fs.readFileSync(name, "utf8").replace(/^const BUILD = .*/m, (line) => served ? `const BUILD = '${served}';` : line).replace(served === "kept" ? "await caches.delete(name)" : /$^/, "0") : fs.readFileSync(name), type));
@@ -606,6 +607,12 @@ try {
   const refused = await publish({ token: (await publish()).token });
   expect("a protected branch says so", [refused.end, refused.why], ["failed", "GitHub refused this: Changes must be made through a pull request."]);
 
+  // GitHub's limits. The one for an hour says when it ends, and the one for a short time may say how long to wait.
+  const clock = (time) => page.evaluate((time) => new Date(Math.ceil(time / 60000) * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), time), ends = Math.ceil(Date.now() / 1000) + 1500, limits = [];
+  for (const refuse of [[403, { message: "API rate limit exceeded" }, undefined, { "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": ends }], [403, { message: "You have exceeded a secondary rate limit." }, undefined, { "X-RateLimit-Remaining": "4000", "X-RateLimit-Reset": ends }],
+    [429, { message: "Slow down" }, undefined, { "Retry-After": "600" }]]) { trap = { on: /./, refuse }; const { token } = await publish(); limits.push([(await publish({ token })).why, await clock(Date.now() + 600000)]); }
+  expect("each of GitHub's limits is named, with when it ends", [limits[0][0], limits[1][0], limits[2][0].replace(limits[2][1], "TIME")], ["GitHub’s limit for one hour is reached. All your apps and tools at GitHub share it. Try again after " + await clock(ends * 1000) + ".", "GitHub got too many requests within a short time. Try again in a few minutes.", "GitHub got too many requests within a short time. Try again after TIME."]);
+
   // F2: the sign-in ends.
   trap = { on: /./, refuse: [401, { message: "Bad credentials" }] };
   expect("an ended token says so (F2)", (await publish({ token: (await publish()).token })).why.startsWith("GitHub does not accept the access token."), true);
@@ -763,7 +770,7 @@ try {
   expect("the plain address opens the editor, and “View the site” its home page", [new URL(view.url()).pathname, landed, new URL(front.url()).pathname], ["/_redpen/edit", "/", "/"]);
   await front.close();
   const rules = Object.fromEntries(fs.readFileSync(path.join(app, "_headers"), "utf8").split(/^(?=\/)/m).slice(1).map((rule) => [rule.split("\n")[0], rule.includes("no-transform")]));
-  expect("Cloudflare is told to add none to pages, and may compress the rest", rules, { "/*": false, "/": true, "/_web/": true });
+  expect("Cloudflare is told to add none to pages, and may compress the rest", rules, { "/*": false, "/": true, "/_web/": true, "/_web/newest": true });
   expect("nothing answers without the header (N4)", await page.evaluate(async () => [(await fetch("/_web/api/place")).status, (await fetch("/_redpen/api/publish", { method: "POST", body: "{}" })).status]), [403, 403]);
 
   // Many files in one answer of Git, and one by one where the editor has no server of its own.
@@ -861,13 +868,31 @@ try {
   }
   await sleep(3000); await openPage(file);
   expect("and it comes afterwards", await until("late"), ["redpen-late"]);
+  // The page that replaces an older version, also one that can't give way: this one here never asks for the newer.
+  {
+    const title = () => page.locator("#version").filter({ hasText: "Version" }).textContent();
+    await page.goto(home + "/_web/newest"); await page.waitForURL("**/_web/");
+    expect("where nothing is newer, the page for the newest editor opens the start page", await title(), "Version late");
+    served = "stuck"; await page.goto(home + "/_web/newest"); await page.waitForURL("**/_web/"); expect("it brings a newer one", [await title(), await until("stuck")], ["Version stuck", ["redpen-stuck"]]);
+    await openPage(file); await save(file, (text) => text + "\nWritten while stuck.\n");
+    await page.goto(home + "/_web/"); const beside = await context.newPage(); beside.setDefaultTimeout(15000); await beside.goto(`${home}/_redpen/edit#${encodeURIComponent(file)}`); await drawn(beside);
+    served = "free"; await page.goto(home + "/_web/newest"); await page.getByText("The editor is open in another tab.").waitFor();
+    for (const colorScheme of ["dark", "light"]) { await page.emulateMedia({ colorScheme }); await looks("newest-" + colorScheme); }
+    expect("but not under an open editor", (await inUse()).includes("redpen-stuck"), true);
+    await beside.close(); await sleep(3000);
+    // Firefox goes on by itself when the other tab is closed.
+    if (!page.url().endsWith("/_web/")) await page.getByRole("button", { name: "Try again" }).click({ timeout: 3000 }).catch(() => {});
+    await page.waitForURL("**/_web/");
+    expect("and when that is closed, it does", [await title(), await until("free")], ["Version free", ["redpen-free"]]);
+    await openPage(file); await canvas().getByText("Written while stuck.").waitFor();
+  }
   // As on a telephone that stopped the worker while it was removing the files of an older version.
   await openPage(file); await everything(); served = "kept";
-  await page.evaluate(async () => { const old = await caches.open("redpen-a"), now = await caches.open("redpen-late"); for (const name of ["/_web/redpen.wasm", "/_web/start.css"]) await old.put(name, new Response("old")); const all = await Promise.all((await now.keys()).map(async (one) => [one, await now.match(one)])); await caches.delete("redpen-late"); for (const [name, one] of all) await (await caches.open("redpen-late")).put(name, one); await (await navigator.serviceWorker.getRegistration()).update(); });
+  await page.evaluate(async () => { const old = await caches.open("redpen-a"), now = await caches.open("redpen-free"); for (const name of ["/_web/redpen.wasm", "/_web/start.css"]) await old.put(name, new Response("old")); const all = await Promise.all((await now.keys()).map(async (one) => [one, await now.match(one)])); await caches.delete("redpen-free"); for (const [name, one] of all) await (await caches.open("redpen-free")).put(name, one); await (await navigator.serviceWorker.getRegistration()).update(); });
   for (let i = 0; i < 100 && !await waits().catch(() => false); i++) await sleep(100);
   await openPage(file);
   await forget();
-  expect("files of an older version that were left are not used", [(await change("new-look"))[0], (await change("main"))[0], await page.evaluate(async () => (await (await fetch("/_web/start.css")).text()) !== "old"), (await inUse()).sort()], [200, 200, true, ["redpen-a", "redpen-kept", "redpen-late"]]);
+  expect("files of an older version that were left are not used", [(await change("new-look"))[0], (await change("main"))[0], await page.evaluate(async () => (await (await fetch("/_web/start.css")).text()) !== "old"), (await inUse()).sort()], [200, 200, true, ["redpen-a", "redpen-free", "redpen-kept"]]);
   served = "last"; await page.goto(home + "/_web/");
   expect("and go with the next version", await until("last"), ["redpen-last"]);
   // The page loads itself again for it, which must be over before it is sent elsewhere.

@@ -16,7 +16,9 @@ repository, with "Contents: read and write", and commits to the branch that is s
 ## Signing in with GitHub
 
 `signin/` is a Cloudflare Worker written in Blood with blood-web, which also hands out the editor's files. GitHub gives a
-token only to who has the app's secret, so this part can't be in the browser. It keeps nothing.
+token only to who has the app's secret, so this part can't be in the browser. It keeps nothing but
+a trace of each request, which Cloudflare has for seven days: the address without its query, the browser and its region,
+and the status of each answer. That is how to see what GitHub said when a sign-in fails.
 The long-lived token is in a cookie that no script can read, and works once: each renewal replaces it. The editor gets
 the one that ends after eight hours, and renews it when GitHub refuses it. Signing out deletes both here, after a
 Publish that is under way: that one ends as the person who began it. If the connection breaks right when GitHub answers a renewal, the new long-lived token is lost, and the person signs in again.
@@ -50,6 +52,7 @@ To put it online, run the workflow "web editor" on `main`. It needs, once:
 | `_web/engine.js` | Runs redpen as WebAssembly |
 | `_web/edit.js` | What the editor has more here: the list of branches, and the way back from the site |
 | `_web/index.html`, `_web/start.css`, `_web/start.js` | The page where one signs in and opens a site. Its pen and icon come from `site/static/` |
+| `_web/newest.html`, `_web/newest.js` | `https://edit.use-redpen.dev/_web/newest` replaces any older version in a browser with the newest one. Send it to someone who is stuck with an old one |
 
 The link to a live page that the editor shows after Publish ends in `#redpen-edit:` with the repository, the branch, and the
 folder. The page script of the site (`client/loader.js`, with `page_script: true`) keeps that when it comes from this
