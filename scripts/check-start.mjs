@@ -342,6 +342,16 @@ try {
   await soon("the description is in the file", () => /^description: "?Too much rain"?$/m.test(read("posts/older.md")));
   await run('window.field.value = ""; window.field.dispatchEvent(new Event("input", { bubbles: true })); return 1');
   await shows("Without one, search results show: “How can <b>all</b> my tomatoes split?”");
+  // In Markdown too, and with a template that says something else, as those of sites from before 0.41 do.
+  await click(button("Markdown"));
+  await until("the Markdown is there", 'return !document.querySelector("#source").hidden');
+  fs.writeFileSync(path.join(site, "content/posts/older.md"), read("posts/older.md").replace("How can", "When do"));
+  await shows("Without one, search results show: “When do <b>all</b> my tomatoes split?”");
+  const base = path.join(site, "templates/base.html"), now = fs.readFileSync(base, "utf8");
+  const old = now.replaceAll("page.meta_description | default(page.description)", "page.description");
+  expect("the template reads the beginning of the text", old !== now, true);
+  fs.writeFileSync(base, old);
+  await shows("Without one, search results show: “A fast, accessible static site built with redpen.”");
 } catch (error) {
   failures.push(String(error.stack ?? error));
   failures.push("toasts: " + await run('return document.querySelector("#toasts").textContent').catch(() => ""));

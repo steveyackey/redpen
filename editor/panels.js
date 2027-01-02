@@ -337,7 +337,7 @@ $('details').addEventListener('change', (event) => { if (stale) event.stopPropag
 
 const sidebarName = (text) => labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) }));
 
-/** Say again what is below an empty description: what the page begins with may have changed. */
+/** Say again what is below an empty description, when the page says something else in its place. */
 let drawAbout = () => {};
 
 function drawAll(panel, doc) {
@@ -359,8 +359,10 @@ function drawAll(panel, doc) {
   const description = h('textarea', { rows: 3, value: text('description') || text('summary'), oninput: (event) => { app.set('description', event.target.value || null); count(); } });
   const left = h('small', { dir: 'auto' });
   const count = drawAbout = () => {
-    const about = app.doc === doc && doc.about;
-    left.textContent = description.value.length ? description.value.length + ' characters. Search results often cut it near 160' : about ? 'Without one, search results show: “' + about + '”' : 'Missing. Search results show the description of the site';
+    const { about, set } = app.doc ?? {};
+    left.textContent = description.value.length ? description.value.length + ' characters. Search results often cut it near 160'
+      // Until the empty field is saved, the page still says what was in it.
+      : about && set.description !== null ? 'Without one, search results show: “' + about + '”' : 'Missing';
   };
   count();
 

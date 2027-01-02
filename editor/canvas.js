@@ -442,12 +442,19 @@ async function redrawComponents() {
   if (different && past.length) past[past.length - 1] = { ...past.at(-1), html: root.innerHTML };
 }
 
-/** Take over everything around the content from a new rendering: date, tags, contents and so on. */
-async function refreshAround(path, titles) {
+/** The page as the site shows it now, or null when it can't. */
+async function renderedPage(path) {
   const response = await fetch('/_redpen/edit/page?path=' + encodeURIComponent(path));
   const text = await response.text();
-  if (!response.ok || !root?.isConnected || app.viewing) return;
-  const fresh = new DOMParser().parseFromString(text, 'text/html');
+  return response.ok ? new DOMParser().parseFromString(text, 'text/html') : null;
+}
+
+/** What a page tells search engines about itself. Only its template knows what stands in for a description. */
+const saidBy = (rendered) => rendered.querySelector('meta[name="description"]')?.content.trim() ?? '';
+
+/** Take over everything around the content from a new rendering: date, tags, contents and so on. */
+function refreshAround(fresh, titles) {
+  if (!root?.isConnected || app.viewing) return;
   let there = findMark(fresh);
   let here = root;
   if (!there) return;

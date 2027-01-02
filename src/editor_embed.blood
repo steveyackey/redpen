@@ -1556,12 +1556,19 @@ async function redrawComponents() {
   if (different && past.length) past[past.length - 1] = { ...past.at(-1), html: root.innerHTML };
 }
 
-/** Take over everything around the content from a new rendering: date, tags, contents and so on. */
-async function refreshAround(path, titles) {
+/** The page as the site shows it now, or null when it can't. */
+async function renderedPage(path) {
   const response = await fetch('/_redpen/edit/page?path=' + encodeURIComponent(path));
   const text = await response.text();
-  if (!response.ok || !root?.isConnected || app.viewing) return;
-  const fresh = new DOMParser().parseFromString(text, 'text/html');
+  return response.ok ? new DOMParser().parseFromString(text, 'text/html') : null;
+}
+
+/** What a page tells search engines about itself. Only its template knows what stands in for a description. */
+const saidBy = (rendered) => rendered.querySelector('meta[name="description"]')?.content.trim() ?? '';
+
+/** Take over everything around the content from a new rendering: date, tags, contents and so on. */
+function refreshAround(fresh, titles) {
+  if (!root?.isConnected || app.viewing) return;
   let there = findMark(fresh);
   let here = root;
   if (!there) return;
@@ -5521,7 +5528,7 @@ $('details').addEventListener('change', (event) => { if (stale) event.stopPropag
 
 const sidebarName = (text) => labelled('Sidebar name', h('input', { type: 'text', value: text('sidebar_label'), placeholder: text('title'), onchange: (event) => app.set('sidebar_label', event.target.value || null) }));
 
-/** Say again what is below an empty description: what the page begins with may have changed. */
+/** Say again what is below an empty description, when the page says something else in its place. */
 let drawAbout = () => {};
 
 function drawAll(panel, doc) {
@@ -5543,8 +5550,10 @@ function drawAll(panel, doc) {
   const description = h('textarea', { rows: 3, value: text('description') || text('summary'), oninput: (event) => { app.set('description', event.target.value || null); count(); } });
   const left = h('small', { dir: 'auto' });
   const count = drawAbout = () => {
-    const about = app.doc === doc && doc.about;
-    left.textContent = description.value.length ? description.value.length + ' characters. Search results often cut it near 160' : about ? 'Without one, search results show: “' + about + '”' : 'Missing. Search results show the description of the site';
+    const { about, set } = app.doc ?? {};
+    left.textContent = description.value.length ? description.value.length + ' characters. Search results often cut it near 160'
+      // Until the empty field is saved, the page still says what was in it.
+      : about && set.description !== null ? 'Without one, search results show: “' + about + '”' : 'Missing';
   };
   count();
 
@@ -9466,11 +9475,10 @@ const app = {
   },
 
   /** Take over how the page is in other languages, which changes without a change to its file. */
-  takeLanguages({ languages, original, about }) {
+  takeLanguages({ languages, original }) {
     if (!this.doc) return;
-    Object.assign(this.doc, { languages, original, about });
+    Object.assign(this.doc, { languages, original });
     drawAbove();
-    drawAbout();
   },
 
   /** What is typed in the details belongs to the page that is still open. */
@@ -9567,6 +9575,7 @@ const app = {
       // Until the new page is there, nothing on the screen belongs to this document.
       root = null;
       if (!await openPage(doc.path, doc.body, this.titles())) return;
+      this.doc.about = saidBy(page);
       page.defaultView.scrollTo(0, place);
       savedBody = regionMarkdown(root, region.first, region.tail);
       resetHistory();
@@ -9574,6 +9583,7 @@ const app = {
       const at = $('source').selectionStart;
       $('source').value = doc.source;
       if (keepPlace) $('source').setSelectionRange(at, at);
+      this.refreshPage();
     }
     this.arrived?.();
     this.markBroken();
@@ -10037,9 +10047,14 @@ const app = {
   },
 
   async refreshPage() {
+    const { doc } = this;
     // The view of changes stands beside the content, and would go.
-    if (this.mode !== 'visual' || !root || this.viewing) return;
-    await refreshAround(this.doc.path, this.titles()).catch(() => {});
+    if (!doc || this.viewing || (this.mode === 'visual' && !root)) return;
+    const fresh = await renderedPage(doc.path).catch(() => null);
+    if (this.doc !== doc) return;
+    if (fresh) { doc.about = saidBy(fresh); drawAbout(); }
+    if (this.mode !== 'visual') return;
+    if (fresh) refreshAround(fresh, this.titles());
     if (this.doc && this.mode === 'visual') await redrawComponents().catch(() => {});
   },
 
@@ -10168,7 +10183,7 @@ const app = {
     Object.assign(doc, there, { fields: there.fields ?? {}, set });
     this.markBroken();
     drawBar();
-    if (fresh) this.showDetails(); else drawAbout();
+    if (fresh) this.showDetails();
     this.status();
     this.refreshPage();
   },

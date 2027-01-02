@@ -368,11 +368,10 @@ const app = {
   },
 
   /** Take over how the page is in other languages, which changes without a change to its file. */
-  takeLanguages({ languages, original, about }) {
+  takeLanguages({ languages, original }) {
     if (!this.doc) return;
-    Object.assign(this.doc, { languages, original, about });
+    Object.assign(this.doc, { languages, original });
     drawAbove();
-    drawAbout();
   },
 
   /** What is typed in the details belongs to the page that is still open. */
@@ -469,6 +468,7 @@ const app = {
       // Until the new page is there, nothing on the screen belongs to this document.
       root = null;
       if (!await openPage(doc.path, doc.body, this.titles())) return;
+      this.doc.about = saidBy(page);
       page.defaultView.scrollTo(0, place);
       savedBody = regionMarkdown(root, region.first, region.tail);
       resetHistory();
@@ -476,6 +476,7 @@ const app = {
       const at = $('source').selectionStart;
       $('source').value = doc.source;
       if (keepPlace) $('source').setSelectionRange(at, at);
+      this.refreshPage();
     }
     this.arrived?.();
     this.markBroken();
@@ -939,9 +940,14 @@ const app = {
   },
 
   async refreshPage() {
+    const { doc } = this;
     // The view of changes stands beside the content, and would go.
-    if (this.mode !== 'visual' || !root || this.viewing) return;
-    await refreshAround(this.doc.path, this.titles()).catch(() => {});
+    if (!doc || this.viewing || (this.mode === 'visual' && !root)) return;
+    const fresh = await renderedPage(doc.path).catch(() => null);
+    if (this.doc !== doc) return;
+    if (fresh) { doc.about = saidBy(fresh); drawAbout(); }
+    if (this.mode !== 'visual') return;
+    if (fresh) refreshAround(fresh, this.titles());
     if (this.doc && this.mode === 'visual') await redrawComponents().catch(() => {});
   },
 
@@ -1070,7 +1076,7 @@ const app = {
     Object.assign(doc, there, { fields: there.fields ?? {}, set });
     this.markBroken();
     drawBar();
-    if (fresh) this.showDetails(); else drawAbout();
+    if (fresh) this.showDetails();
     this.status();
     this.refreshPage();
   },

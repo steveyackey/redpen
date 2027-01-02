@@ -267,16 +267,6 @@ priv fn page_of(p: Preview, path: str) -> Option<Doc> {
 
 priv fn site_doc_url(p: Preview, path: str) -> str { if page_of(p, path) is .Some(d) { d.url.clone() } else { "" } }
 
-/// What the page says about itself in search results while it has no description, as in `base.html`. Empty when
-/// it has one, and when the site's description stands in.
-priv fn said_about(p: Preview, path: str) -> str needs { std.sys.Fs } {
-    let .Some(d) = page_of(p, path) else { return "" }
-    if !d.description.is_empty() || d.url == "/" { return "" }
-    // Only the whole page tells markup from a `<` in the text.
-    if !d.excerpt.contains("<") { return meta_description(d) }
-    meta_description(whole_doc(p, p.site, d) catch { TemplateError { .. } => d.clone() })
-}
-
 priv fn marked_blocks(mut p: Preview, body: str, raw: bool, notes: Vec<str> = []) -> Value {
     p.site.ts.marking = true
     let out = edit_blocks_beside(body, notes, raw, p.site.ts)
@@ -290,7 +280,6 @@ priv fn edit_doc(mut p: Preview, kind: DocKind, path: str) -> Reply needs { std.
     saw_text(mut p.history, path, src, history_now())
     let m = doc_value(mut p, kind, path, src)?
     tell_translations(p, path, mut m)
-    m.insert("about", Value.Str(said_about(p, path)))
     tell_history(mut p, mut m)
     json_reply(200u16, m)
 }
@@ -504,7 +493,6 @@ priv fn save_doc(mut p: Preview, path: str, input: Value) -> Reply needs { std.s
     m.insert("url", Value.Str(site_doc_url(p, path)))
     m.insert("error", if p.error is .Some(e) { Value.Str(e.clone()) } else { .Null })
     tell_translations(p, path, mut m)
-    m.insert("about", Value.Str(said_about(p, path)))
     tell_history(mut p, mut m)
     json_reply(200u16, m)
 }

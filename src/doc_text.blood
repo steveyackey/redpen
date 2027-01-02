@@ -145,7 +145,11 @@ priv fn render_whole(mut p: Preview, at: SiteJob, rel: str, marked: Option<str> 
             // The editor brings its own text, also while the file is broken.
             TemplateError { message, line } => if marked is .Some(_) { d.clone() } else { fail TemplateError { message: message, line: line } },
         }
-        if marked is .Some(text) { whole.html = text.clone() }
+        if marked is .Some(text) {
+            // Whether a `<` of the excerpt is text shows only in the text that goes now. An excerpt of its own is taken as it is.
+            if whole.excerpt.contains("<") && !meta_description(whole).is_empty() { whole.extra = map_value_put(whole.extra, "excerpt", Value.Str(whole.excerpt.clone())) }
+            whole.html = text.clone()
+        }
         kept = if at.at == 0u64 { swap_shown(mut p.site, at.job, whole) } else { swap_shown(mut p.site.languages[at.at - 1u64], at.job, whole) }
     }
     let template = if at.job is .Home { home_template(site_of(p.site, at)) } else if at.job is .Page(_) && shown is .Some(d) && value_bool_or(d.extra, "list_posts", false) { d.template.clone() } else { "" }
