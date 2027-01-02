@@ -14,8 +14,10 @@ export async function git(request, env) {
   // Whoever has no token needs none of this: public files are at an address of GitHub that every page may read.
   if (!key) return refuse(401, 'Sign in first.');
   headers.Authorization = 'Basic ' + btoa('x-access-token:' + key);
+  // In one piece, because it may have to be sent again.
+  const body = await request.arrayBuffer();
   let answer;
-  try { answer = await fetch(`${env.GITHUB ?? 'https://github.com'}/${repo}.git/git-upload-pack`, { method: 'POST', headers, body: request.body, duplex: 'half', redirect: 'manual' }); } catch { return refuse(502, 'GitHub does not answer.'); }
+  try { answer = await fetch(`${env.GITHUB ?? 'https://github.com'}/${repo}.git/git-upload-pack`, { method: 'POST', headers, body, redirect: 'manual' }); } catch { return refuse(502, 'GitHub does not answer.'); }
   if (answer.status >= 300 && answer.status < 400) return refuse(502, 'The repository has another name or owner now. Open it by that one.');
   const wait = answer.headers.get('Retry-After');
   return new Response(answer.body, { status: answer.status, headers: { ...wait && { 'Retry-After': wait }, 'Content-Type': 'application/x-git-upload-pack-result', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store, no-transform', 'X-Redpen-Git': 'github' } });

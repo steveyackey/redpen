@@ -28,7 +28,14 @@ The Worker also passes files on, from GitHub to the browser. GitHub's API gives 
 a minute, so a site with 2,000 posts would not open. Git gives them all in one answer, and GitHub lets no web page speak
 Git with it. So the editor asks the Worker, which hands GitHub's answer on while it comes in and keeps none of it. The
 access token goes along, so this is only for who is signed in, and it can only read. 1,000 files take about 2 ms of
-computing (measured in Cloudflare's runtime on a computer), and the free plan allows 10 ms. Publishing goes straight to GitHub's API. Without the Worker, files are asked for one by one, up to 600 of them when somebody is signed in, so that GitHub does not stop answering.
+computing (measured in Cloudflare's runtime on a computer), and the free plan allows 10 ms. Publishing goes straight to GitHub's API.
+
+Workers share their outgoing addresses with everybody else's, and GitHub refuses some of those with the status 429,
+whatever the person did. That is the likely reason why signing in and large sites failed on 2027-01-02. So the Worker asks up to twice more
+through Cloudflare’s cache, which others saw leave from other addresses. When that does not help, or there is no Worker, the browser asks
+GitHub's GraphQL API itself, for 100 files at once. What that can't give, such as a file that is no text, is asked for
+one by one, up to 600 files. With more, the person reads what GitHub said. Who is not signed in gets every file one by
+one.
 
 To put it online, run the workflow "web editor" on `main`. It needs, once:
 

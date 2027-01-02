@@ -109,7 +109,7 @@ pub fn on_resume(mut w: Wait, move answer: web.worker.Outcome) -> web.worker.Ste
 /// GitHub gave no tokens and no reason that we know. `status` is what it answered, and 0 when nothing whole came in time.
 priv fn lost(login: bool, status: u16) -> web.worker.Step {
     if login { return .reply(back("lost&why=$status")) }
-    let why = if status == 0u16 { "GitHub does not answer." } else if status == 429u16 { "GitHub gets too many requests now. Try again in a few minutes." } else if status < 300u16 { "GitHub gave an answer that redpen does not understand." } else { "GitHub answered with error $status." }
+    let why = if status == 0u16 { "GitHub does not answer." } else if status == 429u16 { "GitHub refuses the editor's server for a moment. Try again in a minute." } else if status < 300u16 { "GitHub gave an answer that redpen does not understand." } else { "GitHub answered with error $status." }
     no(502u16, why).1
 }
 
