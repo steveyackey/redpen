@@ -2,7 +2,7 @@
 namespace redpen
 
 /// Fields the app has its own controls for.
-const EDIT_KNOWN_FIELDS: str = " title description summary date updated draft publish_at tags tag categories series series_order slug order aliases toc template layout url permalink raw_html search hidden section_title section_order section_icon section_hint section_group sidebar sidebar_label nav_title excerpt image author "
+const EDIT_KNOWN_FIELDS: str = " title description summary date updated draft publish_at tags tag categories series series_order slug order aliases toc template layout url permalink raw_html search hidden section_title section_order section_icon section_hint section_group sidebar sidebar_label nav_title excerpt image author seo_title "
 /// Suggestions kept per field; past that it is free text.
 const EDIT_MAX_VALUES: u64 = 200
 
@@ -52,7 +52,7 @@ priv fn field_catalog(p: Preview) -> Value {
                     _ => "text",
                 }
                 if kind == "list" || !kinds.contains(key) { kinds.insert(key.clone(), kind.clone()) }
-                if key == "title" || key == "description" || key == "summary" || key == "excerpt" || key == "date" || key == "aliases" || key == "slug" { continue }
+                if key == "title" || key == "description" || key == "summary" || key == "excerpt" || key == "seo_title" || key == "date" || key == "aliases" || key == "slug" { continue }
                 let seen = counts.remove(key) ?? Map.new()
                 for name in label_values(v) {
                     if name.len() <= 80u64 && (seen.contains(name) || seen.len() < EDIT_MAX_VALUES) { seen.insert(name.clone(), (seen.lookup(name) ?? 0u64) + 1u64) }

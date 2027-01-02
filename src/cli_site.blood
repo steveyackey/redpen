@@ -355,6 +355,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.s
         }
         for i in 0u64..later.len() { warnings.append_move(later_links(root, later[i], files, broken)) }
         warnings.append_move(tag_path_warnings(root, cfg, ts)?)
+        warnings.append_move(seo_title_warnings(cfg, content.every()))
         warnings.append_move(html_page_warnings(root, cfg))
         warnings.append_move(version_warnings(site))
         warnings.append_move(language_warnings(root, site))
@@ -392,6 +393,7 @@ priv fn config_warnings(cfg: SiteConfig) -> Vec<AuditWarning> {
     let out: Vec<AuditWarning> = Vec.new()
     if base_url_problem(cfg.base_url) is .Some(why) { out.push(AuditWarning { message: why.clone(), pages: ["site.yaml"] }) }
     for entry in cfg.allowed_scripts { if allowed_script_problem(entry) is .Some(why) { out.push(AuditWarning { message: why.clone(), pages: ["site.yaml"] }) } }
+    for why in profile_problems(cfg) { out.push(AuditWarning { message: why.clone(), pages: ["site.yaml"] }) }
     for why in theme_problems(cfg.raw) { out.push(AuditWarning { message: why.clone(), pages: ["site.yaml"] }) }
     out
 }

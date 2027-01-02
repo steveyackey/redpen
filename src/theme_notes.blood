@@ -72,6 +72,10 @@ const THEME_NOTES: str = r#"
 0.35.0 static/style.css templates/partials/styles.html | Footnotes have small numbers, and the notes stand below a line at the end of the page.
 0.37.0 templates/partials/docs-sidebar.html | The menu shows the method of each endpoint, such as GET, when a docs page shows an API.
 0.39.0 templates/doc.html | A link to edit the page, on sites with `edit_url`.
+- templates/base.html | A page without a description gives search engines its first sentences instead of the description of the site. `seo_title` and `organization` are in the data for them.
+- templates/doc.html | A page without a description gives search engines its first sentences, and the authors of a page are in the data for them.
+- templates/partials/json-organization.html | The data about the company or project behind the site, on sites with `organization`.
+- templates/partials/json-authors.html | The data about the authors of a page, with their profiles elsewhere.
 "#
 
 /// The notes about `path` in `release`.

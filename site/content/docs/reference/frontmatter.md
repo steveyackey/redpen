@@ -21,7 +21,8 @@ Frontmatter is the YAML block at the top of a Markdown file. It is parsed into a
 | Field | Type | Default | Scope | Notes |
 | --- | --- | --- | --- | --- |
 | `title` | string | Title Case of filename | all | Page heading, `<title>`, feeds, listings, llms. `hello-world.md` becomes "Hello World" |
-| `description` | string | `""` | all | One-sentence summary for meta description, cards, feeds, llms, search, and excerpts |
+| `seo_title` | string | none | all | The whole `<title>` of the page, where search results should say something else than `title`. See [A title for search results](../guides/seo-and-agents.md#a-title-for-search-results). New in 0.41 |
+| `description` | string | `""` | all | One-sentence summary for meta description, cards, feeds, llms, search, and excerpts. Without it, the meta description is the excerpt |
 | `summary` | string | none | all | Alias for `description` when `description` is empty |
 | `date` | date string | `""` | all (posts sort) | Quote ISO dates. Posts sort newest first by date, then slug |
 | `updated` | date string | `""` | all | Normalized to ISO as `page.updated`; drives `article:modified_time` and JSON-LD `dateModified` |
