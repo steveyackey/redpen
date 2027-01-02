@@ -82,10 +82,13 @@ try {
   await click(fresh);
   await sleep(300);
   expect("New on an empty page stays there", files(), [...there, "posts/untitled.md"].sort());
+  // The list takes its time, and Back is quicker.
+  await run('window.realFetch = window.fetch; window.fetch = async (url, options) => { const answer = await realFetch(url, options); if (/api\\/site/.test(url)) await new Promise((done) => setTimeout(done, 400)); return answer; }');
   await click(row("Quick idea"));
   await soon("the empty page is gone", () => JSON.stringify(files()) === JSON.stringify(there));
   await run("history.back()");
   await until("Back to an empty page that is gone leads to the start page", 'return !document.querySelector("#welcome").hidden && !document.querySelector("#toasts").textContent.includes("not")');
+  await run("window.fetch = realFetch");
   expect("nothing went to the trash", await run('return document.querySelector("#trash").hidden'), true);
 
   // ---- Something in it, and no title -------------------------------------------------
@@ -244,6 +247,26 @@ try {
   await soon("the text after it", () => body("posts/slow-answer.md") === "Goes on");
   expect("nothing says that the file is gone", await run('return document.querySelector("#notice").hidden'), true);
   await works();
+
+  // ---- Two titles ------------------------------------------------------------------------------
+  await start("Post");
+  await until("an empty page", inTitle);
+  await type("Mine");
+  await soon("the title", () => title("posts/untitled.md") === "Mine");
+  await until("it is saved", 'return document.querySelector("#status").textContent === "Saved"');
+  await slow("save", 400);
+  await type(" too");
+  await sleep(50);
+  fs.writeFileSync(path.join(site, "content/posts/untitled.md"), read("posts/untitled.md").replace("Mine", "Theirs"));
+  await until("the question which one counts", 'return !document.querySelector("#notice").hidden');
+  await publish();
+  await sleep(600);
+  expect("it does not go online before the answer", [/^draft: true$/m.test(read("posts/untitled.md")), await run('return document.querySelector("#publish").textContent')], [true, "Publish"]);
+  await works();
+  await click('document.querySelector("#notice button")');
+  await soon("the name after the answer", () => files().includes("posts/mine-too.md") || files().includes("posts/theirs.md"));
+  await settled("content/posts/" + files().map((file) => path.basename(file)).find((file) => /^(mine-too|theirs)/.test(file)));
+  await run(inFrame('const p = page.querySelector("[data-rp-root]"); document.querySelector("#page").contentWindow.focus(); p.focus()'));
 
   // ---- The page before can't be saved --------------------------------------------------------
   await broken("save");

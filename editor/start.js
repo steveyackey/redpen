@@ -143,7 +143,7 @@ class FreshPage {
 
   /** Whether nothing is in it. A title that was written and deleted takes its line along. */
   untouched() {
-    const rest = (source) => source.replace(/^(title|description):.*\n/gm, '').trim();
+    const rest = (source) => source.replace(/^(title|description): *(""|'')? *\n/gm, '').trim();
     return this.isOpen() && !writtenTitle(app.doc) && rest(app.doc.source) === rest(this.source) && !app.pending();
   }
 
@@ -172,10 +172,12 @@ const freshPages = {
   /** Nobody notices, except in the address: the page stays as it is, with its caret. */
   async giveName(again, tries = 3) {
     const { fresh } = this;
-    if (!fresh?.isOpen() || this.conflict || this.blocked) return true;
+    if (!fresh?.isOpen()) return true;
     const { doc } = this;
     const title = writtenTitle(doc);
     if (!title || title === fresh.named || !again && title === fresh.failed) return true;
+    // Which title counts is not known yet.
+    if (this.conflict || this.blocked) return false;
     try {
       if (!await this.save()) return false;
       if (this.doc !== doc || this.fresh !== fresh) return true;
@@ -235,12 +237,18 @@ const freshPages = {
     if (!this.fresh?.isOpen()) this.fresh = null;
     if (!left) return;
     const { path, hash } = left;
+    // Back doesn't lead there from now on, also while the server is at work.
+    this.gone.add(path);
+    this.site.docs = this.site.docs.filter((doc) => doc.path !== path);
     try {
       const { gone } = await api('discard', { path, base: hash });
-      if (!gone) return;
-      this.gone.add(path);
+      if (!gone) this.gone.delete(path);
       await this.loadSite();
-    } catch { /* It is an empty draft in the list, like any other. */ }
+    } catch {
+      // It is an empty draft in the list, like any other.
+      this.gone.delete(path);
+      await this.loadSite().catch(() => {});
+    }
   },
 
   /** Before others see the page, it has a title, and its file the name for good. Returns whether it can go on. */
@@ -252,6 +260,10 @@ const freshPages = {
       return false;
     }
     this.takeUp();
+    if (this.conflict && this.fresh?.isOpen()) {
+      toast('Choose between the two versions first.');
+      return false;
+    }
     return await this.nameFile() && this.doc?.path === (this.fresh?.path ?? doc.path);
   },
 };
