@@ -285,6 +285,9 @@ const app = {
     const { path } = this.doc;
     let there;
     try { there = await request('doc?path=' + encodeURIComponent(path)); } catch (error) {
+      // The file may have got its name since this was asked.
+      while (saving) await saving;
+      if (error.status === 404 && this.doc && this.doc.path !== path && this.fresh?.isOpen()) return this.refresh();
       if (error.status === 404 && this.doc?.path === path) this.showConflict(true);
       if (error.status === 403 && this.doc?.path === path) this.showOut();
       // Without an answer nobody knows how the page is now, so this is asked again.
@@ -894,6 +897,7 @@ const app = {
       }
       if (this.doc === doc) { this.refreshPage(); this.drawChanges(); if (this.mode === 'visual') drawNotes(); }
       if (!fields.length && change.source === undefined) this.findBroken();
+      this.takeUp();
       setTimeout(() => this.titleLeft());
       if (!this.heading && this.mode === 'visual' && !this.dirty) setTimeout(() => this.followHeading());
       return !this.dirty;
@@ -2037,7 +2041,7 @@ for (const type of ['focusin', 'change']) $('details').addEventListener(type, ({
 const tell = (field) => { if (field === entered.field && field.isConnected && !field.stored && field.value !== entered.value) field.dispatchEvent(new Event('change', { bubbles: true })); };
 $('details').addEventListener('focusout', ({ target }) => tell(target));
 $('details').addEventListener('keydown', ({ key, keyCode, target, isComposing }) => { if (key === 'Enter' && target.matches('input') && !isComposing && keyCode !== 229) setTimeout(tell, 0, target); });
-for (const type of ['focusout', 'change']) $('details').addEventListener(type, () => setTimeout(() => app.left()));
+for (const type of ['focusout', 'change']) $('details').addEventListener(type, () => setTimeout(() => { app.left(); app.titleLeft(); }));
 $('filter').onkeydown = (event) => {
   if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); stops().find((one) => one.matches('a, input, .missing'))?.[event.key === 'Enter' ? 'click' : 'focus'](); }
   if (event.key === 'Escape') { event.target.value = ''; drawTree(); showInList(); }
@@ -2100,7 +2104,7 @@ addEventListener('hashchange', () => {
   const listing = listingAt(location.hash) ?? endpointAt(location.hash);
   if (listing) { if (innerWidth <= 760) document.body.classList.add('no-sidebar'); return void app.close(listing); }
   // A page that was left empty is no longer there.
-  const path = app.gone.has(addressed()) ? '' : addressed();
+  const path = app.gone.has(addressed()) && !app.site.docs.some((doc) => doc.path === addressed()) ? '' : addressed();
   if (!path) { if (app.doc || app.opening || app.listing || app.endpoint) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
 });
 addEventListener('resize', () => { hideTools(); placeHandle(); });

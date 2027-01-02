@@ -13,25 +13,45 @@ priv fn is_numbered(path: str, name: str) -> bool {
     true
 }
 
+/// Whether a page can be made at `path` without taking the place of another one: its file, its address, or its
+/// counterpart in another language. `text` is what it will say, and `leaving` the file that it has now.
+priv fn is_unused(p: Preview, path: str, text: str, leaving: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !is_free_everywhere(p, path)? || original_path(p, path).is_some() { return false }
+    html_twin(p.root, p.cfg, path).is_none() && new_address_taken(p, path, text, [leaving.clone()]).is_none()
+}
+
+/// The name for a page without a title in `dir`.
+priv fn untitled_name(p: Preview, dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let name = UNTITLED.clone()
+    let n: u64 = 2u64
+    while !is_unused(p, "$dir/$name.md", "---\ndraft: true\n---\n", "")? {
+        name = "$UNTITLED-$n"
+        n += 1u64
+    }
+    name
+}
+
 /// Name the file of a draft after its title. A name that is taken gets a number, so nothing is ever replaced. A page
 /// that is online, has an address of its own, or is in several languages keeps its name, because others count on it.
-priv fn name_page(mut p: Preview, path: str) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+priv fn name_page(mut p: Preview, path: str, input: Value) -> Reply needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let same: Map<str, Value> = Map.new()
     same.insert("path", Value.Str(path.clone()))
     if !std.sys.Fs.exists("${p.root}/$path")? { return edit_error(404u16, "$path is no longer there.") }
     let text = std.sys.Fs.read_text("${p.root}/$path")?
+    if source_hash(text) != value_str_or(input, "base", "") { return edit_error(409u16, "It changed outside the editor.") }
     let data = try { split_frontmatter(text)?.data } catch { yaml.Error { .. } => return json_reply(200u16, same) }
     let name = slugify(fm_str(data, ["title"], ""))
     let fixed = !value_bool_or(data, "draft", false) || !fm_str(data, ["slug", "url", "permalink"], "").is_empty()
-    if fixed || name.is_empty() || !path.ends_with(".md") || file_stem(path) == "index" || is_numbered(path, name) { return json_reply(200u16, same) }
+    if fixed || name.is_empty() || !path.ends_with(".md") || file_stem(path) == "index" { return json_reply(200u16, same) }
     if original_path(p, path).is_some() || !translated_paths(p, path).is_empty() { return json_reply(200u16, same) }
     if safe_rel_path("$name.md") is .None { return json_reply(200u16, same) }
     let dir = parent_rel(path)
     let n: u64 = 1u64
     loop {
         let to = if n == 1u64 { "$dir/$name.md" } else { "$dir/$name-$n.md" }
-        let taken = std.sys.Fs.exists("${p.root}/$to")? || html_twin(p.root, p.cfg, to).is_some() || !translated_paths(p, to).is_empty() || new_address_taken(p, to, text, [path.clone()]).is_some()
-        if !taken { return relocate(mut p, path, to, .None)? }
+        // It has the best name there is.
+        if to == path { return json_reply(200u16, same) }
+        if is_unused(p, to, text, path)? { return relocate(mut p, path, to, .None)? }
         n += 1u64
     }
 }

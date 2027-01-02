@@ -1,8 +1,11 @@
 // Starting a page: New opens an empty draft at once, with the caret in its title. The file gets its name from the title
 // when that is written, and goes away again when nothing was.
 
-/** A page that has no title yet, and a file name that says so. */
-const isUntitled = (doc) => !!doc && !String(doc.fields.title ?? '').trim() && /(^|\/)untitled(-\d+)?\.md$/.test(doc.path);
+const writtenTitle = (doc) => String(doc.fields.title ?? '').trim();
+/** Whether the file of a page waits for a title to be called after. */
+const isNameless = (doc) => /(^|\/)untitled(-\d+)?\.md$/.test(doc.path);
+/** A page that was started without a title, and has none. Drafts from elsewhere may do without one. */
+const isUntitled = (doc) => !!doc && !writtenTitle(doc) && (isNameless(doc) || !!app.fresh?.isOpen());
 
 const KINDS = { post: 'Post', page: 'Page', doc: 'Doc' };
 
@@ -72,30 +75,45 @@ function typeAhead() {
   document.body.append(field);
   field.focus({ preventScroll: true });
   return {
+    focus: () => field.focus({ preventScroll: true }),
     ready: async () => { while (composing) await composing; },
     end: () => { const all = [...lines, field.value]; return all.some(Boolean) || all.length > 1 ? all : []; },
+    /** All that was typed, once somebody stops: nobody looks up at the first word of a message. */
+    async whole() {
+      for (let before = ''; ;) {
+        const text = [...lines, field.value].join(' ').trim();
+        if (text === before) return text;
+        before = text;
+        await new Promise((done) => setTimeout(done, 700));
+      }
+    },
     remove: () => field.remove(),
   };
 }
 
-let starting = false;
+/** The field of `typeAhead` while a page is on its way, or null. */
+let starting = null;
 
 /** Start a page and write its title. In the docs it goes into `section`, or beside the page that is open. */
 async function startPage(kind = kindOfNew(), section = app.site.docs.find((doc) => doc.path === app.doc?.path)?.section ?? '') {
-  if (starting) return;
+  // A double click: the button has the keyboard now, and what is typed next belongs in the title.
+  if (starting) return starting.focus();
   // The page that is open is such a page already.
   if (app.fresh?.untouched() && app.doc.kind === kind && (kind !== 'doc' || docsIn(section).some((doc) => doc.path === app.doc.path))) {
     if (innerWidth <= 760) document.body.classList.add('no-sidebar');
     return writeTitle();
   }
-  starting = true;
-  const ahead = typeAhead();
+  const ahead = starting = typeAhead();
+  const typed = async () => { const text = await ahead.whole(); return text && ' You typed: ' + text; };
   try {
     const { path } = await api('new', { kind, title: '', untitled: true, today: today(), section: kind === 'doc' ? section : '' });
+    app.gone.delete(path);
     await app.loadSite();
     await app.open(path);
     // The page before could not be saved, or somebody went elsewhere meanwhile.
     if (app.doc?.path !== path) {
+      const text = await typed();
+      if (app.dirty || text) toast('No page was made.' + (app.dirty ? ' The one that is open is not saved yet.' : '') + text);
       await api('discard', { path, base: await hashOf(path) });
       await app.loadSite();
       return;
@@ -104,55 +122,66 @@ async function startPage(kind = kindOfNew(), section = app.site.docs.find((doc) 
     await ahead.ready();
     writeTitle(ahead.end());
   } catch (error) {
-    const typed = ahead.end().join(' ');
-    toast('No page was made. ' + error.message + (typed ? ' You typed: ' + typed : ''));
+    toast('No page was made. ' + error.message + await typed());
   } finally {
-    starting = false;
+    starting = null;
     ahead.remove();
   }
 }
 
 const hashOf = async (path) => (await request('doc?path=' + encodeURIComponent(path))).hash;
 
-/** The page that was started last, for as long as its file follows the title. */
+/** The page that is open, for as long as its file follows the title. */
 class FreshPage {
-  constructor(doc) {
+  /** `source` is what an empty one has. */
+  constructor(doc, source = doc.source) {
     this.path = doc.path;
-    this.source = doc.source;
-    /** The title that the file is called after. */
-    this.named = '';
+    this.source = source;
+    /** The title that the file is called after, and the one that it could not be called after. */
+    this.named = this.failed = '';
   }
 
-  /** Whether nothing was written in it. */
-  untouched() { return this.isOpen() && app.doc.source === this.source && !app.pending(); }
+  /** Whether nothing is in it. A title that was written and deleted takes its line along. */
+  untouched() {
+    const rest = (source) => source.replace(/^(title|description):.*\n/gm, '').trim();
+    return this.isOpen() && !writtenTitle(app.doc) && rest(app.doc.source) === rest(this.source) && !app.pending();
+  }
 
   isOpen() { return app.doc?.path === this.path; }
 }
 
 /** The part of `app` about the page that was started last. */
 const freshPages = {
-  /** The page that was started here, or null. */
+  /** The page whose file follows its title, or null. */
   fresh: null,
   /** Files that went away again, which the Back button may still lead to. */
   gone: new Set(),
 
-  /** Ends when the file has its name, also where another call, such as that of a title that was just left, began it. */
-  nameFile() { return this.naming = this.naming.then(() => this.giveName()); },
-  naming: Promise.resolve(),
+  /** A draft that waits for a title since an earlier visit gets its name too, once somebody writes in it. */
+  takeUp() {
+    if (this.doc && this.doc.fields.draft && isNameless(this.doc) && !this.fresh?.isOpen()) this.fresh = new FreshPage(this.doc, '');
+  },
 
-  /** Call the file after the title. Nobody notices, except in the address: the page stays as it is, with its caret. */
-  async giveName() {
+  /**
+   * Call the file after the title. Ends when it has its name, also where another call, such as that of a title that was
+   * just left, began it. Returns whether nothing went wrong. What failed is tried again only with `again`.
+   */
+  nameFile(again = true) { return this.naming = this.naming.then(() => this.giveName(again)); },
+  naming: Promise.resolve(true),
+
+  /** Nobody notices, except in the address: the page stays as it is, with its caret. */
+  async giveName(again, tries = 3) {
     const { fresh } = this;
-    if (!fresh?.isOpen() || this.conflict || this.blocked) return;
+    if (!fresh?.isOpen() || this.conflict || this.blocked) return true;
     const { doc } = this;
-    const title = String(doc.fields.title ?? '').trim();
-    if (!title || title === fresh.named) return;
+    const title = writtenTitle(doc);
+    if (!title || title === fresh.named || !again && title === fresh.failed) return true;
     try {
-      if (!await this.save() || this.doc !== doc || this.fresh !== fresh) return;
-      fresh.named = title;
+      if (!await this.save()) return false;
+      if (this.doc !== doc || this.fresh !== fresh) return true;
       const { path } = doc;
       await this.writing(async () => {
-        const done = await api('name', { path });
+        const done = await api('name', { path, base: doc.hash });
         const own = done.files?.find((file) => file.was === path);
         if (own) {
           fresh.path = own.path;
@@ -161,16 +190,26 @@ const freshPages = {
         }
         return { hash: doc.hash };
       });
-      if (this.doc !== doc || doc.path === path) return;
+      fresh.named = title;
+      fresh.failed = '';
+      if (this.doc !== doc || doc.path === path) return true;
       this.address();
       this.status();
       await this.loadSite();
-      if (this.doc !== doc) return;
+      if (this.doc !== doc) return true;
       drawBar();
       if (!$('details').contains(document.activeElement)) drawDetails();
       this.refreshPage();
+      return true;
     } catch (error) {
-      toast('The file keeps its old name. ' + error.message);
+      // Somebody else wrote in the file. Their text has to be on the page first.
+      if (error.status === 409 && tries) {
+        try { await this.refresh(); return this.giveName(again, tries - 1); } catch { /* The next lines say what is wrong. */ }
+      }
+      fresh.failed = title;
+      // With the name it has, a page is only hard to find again.
+      toast('The file is not called after its title yet. ' + error.message);
+      return false;
     }
   },
 
@@ -180,7 +219,7 @@ const freshPages = {
   titleLeft() {
     const field = titlePlace();
     const inTitle = app.mode === 'markdown' ? document.activeElement === $('source') : field && page.activeElement === field && document.activeElement === frame || document.activeElement?.closest?.('[data-field="title"]');
-    if (!inTitle && (app.autosave || !app.dirty)) app.nameFile();
+    if (!inTitle && (app.autosave || !app.dirty)) app.nameFile(false);
   },
 
   /** Another page comes. A page that nobody wrote in goes, and any other one is done with its name. */
@@ -204,7 +243,7 @@ const freshPages = {
     } catch { /* It is an empty draft in the list, like any other. */ }
   },
 
-  /** Before others see the page, it has a title, and its file the name for good. Returns whether the same page can go on. */
+  /** Before others see the page, it has a title, and its file the name for good. Returns whether it can go on. */
   async readyForOthers() {
     const { doc } = this;
     if (isUntitled(doc)) {
@@ -212,8 +251,8 @@ const freshPages = {
       writeTitle();
       return false;
     }
-    await this.nameFile();
-    return this.doc?.path === doc.path;
+    this.takeUp();
+    return await this.nameFile() && this.doc?.path === (this.fresh?.path ?? doc.path);
   },
 };
 

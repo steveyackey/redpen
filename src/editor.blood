@@ -514,7 +514,13 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
     let section = value_str_or(input, "section", "")
     if !p.language.is_empty() && kind != "post" && kind != "page" { return edit_error(403u16, "Docs start in ${language_label(p.cfg, "")}. Write the page there, and then translate it.") }
     if kind == "doc" && !section_ok(p, section) { return edit_error(403u16, "Not a section of the docs.") }
-    let opts = NewDocOptions { draft: true, description: "", tags: Vec.new(), section: section, order: .None, date: date, name: UNTITLED }
+    let name = ""
+    if title.is_empty() {
+        let doc_kind: DocKind = if kind == "post" { .Post } else if kind == "doc" { .Doc } else { .Page }
+        let dir = place_dir(p.cfg, DocPlace { kind: doc_kind, version: if kind == "doc" { p.docs_version.clone() } else { "" }, lang: p.language.clone() })
+        name = untitled_name(p, if kind == "doc" && !section.is_empty() { "$dir/$section" } else { dir })?
+    }
+    let opts = NewDocOptions { draft: true, description: "", tags: Vec.new(), section: section, order: .None, date: date, name: name }
     let made = if kind == "section" { create_section(p.root, title, opts, p.docs_version) } else { create_document_with(p.root, kind, title, opts, p.docs_version, p.language) }
     let doc = match move made {
         .Ok(d) => d,
@@ -747,7 +753,7 @@ priv fn editor_route(mut p: Preview, r: EditRequest) -> Reply needs { std.sys.Fs
     if action == "headings" { return follow_renamed(mut p, path, input)? }
     if action == "move" { return relocate(mut p, path, value_str_or(input, "to", ""), .None)? }
     if action == "address" { return relocate(mut p, path, path, .Some(value_str_or(input, "slug", "")))? }
-    if action == "name" { return name_page(mut p, path)? }
+    if action == "name" { return name_page(mut p, path, input)? }
     if action == "discard" { return discard_page(mut p, path, input)? }
     if action == "translate" { return translate_page(mut p, path)? }
     if action == "trash" { return trash_docs(mut p, [path], value_bool_or(input, "along", false))? }

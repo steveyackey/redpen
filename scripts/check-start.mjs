@@ -126,6 +126,136 @@ try {
   await soon("the doc is in the same section", () => files().includes(made));
   await settled("content/" + made);
 
+  // ---- A second click, before the page is there ---------------------------------------
+  const slow = (action, ms, after = 0) => run(`window.realFetch ??= window.fetch; window.fetch = async (url, options) => { const held = new RegExp("api/${action}").test(url); if (held) await new Promise((done) => setTimeout(done, ${ms})); const answer = await realFetch(url, options); if (held) await new Promise((done) => setTimeout(done, ${after})); return answer; }`);
+  const broken = (action) => run(`window.realFetch ??= window.fetch; window.fetch = (url, options) => new RegExp("api/${action}").test(url) ? Promise.resolve(new Response(JSON.stringify({ error: "The disk is full." }), { status: 500 })) : realFetch(url, options)`);
+  const works = () => run("window.fetch = realFetch");
+  const titleEnd = () => run(inFrame('const t = page.querySelector("[data-rp-field=title]"); document.querySelector("#page").contentWindow.focus(); t.focus(); page.getSelection().selectAllChildren(t); page.getSelection().collapseToEnd()'));
+  const home = async () => { await run('location.hash = ""'); await until("the start page", 'return !document.querySelector("#welcome").hidden'); };
+  const publish = () => click('document.querySelector("#publish")');
+  await slow("new", 600);
+  await start("Post");
+  await click(fresh);
+  await type("Clicked twice");
+  await enter();
+  await soon("what is typed after a second click", () => files().includes("posts/clicked-twice.md"));
+  await works();
+
+  // ---- A thought now, and its title later ----------------------------------------------
+  await home();
+  await start("Post");
+  await until("an empty page", inTitle);
+  await home();
+  await soon("it is gone", () => !files().some((file) => file.includes("untitled")));
+  await start("Post");
+  await until("the same name again", inTitle);
+  await enter();
+  await type("Later more");
+  await soon("the thought", () => body("posts/untitled.md") === "Later more");
+  await home();
+  // The frame still has the page from before, which had the same name.
+  await run('document.querySelector("#page").contentWindow.before = true');
+  await click(row("Untitled"));
+  await until("the page again", 'return !document.querySelector("#page").contentWindow.before');
+  await settled("content/posts/untitled.md");
+  await broken("name");
+  await titleEnd();
+  await type("Named later");
+  await enter();
+  await until("why it has no name yet", 'return document.querySelector("#toasts").textContent.includes("The disk is full.")');
+  await publish();
+  await sleep(500);
+  expect("it does not go online as “untitled”", [files().includes("posts/untitled.md"), /^draft: true$/m.test(read("posts/untitled.md"))], [true, true]);
+  await works();
+  await publish();
+  await soon("it goes online under its title", () => /^draft: false$/m.test(read("posts/named-later.md")) || !/^draft:/m.test(read("posts/named-later.md")));
+
+  // ---- No title any more ---------------------------------------------------------------
+  await start("Post");
+  await until("an empty page", inTitle);
+  await type("Tea");
+  await enter();
+  await type("Green");
+  await soon("its name", () => files().includes("posts/tea.md") && body("posts/tea.md") === "Green");
+  await run(inFrame('const t = page.querySelector("[data-rp-field=title]"); document.querySelector("#page").contentWindow.focus(); t.focus(); page.getSelection().selectAllChildren(t)'));
+  await press("Backspace", "Backspace", 8);
+  await soon("the title is gone", () => !title("posts/tea.md"));
+  await publish();
+  await until("Publish asks for it", inTitle);
+  expect("it is still a draft", /^draft: true$/m.test(read("posts/tea.md")), true);
+  await type("Tea");
+  await enter();
+  await soon("the title is back", () => title("posts/tea.md") === "Tea");
+
+  // ---- Written and deleted ---------------------------------------------------------------
+  await start("Post");
+  await until("an empty page", inTitle);
+  await type("ab");
+  await soon("the title", () => title("posts/untitled.md") === "ab");
+  for (let i = 0; i < 2; i++) await press("Backspace", "Backspace", 8);
+  await soon("no title", () => !title("posts/untitled.md"));
+  await home();
+  await soon("an emptied page goes too", () => !files().includes("posts/untitled.md"));
+
+  // ---- The title in the details ------------------------------------------------------------
+  await start("Post");
+  await until("an empty page", inTitle);
+  await run('document.body.classList.remove("no-details")');
+  await click('document.querySelector("#details [data-field=title] input")');
+  await type("From the side");
+  await soon("the title", () => title("posts/untitled.md") === "From the side");
+  await press("Tab", "Tab", 9);
+  await soon("the name", () => files().includes("posts/from-the-side.md"));
+
+  // ---- Somebody else writes in the file --------------------------------------------------
+  for (const [name, wait] of [["Race", 0], ["Mid", 300]]) {
+    await start("Post");
+    await until("an empty page", inTitle);
+    await type(name);
+    await soon("the title", () => title("posts/untitled.md") === name);
+    await until("it is saved", 'return document.querySelector("#status").textContent === "Saved"');
+    if (wait) await slow("name", wait);
+    if (wait) { await enter(); await sleep(50); }
+    fs.appendFileSync(path.join(site, "content/posts/untitled.md"), "\nFrom an agent.\n");
+    if (!wait) await enter();
+    const file = `posts/${name.toLowerCase()}.md`;
+    await soon("its name", () => files().includes(file));
+    await until("the text of the other one is on the page", inFrame('return page.querySelector("[data-rp-root]")?.innerText.includes("From an agent.")'));
+    if (wait) await works();
+    await run(inFrame('const p = [...page.querySelectorAll("[data-rp-root] p")].at(-1); document.querySelector("#page").contentWindow.focus(); page.querySelector("[data-rp-root]").focus(); page.getSelection().selectAllChildren(p); page.getSelection().collapseToEnd()'));
+    await type(" And me.");
+    await soon("both texts", () => /^From an agent\.\s+And me\.$/.test(body(file)));
+  }
+
+  // ---- Another file changes while the name is on its way ------------------------------------
+  await start("Post");
+  await until("an empty page", inTitle);
+  await type("Slow answer");
+  await soon("the title", () => title("posts/untitled.md") === "Slow answer");
+  await until("it is saved", 'return document.querySelector("#status").textContent === "Saved"');
+  await sleep(500);
+  // The editor looks at the list first and then at the page. In between, the file gets its name.
+  await run('window.realFetch ??= window.fetch; window.asked = false; window.fetch = async (url, options) => { const answer = await realFetch(url, options); if (/api\\/site/.test(url)) { asked = true; await new Promise((done) => setTimeout(done, 600)); } if (/api\\/name/.test(url)) await new Promise((done) => setTimeout(done, 1500)); return answer; }');
+  fs.appendFileSync(path.join(site, "content/posts/hello-world.md"), "\nMore.\n");
+  await until("the editor looks at the list", "return window.asked");
+  await enter();
+  await soon("its name", () => files().includes("posts/slow-answer.md"));
+  await type("Goes on");
+  await soon("the text after it", () => body("posts/slow-answer.md") === "Goes on");
+  expect("nothing says that the file is gone", await run('return document.querySelector("#notice").hidden'), true);
+  await works();
+
+  // ---- The page before can't be saved --------------------------------------------------------
+  await broken("save");
+  await type(" and on");
+  await start("Post");
+  await type("My great");
+  await sleep(400);
+  await type(" idea");
+  await until("what was typed is not lost", 'return document.querySelector("#toasts").textContent.includes("You typed: My great idea")');
+  expect("no page was made", files().filter((file) => /untitled|great/.test(file)), []);
+  await works();
+
   // ---- On a phone ----------------------------------------------------------------------
   await size(390, 844);
   await run('document.body.classList.remove("no-sidebar"); document.body.classList.add("no-details")');

@@ -9,6 +9,10 @@ priv fn st_title(root: str, path: str, title: str) needs { std.sys.Fs } fails { 
     std.sys.write_text("$root/$path", std.sys.Fs.read_text("$root/$path")?.replace("title: \"\"", "title: ${value_json(Value.Str(title.clone()))}"))?
 }
 
+priv fn st_name(mut p: Preview, root: str, path: str) -> (u16, Value) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    ed_call(mut p, "POST", "/_redpen/api/name", "{\"path\":\"$path\",\"base\":\"${source_hash(std.sys.Fs.read_text("$root/$path")?)}\"}")
+}
+
 test "editor start: a page without a title gets its file name from the title" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("redpen-start")?
@@ -23,11 +27,14 @@ test "editor start: a page without a title gets its file name from the title" {
         assert path == "content/docs/guide/untitled.md"
         assert st_new(mut p, "doc", "guide") == "content/docs/guide/untitled-2.md"
         // Nothing to go by yet.
-        assert value_str_or(ed_call(mut p, "POST", "/_redpen/api/name", "{\"path\":\"$path\"}").1, "path", "") == path
+        assert value_str_or(st_name(mut p, root, "$path")?.1, "path", "") == path
         st_title(root, path, "Two")?
         let text = std.sys.Fs.read_text("$root/$path")?
         let two = std.sys.Fs.read_text("$root/content/docs/guide/two.md")?
-        let (status, named) = ed_call(mut p, "POST", "/_redpen/api/name", "{\"path\":\"$path\"}")
+        // Somebody else wrote in it, which has to be on the page first.
+        assert ed_call(mut p, "POST", "/_redpen/api/name", "{\"path\":\"$path\",\"base\":\"${source_hash("older")}\"}").0 == 409u16
+        assert std.sys.Fs.read_text("$root/$path")? == text
+        let (status, named) = st_name(mut p, root, "$path")?
         assert status == 200u16
         assert value_str_or(named, "path", "") == "content/docs/guide/two-2.md"
         assert value_str_or(named, "url", "") == "/docs/guide/two-2/"
@@ -36,7 +43,42 @@ test "editor start: a page without a title gets its file name from the title" {
         assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")? == two
         assert !std.sys.Fs.exists("$root/$path")?
         // Its number is no reason to move it again.
-        assert value_str_or(ed_call(mut p, "POST", "/_redpen/api/name", "{\"path\":\"content/docs/guide/two-2.md\"}").1, "path", "") == "content/docs/guide/two-2.md"
+        assert value_str_or(st_name(mut p, root, "content/docs/guide/two-2.md")?.1, "path", "") == "content/docs/guide/two-2.md"
+        // A number that is part of the title goes with it.
+        let week = st_new(mut p, "post", "")
+        st_title(root, week, "Week 3")?
+        assert value_str_or(st_name(mut p, root, week)?.1, "path", "") == "content/posts/week-3.md"
+        std.sys.write_text("$root/content/posts/week-3.md", std.sys.Fs.read_text("$root/content/posts/week-3.md")?.replace("Week 3", "Week"))?
+        assert value_str_or(st_name(mut p, root, "content/posts/week-3.md")?.1, "path", "") == "content/posts/week.md"
+    }
+}
+
+test "editor start: pages in several languages never become translations of each other" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-start-languages")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        mv_site(root)?
+        std.sys.write_text("$root/site.yaml", "${std.sys.Fs.read_text("$root/site.yaml")?}\nlanguages:\n  - code: en\n  - code: de\n")?
+        pv_write(root, "posts/tea.md", "title: Tea\ndraft: true", "x")?
+        pv_write(root, "translations/de/posts/tea.md", "title: Tee\ndraft: true", "x")?
+        let p = Preview.open(root, true)
+        let german = "{\"kind\":\"post\",\"title\":\"\",\"untitled\":true,\"today\":\"2027-01-02\"}"
+        let main = st_new(mut p, "post", "")
+        let there = value_str_or(ed_call(mut p, "POST", "/_redpen/api/new?lang=de", german).1, "path", "")
+        assert main == "content/posts/untitled.md"
+        assert there == "content/translations/de/posts/untitled-2.md"
+        assert st_new(mut p, "post", "") == "content/posts/untitled-3.md"
+        // The title of a page in the main language, which this one is not about.
+        st_title(root, there, "Tea")?
+        assert value_str_or(st_name(mut p, root, there)?.1, "path", "") == "content/translations/de/posts/tea-2.md"
+        st_title(root, main, "Tea 2")?
+        assert value_str_or(st_name(mut p, root, main)?.1, "path", "") == "content/posts/tea-2-2.md"
+        // An original and its translation are connected by their names.
+        for path in ["content/posts/tea.md", "content/translations/de/posts/tea.md"] {
+            std.sys.write_text("$root/$path", "---\ntitle: Coffee\ndraft: true\n---\nx\n")?
+            assert value_str_or(st_name(mut p, root, path)?.1, "path", "") == path
+        }
     }
 }
 
@@ -52,7 +94,7 @@ test "editor start: what others can know by its name keeps it" {
         for path in ["content/docs/guide/one.md", "content/posts/p2.md", "content/posts/own.md", "content/docs/ref/index.md"] {
             let before = std.sys.Fs.read_text("$root/$path")?
             if path == "content/docs/guide/one.md" { std.sys.write_text("$root/$path", before.replace("title: One", "title: Another"))? }
-            assert value_str_or(ed_call(mut p, "POST", "/_redpen/api/name", "{\"path\":\"$path\"}").1, "path", "") == path
+            assert value_str_or(st_name(mut p, root, "$path")?.1, "path", "") == path
             assert std.sys.Fs.exists("$root/$path")?
         }
         for action in ["name", "discard"] {
@@ -109,7 +151,7 @@ test "editor start: naming pages never loses or changes a file, across seeds"(se
             let text = "${std.sys.Fs.read_text("$root/$path")?}\nText number $i.\n"
             std.sys.write_text("$root/$path", text)?
             let before = text_files(root)?
-            let (status, reply) = ed_call(mut p, "POST", "/_redpen/api/name", "{\"path\":\"$path\"}")
+            let (status, reply) = st_name(mut p, root, "$path")?
             assert status == 200u16
             let now = value_str_or(reply, "path", "")
             let after = text_files(root)?
