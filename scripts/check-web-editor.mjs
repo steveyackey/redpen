@@ -798,13 +798,24 @@ try {
   expect("and it is the page that was asked for", new URL(page.url()).hash, "#" + encodeURIComponent(file));
   await page.goto(home + "/_web/");
   expect("the page says which version it is", await page.locator("#version").filter({ hasText: /./ }).textContent(), "Version newest");
+  // The newer one can't begin while the older one still answers, and then nobody asks it about the tabs again.
+  await openPage(file); await save(file, (text) => text + "\nPublished during an update.\n"); await coming("late");
+  const slow = held(/^PATCH/), before = mainHead(), token = (await publish()).token;
+  publish({ token }).catch(() => {}); await slow.here;
+  await page.reload(); await drawn(page); await page.evaluate(() => { globalThis.changed = 0; navigator.serviceWorker.addEventListener("controllerchange", () => { changed++; }); });
+  slow.go(); for (let i = 0; i < 50 && mainHead() === before; i++) await sleep(100); await sleep(1500);
+  const third = await context.newPage(); third.setDefaultTimeout(15000); await third.goto(`${home}/_redpen/edit#${encodeURIComponent(index)}`); await drawn(third);
+  const quiet = await page.evaluate(() => changed); await page.reload(); await drawn(page);
+  expect("nor while a Publish runs", [quiet, mainHead() !== before, (await inUse()).includes("redpen-newest"), await waits()], [0, true, true, true]);
+  await third.close(); await sleep(3000); await openPage(file);
+  expect("and it comes afterwards", await until("late"), ["redpen-late"]);
   // As on a telephone that stopped the worker while it was removing the files of an older version.
   await openPage(file); await everything(); served = "kept";
-  await page.evaluate(async () => { const old = await caches.open("redpen-a"), now = await caches.open("redpen-newest"); for (const name of ["/_web/redpen.wasm", "/_web/start.css"]) await old.put(name, new Response("old")); const all = await Promise.all((await now.keys()).map(async (one) => [one, await now.match(one)])); await caches.delete("redpen-newest"); for (const [name, one] of all) await (await caches.open("redpen-newest")).put(name, one); await (await navigator.serviceWorker.getRegistration()).update(); });
+  await page.evaluate(async () => { const old = await caches.open("redpen-a"), now = await caches.open("redpen-late"); for (const name of ["/_web/redpen.wasm", "/_web/start.css"]) await old.put(name, new Response("old")); const all = await Promise.all((await now.keys()).map(async (one) => [one, await now.match(one)])); await caches.delete("redpen-late"); for (const [name, one] of all) await (await caches.open("redpen-late")).put(name, one); await (await navigator.serviceWorker.getRegistration()).update(); });
   for (let i = 0; i < 100 && !await waits().catch(() => false); i++) await sleep(100);
   await openPage(file);
   await forget();
-  expect("files of an older version that were left are not used", [(await change("new-look"))[0], (await change("main"))[0], await page.evaluate(async () => (await (await fetch("/_web/start.css")).text()) !== "old"), await inUse()], [200, 200, true, ["redpen-a", "redpen-newest", "redpen-kept"]]);
+  expect("files of an older version that were left are not used", [(await change("new-look"))[0], (await change("main"))[0], await page.evaluate(async () => (await (await fetch("/_web/start.css")).text()) !== "old"), await inUse()], [200, 200, true, ["redpen-a", "redpen-late", "redpen-kept"]]);
   served = "last"; await page.goto(home + "/_web/");
   expect("and go with the next version", await until("last"), ["redpen-last"]);
   served = "";

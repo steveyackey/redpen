@@ -195,25 +195,37 @@ async function answer(request, url) {
 
 // A newer worker waits until no page of the older one is left, so two never work on the same changes. Browsers see to that
 // only when all tabs are closed, and then show the older one once more. So the only tab can ask for the newer one: `giveWay`
-// holds back a page that loads, and `_web/start.js` asks when nobody did anything there yet.
+// holds back a page that loads, and `_web/start.js` loads its page again when nobody did anything there yet.
 filesIn(CACHE, SUMS);
 /** Remove the files of older versions. They are first in the list, and those of a newer one, which may be coming just now, last. */
 async function tidy() { const names = await caches.keys(); for (const name of names.slice(0, Math.max(0, names.indexOf(CACHE)))) await caches.delete(name); }
 const tabs = async () => (await clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((one) => one.frameType !== 'nested');
-// Files of the same version can be left from before it was taken back. In a new place they are the last in the list again.
-addEventListener('install', (event) => event.waitUntil((async () => { await caches.delete(CACHE); await (await caches.open(CACHE)).addAll(FILES.map(fresh)); })()));
+addEventListener('install', (event) => event.waitUntil((async () => {
+  const all = await Promise.all(FILES.map(async (name) => { const response = await fetch(fresh(name)); if (!response.ok) throw new Error(`${name}: ${response.status}`); return [name, response]; }));
+  // Files of the same version can be left from before it was taken back. In a new place they are the last in the list again.
+  await caches.delete(CACHE);
+  const cache = await caches.open(CACHE);
+  for (const [name, response] of all) await cache.put(name, response);
+})()));
 addEventListener('activate', (event) => event.waitUntil((async () => { await tidy(); await clients.claim(); })()));
 const respond = async (request, url) => url.pathname.startsWith('/_web/') ? FILES.includes(url.pathname) ? asset(url.pathname) : fetch(request) : answer(request, url).catch((error) => url.pathname.startsWith('/_redpen/api/') ? json({ error: error.message }, 500)
     : new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>redpen</title><link rel="stylesheet" href="/_web/start.css"><main><h1>This did not work</h1><p class="lead">${error.message.replace(/[<&]/g, (c) => `&#${c.charCodeAt(0)};`)}</p><p><a class="button primary" href="/_web/">Open a site</a></p></main>`, { status: 500, headers: headed('text/html') }));
 /** When a page was last held back. The next one a moment later gets its answer, so no page loads for ever when the newer worker can't take over. */
 let held = 0;
+/** How many requests are being answered. */
+let busy = 0;
+const counted = async (job) => { busy++; try { return await job(); } finally { busy--; } };
 // The worker that waits decides, and only now: a tab that is being loaded is not in the list yet when its page is asked for.
 addEventListener('message', (event) => {
   if (event.data === 'take over') event.waitUntil((async () => { if ((await tabs()).some((one) => one.id !== event.source.id)) event.source.postMessage('stay'); else await skipWaiting(); })());
 });
-/** Let the newer worker answer this page, unless another tab is open. The page loads again when that is settled. */
+/**
+ * Let the newer worker answer this page, unless another tab is open. The page loads again when that is settled. The newer
+ * one can't begin before this one is done, such as with a Publish, and would then do so under a page that is open by then.
+ */
 async function giveWay() {
-  if ((await tabs()).length > 1 || !registration.waiting) return null;
+  for (let i = 0; busy && i < 20; i++) await new Promise((done) => setTimeout(done, 100));
+  if (busy || (await tabs()).length > 1 || !registration.waiting) return null;
   held = Date.now();
   // `Refresh` instead of a script leaves the page empty in Chromium when its address has a `#`.
   return new Response(`<!doctype html><meta name="color-scheme" content="light dark"><title>redpen</title><script>
@@ -226,7 +238,7 @@ async function giveWay() {
 addEventListener('fetch', (event) => {
   const { request, clientId } = event, url = new URL(request.url);
   if (url.origin !== location.origin || url.pathname === '/sw.js' || SIGNIN.test(url.pathname)) return;
-  if (request.destination === 'document' && registration.waiting && Date.now() - held > 3000) return event.respondWith(giveWay().then((gone) => gone ?? respond(request, url)));
-  if (url.pathname.startsWith('/_web/api/')) return event.respondWith(own(url.pathname.slice(10), request, clientId));
-  if (!url.pathname.startsWith('/_web/') || FILES.includes(url.pathname)) event.respondWith(respond(request, url));
+  if (request.destination === 'document' && registration.waiting && Date.now() - held > 3000) return event.respondWith(giveWay().then((gone) => gone ?? counted(() => respond(request, url))));
+  if (url.pathname.startsWith('/_web/api/')) return event.respondWith(counted(() => own(url.pathname.slice(10), request, clientId)));
+  if (!url.pathname.startsWith('/_web/') || FILES.includes(url.pathname)) event.respondWith(counted(() => respond(request, url)));
 });

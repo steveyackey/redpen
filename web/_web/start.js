@@ -41,9 +41,7 @@ function newest(worker) {
   worker.addEventListener('updatefound', () => {
     const newer = worker.installing;
     newer?.addEventListener('statechange', () => {
-      if (newer.state !== 'installed' || touched) return;
-      navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
-      newer.postMessage('take over');
+      if (newer.state === 'installed' && !touched) location.reload();
     });
   });
   worker.update().catch(() => {});
