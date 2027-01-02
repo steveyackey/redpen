@@ -800,14 +800,17 @@ try {
   expect("the page says which version it is", await page.locator("#version").filter({ hasText: /./ }).textContent(), "Version newest");
   // The newer one can't begin while the older one still answers, and then nobody asks it about the tabs again.
   await openPage(file); await save(file, (text) => text + "\nPublished during an update.\n"); await coming("late");
-  const slow = held(/^PATCH/), before = mainHead(), token = (await publish()).token;
-  publish({ token }).catch(() => {}); await slow.here;
-  await page.reload(); await drawn(page); await page.evaluate(() => { globalThis.changed = 0; navigator.serviceWorker.addEventListener("controllerchange", () => { changed++; }); });
-  slow.go(); for (let i = 0; i < 50 && mainHead() === before; i++) await sleep(100); await sleep(1500);
-  const third = await context.newPage(); third.setDefaultTimeout(15000); await third.goto(`${home}/_redpen/edit#${encodeURIComponent(index)}`); await drawn(third);
-  const quiet = await page.evaluate(() => changed); await page.reload(); await drawn(page);
-  expect("nor while a Publish runs", [quiet, mainHead() !== before, (await inUse()).includes("redpen-newest"), await waits()], [0, true, true, true]);
-  await third.close(); await sleep(3000); await openPage(file);
+  {
+    const slow = held(/^PATCH/), before = mainHead(), token = (await publish()).token;
+    publish({ token }).catch(() => {}); await slow.here;
+    await page.reload(); await drawn(page); await page.evaluate(() => { globalThis.changed = 0; navigator.serviceWorker.addEventListener("controllerchange", () => { changed++; }); });
+    slow.go(); for (let i = 0; i < 50 && mainHead() === before; i++) await sleep(100); await sleep(1500);
+    const third = await context.newPage(); third.setDefaultTimeout(15000); await third.goto(`${home}/_redpen/edit#${encodeURIComponent(index)}`); await drawn(third);
+    const quiet = await page.evaluate(() => changed); await page.reload(); await drawn(page);
+    expect("nor while a Publish runs", [quiet, mainHead() !== before, (await inUse()).includes("redpen-newest"), await waits()], [0, true, true, true]);
+    await third.close();
+  }
+  await sleep(3000); await openPage(file);
   expect("and it comes afterwards", await until("late"), ["redpen-late"]);
   // As on a telephone that stopped the worker while it was removing the files of an older version.
   await openPage(file); await everything(); served = "kept";
