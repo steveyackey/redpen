@@ -113,8 +113,8 @@ async function startPage(kind = kindOfNew(), section = app.site.docs.find((doc) 
     // The page before could not be saved, or somebody went elsewhere meanwhile.
     if (app.doc?.path !== path) {
       const text = await typed();
-      if (app.dirty || text) toast('No page was made.' + (app.dirty ? ' The one that is open is not saved yet.' : '') + text);
       await api('discard', { path, base: await hashOf(path) });
+      if (app.dirty || text) toast('No page was made.' + (app.dirty ? ' The one that is open is not saved yet.' : '') + text);
       await app.loadSite();
       return;
     }
@@ -195,7 +195,8 @@ const freshPages = {
       fresh.named = title;
       fresh.failed = '';
       if (this.doc !== doc || doc.path === path) return true;
-      this.address();
+      // Somebody may be on the way to another page this very moment.
+      if (addressed() === path) this.address();
       this.status();
       await this.loadSite();
       if (this.doc !== doc) return true;

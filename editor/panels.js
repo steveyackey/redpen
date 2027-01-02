@@ -20,6 +20,8 @@ function h(tag, props = {}, ...children) {
 const ICONS = {
   plus: 'M8 3v10M3 8h10',
   down: 'm4.5 6.5 3.5 3.5 3.5-3.5',
+  list: 'M6.5 4.5h7M6.5 8h7M6.5 11.5h7M3 4.5v.01M3 8v.01M3 11.5v.01',
+  image: 'M2.5 3.5h11v9h-11zM3 11l3-3 2.5 2.5L10.5 8.5 13 11M10.5 6v.01',
   more: 'M3.5 8v.01M8 8v.01M12.5 8v.01',
   grip: 'M6 4v.01M10 4v.01M6 8v.01M10 8v.01M6 12v.01M10 12v.01',
   sidebar: 'M2.5 3.5h11v9h-11zM6 3.5v9',
@@ -139,12 +141,27 @@ function drawMenu() {
     }, h('span', {}, item.label), item.hint ? h('small', {}, item.hint) : null)].filter(Boolean);
   }));
   if (!menu.shown.length) list.append(h('p', {}, menu.empty ?? 'Nothing matches'));
-  const { innerWidth, innerHeight } = window;
+  placeMenu();
+  markMenu();
+}
+
+function placeMenu() {
+  const list = $('menu');
+  const { innerWidth } = window;
+  const innerHeight = seenBottom();
+  // On a phone, what belongs to the text opens above the tools and leaves the line in view.
+  const low = menu.low && onPhone();
+  list.classList.toggle('low', low);
   const { width, height } = list.getBoundingClientRect();
+  if (low) {
+    const end = $('tools').hidden ? innerHeight : $('tools').getBoundingClientRect().top;
+    list.style.left = '.5rem';
+    list.style.top = end - height - 6 + 'px';
+    return showCaret(end - height - 6);
+  }
   const below = menu.box.bottom + 6 + height < innerHeight || menu.box.top < height + 6;
   list.style.left = Math.max(8, Math.min(menu.box.left, innerWidth - width - 8)) + 'px';
   list.style.top = Math.max(8, below ? Math.min(menu.box.bottom + 6, innerHeight - height - 8) : menu.box.top - height - 6) + 'px';
-  markMenu();
 }
 
 function markMenu() {
