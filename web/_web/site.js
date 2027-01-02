@@ -56,9 +56,10 @@ export class Site {
 
   /**
    * Open the newest version of a site in the place of what is open now. `given` are the stamps of the changes that may
-   * go for it. When there are others by the end, or anything fails, what is open stays.
+   * go for it. When there are others by the end, or anything fails, what is open stays. `make` names a new branch, which
+   * starts as a copy of `branch`. It is made when everything else is known to work.
    */
-  static async open({ api, repo, branch, dir, token }, given, tell, say) {
+  static async open({ api, repo, branch, make, dir, token }, given, tell, say) {
     const github = new GitHub({ api, repo, token });
     branch ||= await github.mainBranch();
     say('Reading the list of files…');
@@ -68,6 +69,7 @@ export class Site {
     // Files of earlier versions are not needed again.
     const needed = new Set([...[...place.files.values()].map((one) => one.sha), ...place.rules.values(), ...place.outside.values()].map((sha) => 'blob:' + sha));
     const old = (await blobKeys()).filter((key) => !needed.has(key));
+    if (make) { await github.make(make, head); place.branch = make; }
     await step((_, changes) => {
       onlyGiven(changes, given);
       return { put: [['opened', place.id], ['place', place], ['token', token]], gone: [...changes.keys()].map((path) => 'change:' + path).concat(old) };
@@ -77,6 +79,20 @@ export class Site {
 
   /** Forget the site that is open, and the changes that `given` names. */
   static forget(given) { return step((_, changes) => { onlyGiven(changes, given); return { gone: ['opened', 'place', 'token', ...[...changes.keys()].map((path) => 'change:' + path)] }; }); }
+
+  /** Go on in a new branch, which starts as a copy of the one that is open. What is not published comes along. */
+  async fork(name) {
+    if (this.place.branch === name) return;
+    const lost = await this.answered();
+    // That Publish was for the other branch.
+    if (lost || this.place.sent?.length) throw new Error(lost?.end === 'joined' ? 'Somebody else put changes online meanwhile. They are here now. Try again.' : 'It is not known yet whether the last Publish is online. Press Publish again first.');
+    // What could not be stored before is tried again first.
+    if (this.unkept) await this.keep();
+    await this.github.make(name, this.place.head);
+    // With another id, no page that shows the old branch can write here.
+    const before = this.place, place = { ...before, id: crypto.randomUUID(), branch: name, online: undefined };
+    try { await this.stored(() => { this.place = place; return { put: [['opened', place.id], ['place', place]] }; }); } catch (error) { this.place = before; throw error; }
+  }
 
   /** Write in the browser's storage, unless another site was opened there. */
   async stored(run) {

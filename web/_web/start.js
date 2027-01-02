@@ -11,8 +11,25 @@ const query = new URLSearchParams(location.search), end = query.get('signin');
 const asked = end ? new URLSearchParams(sessionStorage.getItem('asked') ?? '') : query, api = asked.get('api') ?? undefined;
 if (end) history.replaceState(null, '', location.pathname + (asked.size ? '?' + asked : ''));
 const ENDS = { old: 'That sign-in took too long, or began in another window. Try again.', refused: 'You did not let redpen in at GitHub, so you are not signed in.', failed: 'GitHub did not accept this sign-in. Try again.', lost: 'GitHub did not answer, so you are not signed in. Try again.' };
-for (const name of ['repo', 'branch', 'dir']) if (asked.has(name)) form.elements[name].value = asked.get(name);
-form.querySelector('details').open = asked.has('branch') || asked.has('dir');
+const details = form.querySelector('details'), branch = form.elements.branch, make = form.elements.make, NEW = ' new';
+/** The list of branches, of which at first only the chosen one is known. '' is the default one. */
+const showBranches = (chosen, main = '', names = []) => {
+  const others = names.filter((name) => name !== main);
+  if (chosen === main) chosen = '';
+  if (chosen && chosen !== NEW && !others.includes(chosen)) others.unshift(chosen);
+  branch.replaceChildren(new Option(main ? main + ' (default)' : 'Default branch', ''), ...others.map((name) => new Option(name)), ...main ? [new Option('New branch…', NEW)] : []);
+  branch.value = chosen;
+  if (main) $('#make small').textContent = `It starts as a copy of ${main}.`;
+  newBranch();
+};
+const newBranch = () => { const is = branch.value === NEW; $('#make').hidden = make.disabled = !is; if (!is) make.value = ''; button.textContent = is ? 'Create and open' : 'Open'; };
+/** The branch and the folder of a site. */
+const fill = ({ branch = '', dir = '' } = {}) => { known = ''; showBranches(branch ?? ''); form.elements.dir.value = dir ?? ''; };
+/** Whose branches are in the list. */
+let known = '';
+if (asked.has('repo')) form.elements.repo.value = asked.get('repo');
+fill({ branch: asked.get('branch'), dir: asked.get('dir') });
+details.open = asked.has('branch') || asked.has('dir');
 
 /** The worker that answers in the place of `redpen edit`. */
 const ready = (async () => {
@@ -30,7 +47,7 @@ const ask = async (action, body) => {
 };
 
 /** The repository that is chosen in the list, or typed where there is none. */
-const chosen = () => ($('#typed input') ?? list.querySelector(':checked'))?.value ?? '';
+const chosen = () => ($('#typed input') ?? list.querySelector('[name=repo]:checked'))?.value ?? '';
 /** What there is to open: the site of before, or a list, or nothing yet. */
 const layout = () => { $('#sites').hidden = old.hidden && form.hidden && $('#again').hidden; };
 
@@ -48,7 +65,7 @@ async function showOld() {
   state.textContent = place.changes === 1 ? '1 file is not published yet.' : place.changes ? place.changes + ' files are not published yet.' : 'Everything is published.';
   state.classList.toggle('waits', !!place.changes);
   // Not under the hands of somebody who began to type.
-  if (!form.matches(':focus-within') && !asked.has('repo') && $('#typed input')?.value === '') for (const name of ['repo', 'branch', 'dir']) form.elements[name].value = place[name];
+  if (!form.matches(':focus-within') && !asked.has('repo') && $('#typed input')?.value === '') { form.elements.repo.value = place.repo; fill(place); }
   const close = $('#close'), keep = $('#keep'), really = $('#really');
   const asks = (is) => { close.hidden = is; keep.hidden = really.hidden = !is; };
   const give = async () => { try { await ask('close', { seen: place.seen }); await showOld(); } catch (error) { await showOld(); failed(error); } };
@@ -72,15 +89,38 @@ const since = (time) => { const days = Math.round((new Date(time).setHours(0, 0,
 
 /** The branch, the folder, and the button to open it stand below the chosen repository. */
 function choose() {
-  const row = list.querySelector('li:has(:checked)');
+  const row = list.querySelector('li:has([name=repo]:checked)');
   $('#open').hidden = !row;
   if (row) row.append($('#open'));
+  loadBranches();
 }
+/** Ask GitHub for the branches, once somebody looks at them. */
+async function loadBranches() {
+  const repo = chosen().trim();
+  // Nothing is asked in the name of nobody while it is not known yet who is signed in.
+  if (!details.open || form.hidden || button.disabled || known === repo || !repo.includes('/')) return;
+  known = repo;
+  const wait = new Option('Loading the branches…', '');
+  wait.disabled = true;
+  if (branch.value !== NEW) branch.append(wait);
+  try {
+    const { main, branches } = await ask('choices', { api, repo, token: form.elements.token.value.trim() });
+    // While a site opens, the form stays as it was sent.
+    if (known === repo) { if (button.disabled) known = ''; else showBranches(branch.value, main, branches); }
+  } catch (error) { if (known === repo) { known = ''; if (!button.disabled) say('The branches are not in the list. ' + error.message, true); } }
+  wait.remove();
+}
+details.ontoggle = loadBranches;
+branch.onchange = () => { newBranch(); if (!make.disabled) make.focus(); };
+// Git allows no spaces in the name of a branch.
+make.oninput = () => { const at = make.selectionStart; make.value = make.value.replace(/\s/g, '-'); make.setSelectionRange(at, at); };
+$('#typed input').onchange = () => { known = ''; showBranches(''); loadBranches(); };
+form.elements.token.onchange = () => { known = ''; loadBranches(); };
 /** Only the repositories with these words. The chosen one stays, because its button to open it is there. */
 function filter() {
   const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
   let some = false;
-  for (const row of list.children) { const fits = words.every((word) => row.dataset.name.includes(word)); row.classList.toggle('fits', fits); some ||= fits; row.hidden = !fits && !row.querySelector(':checked'); }
+  for (const row of list.children) { const fits = words.every((word) => row.dataset.name.includes(word)); row.classList.toggle('fits', fits); some ||= fits; row.hidden = !fits && !row.querySelector('[name=repo]:checked'); }
   list.hidden = ![...list.children].some((row) => !row.hidden);
   $('#none').hidden = some;
   if (!some) $('#none').textContent = list.children.length ? `No repository has “${find.value.trim()}” in its name.` : 'None yet. Choose at GitHub which repositories redpen can open, and come back.';
@@ -118,7 +158,7 @@ function showList(sites) {
   // The only one is chosen by itself, but not in the place of another that was asked for.
   const take = has(pending) ? pending : has(before) ? before : sites.length === 1 && !place.open && !pending ? sites[0].name : '';
   // The branch and the folder are those of another site.
-  if (take && take === pending) { for (const name of ['branch', 'dir']) form.elements[name].value = asked.get(name) ?? ''; pending = ''; } else if (before ? take !== before : place.open) forget();
+  if (take && take === pending) { if (take !== before) fill({ branch: asked.get('branch'), dir: asked.get('dir') }); pending = ''; } else if (before ? take !== before : place.open) fill();
   const radio = [...list.querySelectorAll('[name=repo]')].find((one) => one.value === take);
   if (radio) radio.checked = true;
   find.hidden = sites.length < 7;
@@ -127,12 +167,10 @@ function showList(sites) {
   // Who writes in a field goes on there.
   if (caret) { at.focus(); at.setSelectionRange(...caret); } else if (at) (at.name === 'repo' ? radio : at)?.focus();
 }
-const forget = () => { form.elements.branch.value = form.elements.dir.value = ''; };
 list.onchange = (event) => {
   if (event.target.name !== 'repo') return;
   pending = '';
-  forget();
-  if (place.open && chosen() === place.repo) for (const name of ['branch', 'dir']) form.elements[name].value = place[name];
+  fill(place.open && chosen() === place.repo ? place : {});
   choose(); filter(); say('');
 };
 
@@ -152,6 +190,7 @@ async function showAccount() {
   $('#more').hidden = !signed;
   $('#again').hidden = !signed || !!repositories;
   layout();
+  loadBranches();
   $('#who').replaceChildren();
   if (person) {
     const picture = h('img', { alt: '', width: 28, height: 28 });
@@ -181,7 +220,7 @@ oldShown.then(accountShown).then(() => {
 addEventListener('pageshow', ({ persisted }) => { if (persisted) location.reload(); });
 
 /** While a site opens, nothing else can be chosen. */
-const busy = (is) => { button.disabled = form.inert = is; bar.hidden = !is; bar.removeAttribute('value'); button.textContent = is ? 'Opening…' : 'Open'; };
+const busy = (is) => { button.disabled = form.inert = is; bar.hidden = !is; bar.removeAttribute('value'); if (is) button.textContent = 'Opening…'; else { newBranch(); loadBranches(); } };
 navigator.serviceWorker?.addEventListener('message', ({ data }) => {
   if (!button.disabled) return;
   say(data);
@@ -191,6 +230,7 @@ navigator.serviceWorker?.addEventListener('message', ({ data }) => {
 form.onsubmit = async (event) => {
   event.preventDefault();
   const asks = { ...Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, value.trim()])), api };
+  if (asks.make) asks.branch = '';
   busy(true);
   say('Starting…');
   // Without this, a browser may delete what is not published when its disk is full.

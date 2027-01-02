@@ -45,14 +45,14 @@ async function settled(site) {
 const alone = async (job) => { const site = await working().catch(() => null); return site ? site.alone(() => job(site)) : job(null); };
 
 const actions = {
-  async open({ api, repo, branch, dir, token }, say) {
+  async open({ api, repo, branch, make, dir, token }, say) {
     const place = await get('place');
     await alone(async (site) => {
       let given = new Set();
       // The form can't show the token that is here already.
       if (!token && place?.repo === repo) token = await get('token');
       if (place) {
-        const again = place.repo === repo && place.dir === plainDir(dir) && (!branch || branch === place.branch);
+        const again = place.repo === repo && place.dir === plainDir(dir) && (make ? make === place.branch : !branch || branch === place.branch);
         try {
           if (!site) throw new Error(`The site ${place.repo} (${place.branch}), which is open in this browser, can’t be read. Close it first.`);
           given = await settled(site);
@@ -64,8 +64,15 @@ const actions = {
           return;
         }
       }
-      open = Promise.resolve(await Site.open({ api: LOCAL ? api : undefined, repo, branch, dir, token }, given, tellPages, say));
+      open = Promise.resolve(await Site.open({ api: LOCAL ? api : undefined, repo, branch, make, dir, token }, given, tellPages, say));
     });
+  },
+  /** The branches of a repository that is not open yet, and which is the main one. */
+  async choices({ api, repo, token }) {
+    if (!token && (await get('place'))?.repo === repo) token = await get('token');
+    const github = new GitHub({ api: LOCAL ? api : undefined, repo, token });
+    const [main, branches] = await Promise.all([github.mainBranch(), github.branches()]);
+    return { main, branches };
   },
   /** Who is signed in, and what they can open. */
   async account({ api }) {
@@ -95,8 +102,9 @@ const actions = {
   },
   async close({ seen }) { await alone(async () => { await Site.forget(new Set(seen)); open = null; }); },
   async branches() { return { branches: await (await working()).github.branches() }; },
-  async branch({ branch }, say) {
+  async branch({ branch, make }, say) {
     await alone(async (site) => {
+      if (make) return site.fork(make);
       const given = await settled(site);
       open = Promise.resolve(await Site.open({ ...site.place, branch, token: site.github.token }, given, tellPages, say));
     });

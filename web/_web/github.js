@@ -117,6 +117,21 @@ export class GitHub {
     }
   }
 
+  /** A new branch at the commit `sha`. It never changes one that is there. */
+  async make(name, sha) {
+    if (!await this.key()) throw new Error('A new branch needs somebody who is signed in to GitHub.');
+    // The rules of Git for names, so that the message is about the name.
+    if (!name || /[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{|\/\/|^[-/]|[/.]$|^@$|(^|\/)\.|\.lock(\/|$)/.test(name)) throw new Error(`“${name}” can’t be the name of a branch. Use letters, numbers, and hyphens, such as “new-look”.`);
+    try { await this.call('/git/refs', { method: 'POST', body: { ref: 'refs/heads/' + name, sha } }); } catch (error) {
+      if (!error.lost && error.status !== 422) throw error;
+      // The browser may have asked twice, or the answer was lost. At the same commit, it is the branch that was asked for.
+      const there = await this.head(name).catch((why) => { if (why.status === 404) return null; throw why; });
+      if (there === sha) return;
+      if (there) throw new Error(`There is already a branch “${name}”. Choose it in the list, or take another name.`);
+      throw error.lost ? error : new Error(`GitHub does not take “${name}” as the name of a branch: ${error.said}`);
+    }
+  }
+
   async head(branch) { return (await this.call('/git/ref/heads/' + branchPath(branch))).object.sha; }
 
   /**
