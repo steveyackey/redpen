@@ -216,11 +216,11 @@ try {
     const loaded = `!!${frame}?.querySelector("[contenteditable]")`;
     let nth = 0;
     const page = async () => { await open(`${editor}?n=${++nth}#content/posts/hello-world.md`, loaded); await sleep(100); };
-    // Two heights, and that of a switch inside of its box. What lies in a field, a heading, or a picture of a theme has its own.
+    // Two heights, that of a row in the list, and that of a switch inside of its box. What lies in a field, a heading, or a picture of a theme has its own.
     const heights = async (where) => {
       for (const odd of await run(`
         const rem = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) * 16;
-        const fine = [rem("--control"), rem("--control-s"), rem("--control") - 4];
+        const fine = [rem("--control"), rem("--control-s"), rem("--row"), rem("--control") - 4];
         return [...document.querySelectorAll("button, .button, input:not([type=checkbox], [type=radio], [type=color]), select")].filter((e) => e.checkVisibility() && !e.closest(".chips, th, td, .themes, #handle, .toast, .page.full")).map((e) => [e.offsetHeight, e]).filter(([height]) => !fine.includes(height)).map(([height, e]) => height + " px: " + (e.id || e.textContent.trim() || e.className));`)) fail(where, "a button or field with a height of its own, " + odd);
     };
     const STATES = {

@@ -104,14 +104,14 @@ const EDITOR_CSS: str = r#":root {
   /* Text sizes */
   --t-xs: .75rem; --t-s: .8125rem; --t-m: .9375rem; --t-l: 1rem; --t-xl: 1.75rem;
   /* Height of buttons and fields, and of what stands in a list or inside of them; larger below for fingers. */
-  --control: 2rem; --control-s: 1.75rem;
+  --control: 2rem; --control-s: 1.75rem; --row: 1.75rem;
   --bar: 3rem;
   --radius: 8px; --radius-s: 6px; --radius-l: 12px; --pill: 99px;
   --list: 13.5rem;
   --panel: 16.5rem;
 }
 /* Fingers need more room than a mouse. */
-@media (max-width: 760px), (pointer: coarse) { :root { --control: 2.75rem; --control-s: 2.75rem; --bar: 3.5rem; } }
+@media (max-width: 760px), (pointer: coarse) { :root { --control: 2.75rem; --control-s: 2.75rem; --row: 2.5rem; --bar: 3.5rem; } }
 @media (prefers-contrast: more) { :root { --muted: var(--text); --line: var(--field); --page-muted: light-dark(#1a1c20, #eceef1); } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -206,7 +206,7 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 .into { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
 #tree .doors + section, #tree section + .doors { margin-top: .75rem; }
 .door small { margin-left: auto; }
-button.group { width: 100%; justify-content: space-between; min-height: var(--control-s); padding: 0 .5rem; border: 0; background: none; color: var(--muted); font-weight: 600; }
+button.group { width: 100%; justify-content: space-between; min-height: var(--row); padding: 0 .5rem; border: 0; background: none; color: var(--muted); font-weight: 600; }
 button.group:hover { background: none; color: var(--text); }
 button.group::before { content: ''; flex: none; width: .375rem; height: .375rem; margin-right: .125rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 button.group[aria-expanded="true"]::before { transform: translateY(-1px) rotate(45deg); }
@@ -214,7 +214,7 @@ button.group[aria-expanded="true"]::before { transform: translateY(-1px) rotate(
 #tree .head ~ :is(.page, .gap, .more) { padding-left: 1.375rem; }
 #tree .kind { padding: 1rem .5rem 0; font-size: var(--t-xs); color: var(--muted); }
 #tree b { color: var(--text); font-weight: 650; }
-.page { position: relative; display: flex; align-items: center; gap: .5rem; min-height: var(--control-s); padding: .25rem .5rem; border-radius: var(--radius); text-decoration: none; }
+.page { position: relative; display: flex; align-items: center; gap: .5rem; min-height: var(--row); padding: .25rem .5rem; border-radius: var(--radius); text-decoration: none; }
 .page span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page:hover { background: var(--hover); }
 /* The whole title, with what tells it from others under it. */
@@ -485,7 +485,7 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   #source { padding: 1rem; }
   #welcome:not(.wide) { padding: 2rem 1.25rem; }
   .listing { padding: 1rem; }
-  #sidebar { position: fixed; z-index: 15; inset: var(--bar) auto 0 0; width: 17rem; background: var(--chrome); border-right: 1px solid var(--line); box-shadow: var(--shadow); }
+  #sidebar { position: fixed; z-index: 15; inset: var(--bar) auto 0 0; width: min(20rem, 85vw); background: var(--chrome); border-right: 1px solid var(--line); box-shadow: var(--shadow); }
   #where, #redo, #publish.over, #bar:has(#publish:not([hidden], .over)) #view { display: none; }
   #toasts { width: calc(100vw - 1rem); bottom: .5rem; }
   body:not(.no-sidebar) #toasts { bottom: calc(var(--foot, 0px) + .5rem); }
@@ -512,13 +512,19 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
 }
 @media (max-width: 760px), (pointer: coarse) {
   button, .button, .page, .toggle, .languages, .choices { font-size: var(--t-m); }
+  /* The name of the site, New, and the search stand apart from each other and from the list. */
+  #sidebar > header { height: auto; padding-block: .5rem; }
+  #site-title { font-size: var(--t-l); }
+  .search { padding-bottom: .5rem; }
+  #tree section > h2 { font-size: var(--t-s); padding-block: .5rem .25rem; }
   /* The bar has a lot to hold. */
   .segments button, #bar :is(button, .button) { font-size: var(--t-s); }
   input[type="color"] { width: var(--control); height: var(--control); }
   #welcome:not(.wide) a:not(.button) { min-height: var(--control); }
   #tools button { min-height: var(--control); }
   button.icon, #tools button { min-width: var(--control); }
-  #handle:not(.narrow) button, #tree .options { width: var(--control); min-height: var(--control); }
+  #handle:not(.narrow) button { width: var(--control); min-height: var(--control); }
+  #tree .options { width: var(--control); min-height: var(--row); }
   .toast button { min-width: var(--control); }
   .chip button { min-width: 2.25rem; min-height: 2.25rem; }
   /* Safari zooms in on smaller text fields. */

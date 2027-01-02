@@ -12,7 +12,7 @@ Set colors, text sizes, corners, and control heights once, in `:root` at the top
 | `--measure` | Width of the column of text in docs, 80 to 85 characters. Posts and pages use `--wrap`, which is as wide in the default theme |
 | `--wrap`, `--gutter` | Width of the page, and the space beside it. The top bar, docs columns, and footer all use them |
 | `--control` | Height of buttons and fields: 44 px on sites; 32 px in the editor, 44 px for touch |
-| `--control-s` | In the editor, height of small buttons and of rows in a list: 28 px, 44 px for touch. Buttons have no other heights, except inside of a field |
+| `--control-s` | In the editor, height of small buttons: 28 px, 44 px for touch. `--row` is the height of rows in the page list: 28 px, 40 px for touch. Buttons have no other heights, except inside of a field |
 | `--radius-s`, `--radius`, `--radius-l`, `--pill` | Corners: of small things, boxes, large panels, and tags |
 | `--page`, `--bar` | In the default theme, the width of the top bar and home page, and the height of the top bar. In the editor, `--bar` is the height of its bar, with room around the buttons |
 | `--field` | Edge of a text field. `--border` is for lines that only decorate |
