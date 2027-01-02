@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const form = $('form'), status = $('[role=status]'), button = form.querySelector('button:not([type])'), old = $('#old'), list = $('#list'), find = $('#find'), bar = $('progress');
+const form = $('form'), status = $('#said p'), button = form.querySelector('button:not([type])'), old = $('#old'), list = $('#list'), find = $('#find'), bar = $('progress');
 /** A small element. What GitHub says is only ever text. */
 const h = (tag, props, ...inside) => { const one = Object.assign(document.createElement(tag), props); one.append(...inside); return one; };
 const icon = (name) => { const svg = $('#old svg').cloneNode(true); svg.firstElementChild.setAttribute('href', '#' + name); return svg; };
@@ -12,21 +12,24 @@ const asked = end ? new URLSearchParams(sessionStorage.getItem('asked') ?? '') :
 if (end) history.replaceState(null, '', location.pathname + (asked.size ? '?' + asked : ''));
 const ENDS = { old: 'That sign-in took too long, or began in another window. Try again.', refused: 'You did not let redpen in at GitHub, so you are not signed in.', failed: 'GitHub did not accept this sign-in. Try again.', lost: 'GitHub did not answer, so you are not signed in. Try again.' };
 const details = form.querySelector('details'), branch = form.elements.branch, make = form.elements.make, NEW = ' new';
-/** The list of branches, of which at first only the chosen one is known. '' is the default one. */
+/** Whose branches are in the list, or on their way. */
+let known = {};
+/** The list of branches, of which at first only the chosen one is known. '' is the default one, while its name is not. */
 const showBranches = (chosen, main = '', names = []) => {
+  chosen ||= main;
   const others = names.filter((name) => name !== main);
-  if (chosen === main) chosen = '';
-  if (chosen && chosen !== NEW && !others.includes(chosen)) others.unshift(chosen);
-  branch.replaceChildren(new Option(main ? main + ' (default)' : 'Default branch', ''), ...others.map((name) => new Option(name)), ...main ? [new Option('New branch…', NEW)] : []);
+  if (![main, NEW, ...others].includes(chosen)) others.unshift(chosen);
+  branch.replaceChildren(new Option(main ? main + ' (default)' : 'Default branch', main), ...others.map((name) => new Option(name)), ...main ? [new Option('New branch…', NEW)] : []);
   branch.value = chosen;
   if (main) $('#make small').textContent = `It starts as a copy of ${main}.`;
+  $('#unlisted').hidden = true; $('#unlisted').textContent = '';
   newBranch();
 };
-const newBranch = () => { const is = branch.value === NEW; $('#make').hidden = make.disabled = !is; if (!is) make.value = ''; button.textContent = is ? 'Create and open' : 'Open'; };
+const newBranch = () => { const is = branch.value === NEW; $('#make').hidden = make.disabled = !is; if (!is) make.value = ''; free(); button.textContent = is ? 'Create and open' : 'Open'; };
+/** A name that is taken already is no new branch. */
+const free = () => make.setCustomValidity([...branch.options].some((one) => one.value === make.value) ? `There is already a branch “${make.value}”. Choose it in the list, or take another name.` : '');
 /** The branch and the folder of a site. */
-const fill = ({ branch = '', dir = '' } = {}) => { known = ''; showBranches(branch ?? ''); form.elements.dir.value = dir ?? ''; };
-/** Whose branches are in the list. */
-let known = '';
+const fill = ({ branch = '', dir = '' } = {}) => { known = {}; showBranches(branch ?? ''); form.elements.dir.value = dir ?? ''; };
 if (asked.has('repo')) form.elements.repo.value = asked.get('repo');
 fill({ branch: asked.get('branch'), dir: asked.get('dir') });
 details.open = asked.has('branch') || asked.has('dir');
@@ -98,24 +101,30 @@ function choose() {
 async function loadBranches() {
   const repo = chosen().trim();
   // Nothing is asked in the name of nobody while it is not known yet who is signed in.
-  if (!details.open || form.hidden || button.disabled || known === repo || !repo.includes('/')) return;
-  known = repo;
-  const wait = new Option('Loading the branches…', '');
+  if (!details.open || form.hidden || button.disabled || known.repo === repo || !repo.includes('/')) return;
+  const mine = known = { repo }, wait = new Option('Loading the branches…', '');
   wait.disabled = true;
   if (branch.value !== NEW) branch.append(wait);
+  $('#unlisted').hidden = true; $('#unlisted').textContent = '';
   try {
     const { main, branches } = await ask('choices', { api, repo, token: form.elements.token.value.trim() });
     // While a site opens, the form stays as it was sent.
-    if (known === repo) { if (button.disabled) known = ''; else showBranches(branch.value, main, branches); }
-  } catch (error) { if (known === repo) { known = ''; if (!button.disabled) say('The branches are not in the list. ' + error.message, true); } }
+    if (known === mine) { if (button.disabled) known = {}; else showBranches(branch.value, main, branches); }
+  } catch (error) {
+    if (known === mine) {
+      known = {};
+      // It is said once: opening the site may have failed for the same reason, or is about to say so.
+      if (!button.disabled && status.textContent !== error.message) { $('#unlisted').textContent = 'The other branches are not in the list. ' + error.message; $('#unlisted').hidden = false; }
+    }
+  }
   wait.remove();
 }
 details.ontoggle = loadBranches;
 branch.onchange = () => { newBranch(); if (!make.disabled) make.focus(); };
 // Git allows no spaces in the name of a branch.
-make.oninput = () => { const at = make.selectionStart; make.value = make.value.replace(/\s/g, '-'); make.setSelectionRange(at, at); };
-$('#typed input').onchange = () => { known = ''; showBranches(''); loadBranches(); };
-form.elements.token.onchange = () => { known = ''; loadBranches(); };
+make.oninput = () => { const at = make.selectionStart; make.value = make.value.replace(/\s/g, '-'); make.setSelectionRange(at, at); free(); };
+$('#typed input').onchange = () => { known = {}; showBranches(''); loadBranches(); };
+form.elements.token.onchange = () => { known = {}; loadBranches(); };
 /** Only the repositories with these words. The chosen one stays, because its button to open it is there. */
 function filter() {
   const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -232,6 +241,7 @@ form.onsubmit = async (event) => {
   const asks = { ...Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, value.trim()])), api };
   if (asks.make) asks.branch = '';
   busy(true);
+  $('#unlisted').hidden = true; $('#unlisted').textContent = '';
   say('Starting…');
   // Without this, a browser may delete what is not published when its disk is full.
   navigator.storage?.persist?.().catch(() => {});

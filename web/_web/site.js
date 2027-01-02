@@ -80,18 +80,19 @@ export class Site {
   /** Forget the site that is open, and the changes that `given` names. */
   static forget(given) { return step((_, changes) => { onlyGiven(changes, given); return { gone: ['opened', 'place', 'token', ...[...changes.keys()].map((path) => 'change:' + path)] }; }); }
 
-  /** Go on in a new branch, which starts as a copy of the one that is open. What is not published comes along. */
+  /**
+   * A new branch, which starts as a copy of the one that is open, takes its place in the browser's storage. What is not
+   * published comes along. This object stays with the old branch, so whatever still waits for it stores nothing more.
+   */
   async fork(name) {
-    if (this.place.branch === name) return;
     const lost = await this.answered();
     // That Publish was for the other branch.
     if (lost || this.place.sent?.length) throw new Error(lost?.end === 'joined' ? 'Somebody else put changes online meanwhile. They are here now. Try again.' : 'It is not known yet whether the last Publish is online. Press Publish again first.');
     // What could not be stored before is tried again first.
     if (this.unkept) await this.keep();
     await this.github.make(name, this.place.head);
-    // With another id, no page that shows the old branch can write here.
-    const before = this.place, place = { ...before, id: crypto.randomUUID(), branch: name, online: undefined };
-    try { await this.stored(() => { this.place = place; return { put: [['opened', place.id], ['place', place]] }; }); } catch (error) { this.place = before; throw error; }
+    const place = { ...this.place, id: crypto.randomUUID(), from: this.place.id, branch: name, online: undefined };
+    await this.stored(() => ({ put: [['opened', place.id], ['place', place]] }));
   }
 
   /** Write in the browser's storage, unless another site was opened there. */

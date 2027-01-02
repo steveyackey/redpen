@@ -136,9 +136,11 @@ form > label { margin-bottom: 1.25rem; }
 #open { display: flex; flex-direction: column; gap: 1rem; }
 #list #open { padding: 0 1.25rem 1.25rem; }
 #open > button { align-self: flex-end; min-width: 7rem; }
-summary { width: fit-content; padding: .375rem 0; color: var(--muted); font-size: var(--t-s); cursor: pointer; }
+summary { width: fit-content; padding: calc((var(--control) - 1.5em) / 2) 0; color: var(--muted); font-size: var(--t-s); cursor: pointer; }
 summary:hover { color: var(--text); }
 details > div { display: grid; gap: 1rem; align-items: end; padding-top: .5rem; }
+/* Below the button, so that the button stays where it is when this comes in the middle of a click. */
+#unlisted { margin: .75rem 0 0; color: var(--muted); font-size: var(--t-s); overflow-wrap: anywhere; }
 @media (min-width: 32rem) { details > div { grid-template-columns: 1fr 1fr; } }
 #none { padding: 2rem 1.25rem; border: 1px dashed var(--field); border-radius: var(--radius-l); color: var(--muted); text-align: center; }
 form[inert] #find, form[inert] li:not(:has([type="radio"]:checked)), form[inert] details { opacity: .5; }

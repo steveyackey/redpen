@@ -39,15 +39,29 @@
   select.style.cssText = 'padding-left: 1.875rem; border-color: var(--line); text-overflow: ellipsis';
   $('branch').style.display = 'none';
   document.querySelector('#sidebar > header').after(row);
-  request('branches').then(({ branches }) => fresh.before(...branches.filter((one) => one !== place.branch).map((one) => new Option(one))), (error) => toast('The other branches are not in the list. ' + error.message));
+  let names = [place.branch];
+  request('branches').then(({ branches }) => { names = [place.branch, ...branches]; return fresh.before(...branches.filter((one) => one !== place.branch).map((one) => new Option(one))); }, (error) => toast('The other branches are not in the list. ' + error.message));
   const newBranch = () => {
     const name = h('input', { type: 'text', required: true, placeholder: 'new-look', autocapitalize: 'none', autocomplete: 'off', spellcheck: false, oninput: () => { const at = name.selectionStart; name.value = name.value.replace(/\s/g, '-'); name.setSelectionRange(at, at); } });
     ask('New branch', [labelled('Name', name), h('p', { className: 'muted' }, `It starts as a copy of ${place.branch}, and what you have not published comes along. Publish then goes to the new branch, and ${place.branch} stays as it is.`)], 'Create', async () => {
+      if (names.includes(name.value)) return `There is already a branch “${name.value}”. Choose it in the list, or take another name.`;
+      // It can't be called off, and what is typed meanwhile would be lost. So the window stays until there is an answer.
+      const dialog = $('dialog'), form = name.form, button = form.querySelector('.primary'), stay = () => dialog.showModal();
+      form.inert = true;
+      button.textContent = 'Creating…';
+      dialog.addEventListener('close', stay);
       try {
         if (!await app.save()) throw new Error('The page is not saved, so no branch was made.');
-        await request('branch', { make: name.value });
-      } catch (error) { return error.message; }
-      location.reload();
+        await request('branch', { make: name.value, id: SITE });
+        location.reload();
+        await new Promise(() => {});
+      } catch (error) {
+        dialog.removeEventListener('close', stay);
+        form.inert = false;
+        button.textContent = 'Create';
+        name.focus();
+        return error.message;
+      }
     });
   };
   select.onchange = async () => {

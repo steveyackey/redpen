@@ -626,14 +626,20 @@ try {
   await page.getByText("There is already a branch “new-look”.").waitFor();
   await page.locator("#dialog input").fill("a..b"); await page.locator("#dialog button.primary").click();
   await page.getByText("can’t be the name of a branch").waitFor();
+  await page.locator("#dialog input").fill("main"); await page.locator("#dialog button.primary").click();
+  await page.getByText("There is already a branch “main”.").waitFor();
   expect("a branch that is there stays as it is, and a wrong name makes none", [git(bare, "branch", "--list", "a*"), await shownBranch()], ["", "main"]);
   await shot("new-branch");
   await tab(async () => {
     await openPage(index);
     const later = page; page = context.pages().find((one) => one !== later && one.url().includes("#" + encodeURIComponent(file)));
     // Its answer is lost, and it is there all the same.
-    trap = { on: /^POST .git.refs$/, lose: true };
-    await Promise.all([page.waitForNavigation(), (async () => { await page.locator("#dialog input").fill("drafts/one"); await page.locator("#dialog button.primary").click(); })()]);
+    hold = held(/^POST .git.refs$/); trap.lose = true;
+    await Promise.all([page.waitForNavigation(), (async () => { await page.locator("#dialog input").fill("drafts/one"); await page.locator("#dialog button.primary").click();
+      await hold.here; await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); await sleep(100);
+      expect("the window stays while a branch is made, and takes no second click", [await page.locator("#dialog").evaluate((one) => one.open), await page.locator("#dialog form").evaluate((one) => one.inert)], [true, true]);
+      hold.go();
+    })()]);
     await page.waitForFunction(() => document.querySelector("#branches select")?.selectedOptions[0].textContent === "drafts/one");
     page = later;
     const q = canvas().locator("[contenteditable] p, p[contenteditable]").first(); await q.click(); await page.keyboard.type("Too late. ");
@@ -642,17 +648,39 @@ try {
   expect("a new branch begins where the old one was", [git(bare, "rev-parse", "drafts/one") === head, (await publish()).files.map((one) => one.path)], [true, [file]]);
   await everything();
   expect("and gets what was not published, while the old one stays", [at(file, "drafts/one").includes("For a draft."), at(index, "drafts/one").includes("Too late."), mainHead() === head], [true, false, true]);
+  const own = (action, body) => page.evaluate(async ([action, body]) => { const reply = await fetch("/_web/api/" + action, { method: "POST", body: JSON.stringify(body), headers: { "X-Redpen-Edit": "1" } }); return { status: reply.status, ...await reply.json() }; }, [action, body]);
+  const siteId = () => page.evaluate(async () => (await (await fetch("/_redpen/edit/app.js")).text()).match(/const SITE = '(.*)'/)[1]);
+  // A Publish that waits while another tab makes a branch.
+  await save(file, (text) => text + "\nWaits.\n");
+  const ticket = (await publish()).token, oldId = await siteId(), tip = git(bare, "rev-parse", "drafts/one");
+  hold = held(/^POST .git.refs$/);
+  const making = own("branch", { make: "drafts/three", id: oldId }); await hold.here;
+  const waiting = publish({ token: ticket }), twice = own("branch", { make: "drafts/three", id: oldId }); await sleep(200); hold.go();
+  expect("a new branch that is asked for twice is made once", [(await making).status, (await twice).status], [200, 200]);
+  expect("a Publish that waited goes to no branch", [(await waiting).end, git(bare, "rev-parse", "drafts/one") === tip, git(bare, "rev-parse", "drafts/three") === tip], ["failed", true, true]);
+  expect("an old page makes no branch of what is open now", [(await own("branch", { make: "drafts/four", id: oldId })).error?.includes("Another site or branch"), git(bare, "branch", "--list", "drafts/four")], [true, ""]);
+  await openPage(file);
+  expect("what it had is still there to publish", (await everything())[0], ["changed " + file]);
   trap = { on: /^PATCH/, drop: () => {} };
   await save(file, (text) => text + "\nMaybe.\n"); await publish({ token: (await publish()).token });
-  const own = (action, body) => page.evaluate(async ([action, body]) => { const reply = await fetch("/_web/api/" + action, { method: "POST", body: JSON.stringify(body), headers: { "X-Redpen-Edit": "1" } }); return { status: reply.status, ...await reply.json() }; }, [action, body]);
-  expect("no new branch while it is not known how a Publish ended", [(await own("branch", { make: "drafts/two" })).error?.includes("Press Publish again first"), git(bare, "branch", "--list", "drafts/two")], [true, ""]);
+  expect("no new branch while it is not known how a Publish ended", [(await own("branch", { make: "drafts/two", id: await siteId() })).error?.includes("Press Publish again first"), git(bare, "branch", "--list", "drafts/two")], [true, ""]);
   await everything();
+  await save(file, (text) => text + "\nStays.\n");
 
   // On the page with the sites.
   await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}`); await page.locator("#token").waitFor();
   await page.fill("[name=repo]", "me/site"); await page.fill("[name=token]", "good"); await page.click("summary"); await page.fill("[name=dir]", "site");
   await page.locator("[name=branch] option", { hasText: "new-look" }).waitFor({ state: "attached" });
-  expect("the branches are a list, the default one first", await page.locator("[name=branch] option").allTextContents(), ["main (default)", "drafts/one", "new-look", "New branch…"]);
+  expect("the branches are a list, the default one first", await page.locator("[name=branch] option").allTextContents(), ["main (default)", "drafts/one", "drafts/three", "new-look", "New branch…"]);
+  // The default one is meant, and not the one that is open.
+  await page.selectOption("[name=branch]", { label: "main (default)" }); await page.getByRole("button", { name: "Open", exact: true }).click();
+  await page.getByText("There are changes to me/site (drafts/three)").waitFor();
+  await page.fill("[name=token]", "bad"); await page.press("[name=token]", "Tab"); await page.locator("#unlisted").waitFor();
+  await page.fill("[name=token]", "good"); await page.press("[name=token]", "Tab"); await page.locator("#unlisted").waitFor({ state: "hidden" });
+  await page.click("summary"); await page.click("summary");
+  await page.selectOption("[name=branch]", { label: "New branch…" }); await page.fill("[name=make]", "new-look");
+  expect("the name of a branch that is there is not taken", await page.locator("[name=make]").evaluate((one) => [one.checkValidity(), one.validationMessage.includes("already")]), [false, true]);
+  await page.click("#close"); await page.locator("#really:enabled").click(); await page.locator("#old").waitFor({ state: "hidden" });
   await page.selectOption("[name=branch]", { label: "New branch…" }); await page.fill("[name=make]", ""); await page.locator("[name=make]").pressSequentially("from main");
   await shot("new-branch-start");
   trap = { on: /^GET .git.trees/, refuse: [500, {}] };
@@ -771,7 +799,7 @@ try {
     visitor = "me"; await enter();
     await page.locator("#list").waitFor();
     await shot("signed-in");
-    expect("an organization that closed itself to redpen is named, and hides nothing else", await page.locator("[role=status]").textContent(), "GitHub does not show what closed has: This installation has been suspended.");
+    expect("an organization that closed itself to redpen is named, and hides nothing else", await page.locator("#said p").textContent(), "GitHub does not show what closed has: This installation has been suspended.");
     expect("then a list of what may be changed, with what the address asked for", [await listed(), await page.inputValue("#list [name=repo]:checked"), await page.inputValue("[name=dir]"), await visible("#token"), await page.locator("#more").getAttribute("href"), new URL(page.url()).search.includes("signin")], [["me/site", "me/another"], "me/site", "site", false, "https://github.com/apps/redpen-test/installations/new", false]);
     expect("who is signed in is shown", await page.locator("#who").textContent(), "me");
 
@@ -936,7 +964,7 @@ try {
     }
   }
   expect("no error in the page", errors, []);
-} catch (error) { failed++; console.log("FAIL", String(error.stack).slice(0, 900), errors, await page?.evaluate(() => document.querySelector("[role=status], #status")?.textContent).catch(() => "")); await shot("failed"); }
+} catch (error) { failed++; console.log("FAIL", String(error.stack).slice(0, 900), errors, await page?.evaluate(() => document.querySelector("#said p, #status")?.textContent).catch(() => "")); await shot("failed"); }
 await context?.close(); await signin?.dispose(); github.closeAllConnections(); host.closeAllConnections();
 console.log(failed ? failed + " failed" : "all ok");
 finish(failed ? 1 : 0);
