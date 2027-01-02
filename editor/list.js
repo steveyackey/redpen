@@ -330,7 +330,7 @@ const press = (on) => {
   // The page in its frame would keep a release over it to itself.
   document.body.classList.toggle('pressing', on);
 };
-const release = () => { press(false); if (!drawWaits) return; drawTree(); if (!app.doc && !$('welcome').hidden) welcome(); };
+const release = () => { press(false); if (!drawWaits) return; drawWaits = false; drawTree(); if (!app.doc && !$('welcome').hidden) welcome(); };
 for (const list of ['tree', 'welcome']) $(list).addEventListener('pointerdown', (event) => { if (event.button === 0) press(true); });
 // The click follows the release. What it does finds the list free again.
 for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { if (pressing) setTimeout(release, 50); });
@@ -340,8 +340,8 @@ addEventListener('pointermove', (event) => { if (pressing && !event.buttons) rel
 
 /** Draw the list, but not under a press: a row that is replaced then never gets its click. */
 function drawTree() {
-  drawWaits = pressing;
-  if (!pressing) drawTreeNow();
+  if (pressing) drawWaits = true;
+  else drawTreeNow();
 }
 
 // ---- Keys in the list ----------------------------------------------------

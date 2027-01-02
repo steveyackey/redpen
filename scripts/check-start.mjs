@@ -310,13 +310,19 @@ try {
   const rows = '[...[...document.querySelectorAll("#welcome h2")].find((one) => one.textContent === "Drafts").parentElement.querySelectorAll("a:not(.button)")]';
   await until("the newest drafts are first", `return ${rows}[0].href.includes("newer.md") && ${rows}[1].href.includes("older.md")`);
   expect("with how they begin, as text", await run(`return ${rows}.slice(0, 2).map((one) => [one.querySelector(".start").textContent, one.querySelectorAll("b").length])`), [["Ferry times.", 0], ["Why do <b>all</b> my tomatoes split?", 0]]);
-  // The list is drawn again while the button is down, as when what was just written arrives.
-  const spot = await run(`const r = ${rows}[1].getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 }`);
-  await send("Input.dispatchMouseEvent", { type: "mousePressed", ...spot, button: "left", clickCount: 1 });
-  fs.appendFileSync(path.join(site, "content/posts/newer.md"), "\nMore.\n");
-  await until("the list on the left has it", 'return inside.app.site.recent[0].endsWith("newer.md") && inside.app.site.version > ' + await run("return inside.app.site.version"));
-  await sleep(150);
-  await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...spot, button: "left", clickCount: 1 });
+  // The lists are drawn again while the button is down, as when what was just written arrives.
+  const during = async (place, file, text) => {
+    const spot = await run(`const r = ${place}.getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 }`);
+    const version = await run("return inside.app.site.version");
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", ...spot, button: "left", clickCount: 1 });
+    fs.appendFileSync(path.join(site, "content/posts", file), text);
+    await until("the editor has the change", "return inside.app.site.version > " + version);
+    await sleep(150);
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...spot, button: "left", clickCount: 1 });
+  };
+  await during('document.querySelector("#tree .group")', "newer.md", "More of it.\n");
+  await until("a press on the left doesn't keep the start page old", `return ${rows}[0].querySelector(".start").textContent === "Ferry times. More of it."`);
+  await during(rows + "[1]", "newer.md", "\nAnd more.\n");
   await until("a press opens the draft", 'return document.querySelector("#where").title.endsWith("older.md")');
 } catch (error) {
   failures.push(String(error.stack ?? error));
