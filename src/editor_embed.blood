@@ -7840,7 +7840,10 @@ async function untilLive(seen) {
   for (;;) {
     await new Promise((done) => setTimeout(done, Date.now() - from < 60000 ? 5000 : 15000));
     if (watched !== seen) return;
-    const now = await onSite(seen.address).catch(() => null), time = Date.now() - from;
+    let now = await onSite(seen.address).catch(() => null);
+    const time = Date.now() - from;
+    // As at the start: a host may not let others read that a new page isn't there, while the home page answers.
+    if (now === null && !seen.before && time >= PATIENCE) now = await onSite(app.site.live + '/').then(() => '', () => null);
     if (watched !== seen) return;
     if (now === seen.text) return say(seen.title + ' is live.', 'See it');
     // No answer says nothing about the page: this computer may have no connection.

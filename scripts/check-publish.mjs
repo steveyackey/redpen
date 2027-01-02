@@ -284,6 +284,12 @@ try {
   await quiet("the text of an earlier Publish is not taken for the last one");
   deploy();
   await until("and then the last one is live", 'return document.querySelector("#toasts").textContent.includes("“Fresh” is live.")', 12000);
+  // A new page that never arrives, where the host doesn't let the editor read that it isn't there.
+  await put("never.md", "Never", "New.");
+  await toast("The editor tells you when “Never” is on the site.");
+  await run("Date.now = () => realNow() + 16 * 60 * 1000");
+  await until("a new page that doesn't arrive is missed", 'return document.querySelector("#toasts").textContent.includes("“Never” is still not on the site.")', 20000);
+  await run("Date.now = realNow");
   // A change that is taken back takes the watching with it.
   await put("fresh.md", "Fresh", "Gone soon.");
   await toast(online2);
