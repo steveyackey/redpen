@@ -40,6 +40,7 @@
 | `formulas` | `false` | `true`: `$x$` in text and `$$x$$` on lines of its own are TeX, drawn without a script. Then write `\$` where a dollar sign of the text could pair up with another, as in `$5 or 10$`, and `\|` for a `|` of a formula in a table. Android has no font for formulas: the docs say how to add one |
 | `diagrams` | `false` | `true`: code in the language `mermaid` is drawn without a script: `flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `pie`. Other kinds, and `click`, `linkStyle`, or `classDef` in a class diagram, stop the build. Colors come from the theme |
 | `topics` | `[]` | Topic groups `{slug, name, tags: [str]}`; adds `topics` context and `/topics/` + `/topics/<slug>/` routes when templates exist |
+| `organization` | none | For a company, club, or project: a name alone, or `name`, `url`, `logo` (112 by 112 pixels or more), `same_as` (full addresses of its profiles). Goes into the data for search engines. Ask for the profiles; don't guess them |
 | `authors` | none | People who write posts; see [Authors and required fields](#authors-and-required-fields) |
 | `post_fields` | none | Fields that every post has, which are required, and what they may be; see the same part |
 
@@ -54,6 +55,7 @@ authors:
   - name: Ann Lee               # as posts write it: author: Ann Lee, or [Ann Lee, Bob Ray]
     image: /images/ann.jpg      # optional, like url; other keys are for templates
     url: /about/ann/
+    same_as: https://github.com/annlee   # or a list: profiles elsewhere, for search engines
 post_fields:                    # posts only, not pages or docs
   author:
     required: true              # its values are the names in authors

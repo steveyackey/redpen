@@ -40,6 +40,7 @@ publish_at: 2027-03-01 09:00 -05:00 # with draft: true: published from then on, 
 aliases: ["/old-path/"]             # 301 redirects emitted to _redirects
 image: "/images/card.png"           # path from the site root or URL; og:image / twitter:image / JSON-LD image
 image_alt: "What the card shows"    # og:image:alt
+seo_title: "Run payroll | Acme"      # the whole <title>, only where search results should say something else than title
 robots: "noindex"                   # robots meta tag; noindex also leaves the sitemap
 series: "zero-js"                   # optional post series name
 series_order: 2                     # optional u64; series ordering (default 1000000)

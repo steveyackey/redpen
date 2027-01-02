@@ -67,6 +67,64 @@ priv fn add_author(cfg: SiteConfig, v: Value, mut seen: Set<str>, mut out: Vec<V
     out.push(Value.Map(m))
 }
 
+/// What `organization` in `site.yaml` says for the data of a page: a name alone, or a map with more. The setting itself
+/// stays as written, because a site may have had a key of that name for its own templates.
+priv fn organization_data(cfg: SiteConfig) -> Value {
+    let given = value_get(cfg.raw, "organization")
+    let name = match given {
+        .Str(text) => text.trim().clone(),
+        .Map(_) => value_str_or(given, "name", "").trim().clone(),
+        _ => return .Null,
+    }
+    if name.is_empty() && !(given is .Map(_)) { return .Null }
+    let m: Map<str, Value> = Map.new()
+    m.insert("name", Value.Str(if name.is_empty() { cfg.title.clone() } else { name }))
+    let url = author_address(value_str_or(given, "url", "/"))
+    m.insert("url", Value.Str(image_link(cfg.files_url, if url.is_empty() { "/" } else { url })))
+    m.insert("logo", Value.Str(image_link(cfg.files_url, author_address(value_str_or(given, "logo", "")))))
+    m.insert("same_as", value_get(given, "same_as").clone())
+    Value.Map(m)
+}
+
+/// What the data of a page can't use of `organization` and `authors`.
+priv fn profile_problems(cfg: SiteConfig) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let given = value_get(cfg.raw, "organization")
+    for key in ["url", "logo"] {
+        let written = value_str_or(given, key, "").trim().clone()
+        if !written.is_empty() && author_address(written).is_empty() { out.push("organization: `$key` is \"$written\", which search engines can't follow. Write a path from the top of the site, or the full address, with https://") }
+    }
+    add_profile_problems("organization", given, mut out)
+    for name in cfg.authors.keys_view() { add_profile_problems("authors: $name", cfg.authors.lookup(name) ?? .Null, mut out) }
+    out
+}
+
+priv fn add_profile_problems(whose: str, entry: Value, mut out: Vec<str>) {
+    let written = value_get(entry, "same_as")
+    if written is .Null { return }
+    let profiles: Vec<Value> = if written is .List(items) { items.clone() } else { [written.clone()] }
+    for p in profiles {
+        let address = value_text(p).trim().clone()
+        if !is_absolute(ascii_lower(address)) { out.push("$whose: `same_as` has \"$address\", which search engines can't follow. Write the full address, with https://") }
+    }
+}
+
+/// Pages whose `seo_title` leaves them without a title.
+priv fn seo_title_warnings(cfg: SiteConfig, docs: Vec<Doc>) -> Vec<AuditWarning> {
+    let out: Vec<AuditWarning> = Vec.new()
+    for d in docs {
+        let written = value_get(d.extra, "seo_title")
+        let usable = match written {
+            .Null => true,
+            .Str(text) => text.is_empty() || !text.trim().is_empty(),
+            .List(_) | .Map(_) => false,
+            _ => true,
+        }
+        if !usable { out.push(AuditWarning { message: "`seo_title` is no text, so the page has no title in search results", pages: [doc_file(cfg, d)] }) }
+    }
+    out
+}
+
 /// What lists show of the post `d`, with its authors when a template asks for those of a post in a list.
 priv fn summary_with_authors(cfg: SiteConfig, ts: TemplateSet, d: Doc) -> Value {
     let summary = doc_summary_value(d, cfg)

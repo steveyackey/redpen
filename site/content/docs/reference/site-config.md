@@ -15,7 +15,7 @@ updated: "2026-12-30"
 | `description` | `""` | Site tagline, fallback meta description, feed description |
 | `base_url` | `""` | Absolute address of the site, for example `https://use-redpen.dev`, or `https://example.com/team/` for a site [under a path](../guides/deploying.md#under-a-path). With a `?`, `#`, `..`, or two slashes in a row in it, links get no path, and `redpen check` tells you what to write. Used for canonical URLs, feeds, sitemap, `llms*.txt`, and absolute `page.permalink` |
 | `url` | none | Alias for `base_url`; used only when `base_url` is absent |
-| `author` | `""` | Feed managing editor and default author/publisher in JSON-LD |
+| `author` | `""` | Feed managing editor and default author in JSON-LD; the publisher too, without `organization` |
 | `language` | `"en"` | `<html lang>` and JSON-LD `inLanguage` |
 | `languages` | none | Languages of the site, the main one first, such as `[en, de]`. An entry is a code or `{code: de, name: Deutsch}`. `redpen new translation` writes it. The main one is also `language`. A list of several has no effect before one of them has its folder in `content/translations/`, or when `posts_dir`, `pages_dir`, or `docs_dir` holds `content/translations/`. A list of one has none when `language` is another one. See [Translate your site](../guides/translations.md). New in 0.24 |
 | `ui` | none | On a site with `languages`: words of redpen that you want otherwise, such as `search: Find`. The [names](template-context.md#words) are in the template context reference. New in 0.24 |
@@ -58,6 +58,7 @@ updated: "2026-12-30"
 | `formulas` | `false` | *New in 0.40.* `true` draws TeX between dollar signs: [formulas](../guides/writing.md#formulas). For the whole site, with all its languages |
 | `diagrams` | `false` | *New in 0.40.* `true` draws code in the language `mermaid`: [diagrams](../guides/writing.md#diagrams). For the whole site, with all its languages |
 | `topics` | `[]` | Optional topic groups; see below |
+| `organization` | none | The company, club, or project behind the site, for search engines: `name`, `url`, `logo`, and `same_as`. See [Who is behind the site](../guides/seo-and-agents.md#who-is-behind-the-site). New in 0.41 |
 | `authors` | none | People who write for the site, with a photo and a link; see [Authors](#authors). New in 0.31 |
 | `post_fields` | none | Fields that every post has: which are required, and what they may be; see [Fields of your posts](#fields-of-your-posts). New in 0.31 |
 
@@ -139,6 +140,7 @@ author: Ann Lee                # or [Ann Lee, Bob Ray]
 - `image` and `url` are optional: a path from the top of the site, or a full `https://` address. The default theme shows the photo and links the name.
 - The name in the post has to be the same as in the list. One that isn't there shows without a photo and link.
 - A post without `author` shows the `author` of the site.
+- `same_as` has the full address of a profile elsewhere, or a list of them. Search engines use it to know who the person is. New in 0.41.
 - Other keys of an entry, such as `role`, are there for your templates: `author_links` has the authors of a page, and `site.authors` the whole list.
 - redpen makes no page for an author. Write one in `content/pages/`, and link to it with `url`.
 
