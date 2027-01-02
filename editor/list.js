@@ -322,7 +322,7 @@ function drawTreeNow() {
   if (!app.doc) scrolledTo = null;
 }
 
-/** The mouse button or a finger is down on the list, and whether the list waits for its release. */
+/** The mouse button or a finger is down on a list, on the left or on the start page, and whether they wait for its release. */
 let pressing = false;
 let drawWaits = false;
 const press = (on) => {
@@ -330,8 +330,8 @@ const press = (on) => {
   // The page in its frame would keep a release over it to itself.
   document.body.classList.toggle('pressing', on);
 };
-const release = () => { press(false); if (!drawWaits) return; drawTree(); if (app.listing) drawListing(); };
-$('tree').addEventListener('pointerdown', (event) => { if (event.button === 0) press(true); });
+const release = () => { press(false); if (!drawWaits) return; drawWaits = false; drawTree(); if (!app.doc && !$('welcome').hidden) welcome(); };
+for (const list of ['tree', 'welcome']) $(list).addEventListener('pointerdown', (event) => { if (event.button === 0) press(true); });
 // The click follows the release. What it does finds the list free again.
 for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { if (pressing) setTimeout(release, 50); });
 addEventListener('click', () => { if (pressing) press(false); }, true);
@@ -340,8 +340,8 @@ addEventListener('pointermove', (event) => { if (pressing && !event.buttons) rel
 
 /** Draw the list, but not under a press: a row that is replaced then never gets its click. */
 function drawTree() {
-  drawWaits = pressing;
-  if (!pressing) drawTreeNow();
+  if (pressing) drawWaits = true;
+  else drawTreeNow();
 }
 
 // ---- Keys in the list ----------------------------------------------------
@@ -388,6 +388,8 @@ function showInList() {
 /** What is in the middle while no page is open: a list, or the start page. */
 function welcome() {
   const box = $('welcome');
+  // A row that is replaced under a press never gets its click.
+  if (pressing && !box.hidden) { drawWaits = true; return; }
   frame.hidden = $('source').hidden = true;
   box.hidden = false;
   drawBar();
@@ -395,12 +397,14 @@ function welcome() {
   drawUndo();
   if (app.endpoint) return drawEndpoint();
   if (app.listing) return drawListing();
-  const { recent } = app.site;
   const docs = app.site.docs.filter(isThere);
-  const drafts = docs.filter((doc) => doc.draft && !waits(doc));
+  const named = (paths) => paths.map((path) => docs.find((doc) => doc.path === path)).filter(Boolean);
+  // What was written last comes first, so that going on is one press. How its text begins tells drafts without a title apart.
+  const starts = new Map(app.site.drafts.map((one) => [one.path, one.start]));
+  const drafts = [...new Set([...named([...starts.keys()]), ...docs])].filter((doc) => doc.draft && !waits(doc));
   const next = docs.filter(waits).sort((a, b) => Date.parse(a.publish_at) - Date.parse(b.publish_at));
-  const edited = recent.map((path) => docs.find((doc) => doc.path === path)).filter((doc) => doc && !doc.draft).slice(0, 6);
-  const list = (label, entries, more) => entries.length ? h('div', {}, h('h2', {}, label), ...entries.map((doc) => h('a', { href: linkOf(doc.path) }, doc.title || 'Untitled', waits(doc) ? h('small', {}, inShort(new Date(doc.publish_at))) : null)), more) : null;
+  const edited = named(app.site.edited).filter((doc) => !doc.draft).slice(0, 6);
+  const list = (label, entries, more) => entries.length ? h('div', {}, h('h2', {}, label), ...entries.map((doc) => h('a', { href: linkOf(doc.path) }, starts.get(doc.path) ? h('span', {}, doc.title || 'Untitled', h('small', { className: 'start', dir: 'auto' }, starts.get(doc.path))) : doc.title || 'Untitled', waits(doc) ? h('small', {}, inShort(new Date(doc.publish_at))) : null)), more) : null;
   box.replaceChildren(...[
     updateLine(),
     online.message ? h('div', {}, h('p', { className: 'muted' }, 'The editor can’t put the site online: ' + plainWords(online.message))) : null,

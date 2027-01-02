@@ -66,3 +66,13 @@ test "web editor: site.yaml merges by line, and other files never (A5)" {
         assert web_joined(path, base, base, theirs, .Neither) == theirs
     }
 }
+
+test "web editor: a change of the same length is seen on a disk without times" {
+    provide { std.sys.MemFs, OnTime, std.tasks.PoolTasks } {
+        web_test_site("")?
+        write_text_file(WEB_ROOT, "content/pages/about.md", "---\ntitle: About\n---\n\nOne two.\n")?
+        let p = web_site(WEB_ROOT)
+        web_store(WEB_ROOT, "content/pages/about.md", std.bytes.of_str("---\ntitle: About\n---\n\nTwo one.\n"), p.version > 0u64)?
+        assert Preview.refresh(mut p) == .Pages
+    }
+}

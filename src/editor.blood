@@ -24,6 +24,9 @@ priv fn hide_trash(root: str) needs { std.sys.Fs } {
 /// How many of the last edited documents the start page is told about.
 const EDIT_RECENT: u64 = 12
 
+/// How much of a draft's text the start page shows.
+const EDIT_START: u64 = 120
+
 pub struct EditRequest {
     pub method: str
     /// Path without the query, still percent-encoded.
@@ -103,24 +106,58 @@ priv fn doc_entry(p: Preview, d: Doc, originals: Map<str, Doc>) -> Value {
     Value.Map(m)
 }
 
-/// The documents whose files changed last, newest first.
-priv fn last_edited(p: Preview) -> Vec<str> {
-    let found: Vec<(i64, str)> = Vec.new()
-    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
-        for m in place_marks(p.seen, open_place(p, kind)) {
-            if m.stat is .Some(s) && m.rel.ends_with(".md") && (found.len() < EDIT_RECENT || s.modified.ns > found[found.len() - 1u64].0) {
-                let at = found.len()
-                found.push((s.modified.ns, "${open_dir(p, kind)}/${m.rel}"))
-                while at > 0u64 && found[at - 1u64].0 < found[at].0 {
-                    found.swap(at - 1u64, at)
-                    at -= 1u64
-                }
-                found.truncate(EDIT_RECENT)
-            }
+/// What the lists of the editor say about the documents, in the order of the site.
+struct EditList {
+    docs: Vec<Value>
+    rows: Vec<EditRow>
+}
+
+struct EditRow {
+    path: str
+    state: EditState
+    /// How its text begins.
+    start: str
+}
+
+@derive(Eq)
+enum EditState { Draft, Waiting, Done }
+
+priv fn list_doc(mut l: EditList, p: Preview, d: Doc, originals: Map<str, Doc>) {
+    l.docs.push(doc_entry(p, d, originals))
+    // The language that is open has no file for this one.
+    if !d.stand_in.is_empty() { return }
+    let state = if !d.draft { EditState.Done } else if d.publish_at is .None { EditState.Draft } else { EditState.Waiting }
+    l.rows.push(EditRow { path: doc_file(p.cfg, d), state: state, start: if state == .Draft { truncate_text(d.excerpt, EDIT_START) } else { "" } })
+}
+
+/// The documents that were written last, newest first, all or those in `state`. What changed since the site was opened
+/// comes before the rest, for which only the time of the file tells. Where that is the same, the order of the site stays.
+priv fn last_edited(p: Preview, rows: Vec<EditRow>, times: Map<str, i64>, state: Option<EditState>) -> Vec<EditRow> {
+    let found: Vec<((i64, i64), EditRow)> = Vec.new()
+    for row in rows {
+        if state is .Some(s) && row.state != s { continue }
+        let when = (p.written.lookup(row.path) ?? i64.MIN, times.lookup(row.path) ?? i64.MIN)
+        if found.len() >= EDIT_RECENT && found[found.len() - 1u64].0 >= when { continue }
+        let at = found.len()
+        found.push((when, row.clone()))
+        while at > 0u64 && found[at - 1u64].0 < found[at].0 {
+            found.swap(at - 1u64, at)
+            at -= 1u64
         }
+        found.truncate(EDIT_RECENT)
     }
-    let out: Vec<str> = Vec.new()
-    for (_, path) in found { out.push(path.clone()) }
+    found.map(|f| f.1.clone())
+}
+
+priv fn edited_paths(rows: Vec<EditRow>) -> Value { Value.List(rows.map(|r| Value.Str(r.path.clone()))) }
+
+/// When the files of the documents that are open changed.
+priv fn file_times(p: Preview) -> Map<str, i64> {
+    let out: Map<str, i64> = Map.new()
+    for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] {
+        let dir = open_dir(p, kind)
+        for m in place_marks(p.seen, open_place(p, kind)) { if m.stat is .Some(s) { out.insert("$dir/${m.rel}", s.modified.ns) } }
+    }
     out
 }
 
@@ -152,16 +189,16 @@ priv fn code_name_reply(name: str) -> Reply {
 
 /// Everything the sidebar and the pickers show.
 priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
-    let docs: Vec<Value> = Vec.new()
+    let list = EditList { docs: Vec.new(), rows: Vec.new() }
     let b = open_site(p)
     let originals: Map<str, Doc> = if p.language.is_empty() { Map.new() } else { originals_by_key(p) }
-    for d in b.posts { docs.push(doc_entry(p, d, originals)) }
-    for d in b.pages { if !is_html_doc(d) { docs.push(doc_entry(p, d, originals)) } }
+    for d in b.posts { list_doc(mut list, p, d, originals) }
+    for d in b.pages { if !is_html_doc(d) { list_doc(mut list, p, d, originals) } }
     let seen: Set<str> = Set.new()
     let at = open_at(p)
     if b.sets[at].landing is .Some(d) {
         let _ = seen.insert(d.source.clone())
-        docs.push(doc_entry(p, d, originals))
+        list_doc(mut list, p, d, originals)
     }
     let sections: Vec<Value> = Vec.new()
     for s in b.sets[at].sections {
@@ -170,16 +207,16 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
         m.insert("slug", Value.Str(s.slug.clone()))
         m.insert("title", Value.Str(s.title.clone()))
         sections.push(Value.Map(m))
-        for d in s.pages { if !is_made(d) && seen.insert(d.source.clone()) { docs.push(doc_entry(p, d, originals)) } }
+        for d in s.pages { if !is_made(d) && seen.insert(d.source.clone()) { list_doc(mut list, p, d, originals) } }
     }
-    for d in b.sets[at].docs { if !is_made(d) && seen.insert(d.source.clone()) { docs.push(doc_entry(p, d, originals)) } }
+    for d in b.sets[at].docs { if !is_made(d) && seen.insert(d.source.clone()) { list_doc(mut list, p, d, originals) } }
     let m: Map<str, Value> = Map.new()
     m.insert("title", Value.Str(p.cfg.title.clone()))
     m.insert("at", Value.Str(p.site.path.at.clone()))
     let origin = live_origin(p.cfg.base_url)
     m.insert("page_script", Value.Bool(p.cfg.page_script))
     m.insert("live", Value.Str(if origin.is_empty() { "" } else { "$origin${p.site.path.at}" }))
-    m.insert("docs", Value.List(docs))
+    m.insert("docs", Value.List(list.docs))
     m.insert("version", Value.UInt(p.version))
     let dirs: Map<str, Value> = Map.new()
     for kind in [DocKind.Post, DocKind.Page, DocKind.Doc] { dirs.insert(kind_label(kind), Value.Str(open_dir(p, kind))) }
@@ -195,7 +232,16 @@ priv fn edit_site(p: Preview) -> Reply needs { std.sys.Fs } {
     m.insert("post_fields", post_fields_value(p.cfg.post_fields))
     m.insert("authors", Value.List(strings_to_values(p.cfg.authors.keys_view().to_vec())))
     m.insert("trash", Value.UInt(trash_files(p).len()))
-    m.insert("recent", Value.List(strings_to_values(last_edited(p))))
+    let times = file_times(p)
+    m.insert("recent", edited_paths(last_edited(p, list.rows, times, .None)))
+    // For the start page: what somebody is in the middle of, each with how it begins, and what is finished.
+    m.insert("drafts", Value.List(last_edited(p, list.rows, times, .Some(.Draft)).map(|r| -> Value {
+        let one: Map<str, Value> = Map.new()
+        one.insert("path", Value.Str(r.path.clone()))
+        one.insert("start", Value.Str(r.start.clone()))
+        Value.Map(one)
+    })))
+    m.insert("edited", edited_paths(last_edited(p, list.rows, times, .Some(.Done))))
     m.insert("topics", value_get(p.cfg.raw, "topics"))
     m.insert("components", components_value(p.site.ts))
     // How formulas and diagrams look, on a site that has them.

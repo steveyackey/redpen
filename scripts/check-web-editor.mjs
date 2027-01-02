@@ -65,7 +65,8 @@ const dice = (seed) => (n) => { seed = (Math.imul(seed, 1664525) + 1013904223) >
     const headers = { "X-Redpen-Edit": "1" }, method = body ? "POST" : "GET", text = body ? JSON.stringify(body) : "";
     const one = await (await fetch(base + "/_redpen/api/" + action, { method, headers, body: body && text })).text(), two = decoder.decode(web.ask(method, "/_redpen/api/" + action, headers, encoder.encode(text)).body);
     // Only the program on a computer keeps earlier versions, can publish, and knows when a file was last written.
-    const plain = (text) => { const value = JSON.parse(text); for (const name of ["root", "history", "versions", "publish", "hooks", "time", "recent", "version"]) delete value[name]; return JSON.stringify(value); };
+    // When a file changed is not the same in both, so these two lists have the same pages in another order.
+    const plain = (text) => { const value = JSON.parse(text); for (const name of ["root", "history", "versions", "publish", "hooks", "time", "recent", "version"]) delete value[name]; for (const name of ["drafts", "edited"]) value[name]?.sort((a, b) => JSON.stringify(a) < JSON.stringify(b) ? -1 : 1); return JSON.stringify(value); };
     const [a, b] = [plain(one).replaceAll(dir, "/site"), plain(two)], from = [...a].findIndex((c, i) => c !== b[i]);
     if (a !== b) wrong.push([action, body, a.slice(Math.max(0, from - 60), from + 200), b.slice(Math.max(0, from - 60), from + 200)]);
     return JSON.parse(one);
@@ -289,6 +290,13 @@ try {
   console.log("     the first opening took", Date.now() - from, "ms and", calls.length, "requests");
   await page.locator("#branches select").waitFor();
   expect("the branch is shown (A3)", await page.locator("#branches select option:checked").textContent(), "main");
+  {
+    const lame = await context.newPage(), wrong = []; lame.on("pageerror", (error) => wrong.push(String(error)));
+    await lame.addInitScript(() => { const real = fetch; if (!sessionStorage.again) globalThis.fetch = (...all) => String(all[0]).endsWith("/_web/api/place") ? Promise.resolve(new Response("{")) : real(...all); });
+    await lame.goto(home + "/_redpen/edit"); await lame.locator("#toasts").getByText("The branch can’t be shown").waitFor({ timeout: 15000 });
+    await lame.evaluate(() => { sessionStorage.again = "yes"; }); await lame.locator("#toasts button").click(); await lame.locator("#branches select").waitFor({ timeout: 15000 });
+    expect("a question about the branch without an answer is said, and can be asked again", wrong, []); await lame.close();
+  }
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 860 });
     if (width < 761 && !await page.locator("#branches").isVisible()) await page.click("#toggle-sidebar");
@@ -551,6 +559,25 @@ try {
     await tab(async () => { await page.goto(home + "/_redpen/edit"); await save(file, (text) => text + "\nHeard of it.\n"); });
     await canvas().getByText("Heard of it.").waitFor();
     console.log("ok   an open page hears of changes after the worker was stopped");
+
+    // The draft that was written in last is first on the start page, also after the worker starts anew with files that have no time.
+    await everything();
+    const made = [];
+    for (const title of ["Zulu", "Alpha", "Middle"]) { const { path } = await ask("new", { kind: "post", title }); made.push(path); await save(path, (text) => text + "\nBegins as " + title + ".\n"); }
+    const begun = async () => (await ask("site")).drafts.slice(0, 3).map((one) => one.path + ": " + one.start), last = [2, 1, 0].map((i) => `${made[i]}: Begins as ${["Zulu", "Alpha", "Middle"][i]}.`);
+    expect("the draft that was written in last is first", await begun(), last);
+    await cdp.send("ServiceWorker.stopAllWorkers");
+    expect("also after the browser stopped the editor", await begun(), last);
+    await everything(); expect("and after a Publish", await begun(), last);
+    await cdp.send("ServiceWorker.stopAllWorkers");
+    expect("and when it is stopped then", await begun(), last);
+    // Somebody else writes in one of them, which comes in with the next Publish.
+    theirs(made[0], (text) => text + "\nAnd theirs.\n"); await save(file, (text) => text + "\nBrings it in.\n"); await everything(); await everything();
+    const joined = [0, 2, 1].map((i) => `${made[i]}: Begins as ${["Zulu", "Alpha", "Middle"][i]}.`);
+    expect("what somebody else wrote last is first", await begun(), joined);
+    await cdp.send("ServiceWorker.stopAllWorkers");
+    expect("and stays so", await begun(), joined);
+    for (const path of made) await ask("trash", { path });
   }
   await everything();
 
@@ -842,6 +869,8 @@ try {
   expect("files of an older version that were left are not used", [(await change("new-look"))[0], (await change("main"))[0], await page.evaluate(async () => (await (await fetch("/_web/start.css")).text()) !== "old"), (await inUse()).sort()], [200, 200, true, ["redpen-a", "redpen-kept", "redpen-late"]]);
   served = "last"; await page.goto(home + "/_web/");
   expect("and go with the next version", await until("last"), ["redpen-last"]);
+  // The page loads itself again for it, which must be over before it is sent elsewhere.
+  await page.locator("#version").filter({ hasText: "Version last" }).waitFor(); await page.waitForLoadState();
   served = "";
 
   // Signing in, with the Worker as Cloudflare runs it, in a browser that knows nothing yet.
