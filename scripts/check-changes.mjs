@@ -87,6 +87,29 @@ try {
     expect(`its own changes were counted, with events ${late} ms late`, versions >= 4, true);
   }
 
+  // ---- A style sheet changes right after the page ------------------------------------------------------
+  const inList = (title) => `return [...document.querySelectorAll("#tree a")].some((one) => one.textContent.includes("${title}"))`;
+  const css = path.join(site, "static/own.css");
+  fs.writeFileSync(css, "a{}");
+  await sleep(700);
+  for (const title of ["Styled 1", "Styled 2", "Styled 3", "Page"]) {
+    write(read().replace(/title: .*/, `title: ${title}`));
+    await sleep(55);
+    fs.writeFileSync(css, `a{}/* ${title} */`);
+    await until(`${title} is in the list`, inList(title));
+    await sleep(400);
+  }
+
+  // ---- A page whose file was deleted is in the list again once it is kept -----------------------------
+  const was = read();
+  fs.rmSync(file);
+  await until("the editor says that the file is gone", 'return document.querySelector("#notice").textContent.includes("deleted")');
+  await until("the list has it no more", `return ![...document.querySelectorAll("#tree a")].some((one) => one.textContent.includes("page.md") || one.textContent.trim() === "Page")`);
+  await click(button("Keep my version", "#notice"));
+  await until("the list has it again", `return [...document.querySelectorAll("#tree a")].some((one) => one.textContent.includes("page.md") || one.textContent.trim() === "Page")`);
+  await soon("the file is there as it was", () => fs.existsSync(file) && read() === was);
+  await sleep(300);
+
   // ---- An agent writes to other paragraphs while someone types without a pause (CA2) -----------
   await clickBlock(2);
   let turns = 0;

@@ -9984,7 +9984,8 @@ const app = {
         if (moved) drawDetails();
       }
       if (this.doc === doc) { this.refreshPage(); this.drawChanges(); if (this.mode === 'visual') drawNotes(); }
-      if (!fields.length && change.source === undefined) this.findBroken();
+      // The lists have when a page was edited, and this one again if its file was gone. The page is saved without them too.
+      if (!fields.length && change.source === undefined && !saved.doc) this.loadSite().catch(() => {});
       this.takeUp();
       setTimeout(() => this.titleLeft());
       if (!this.heading && this.mode === 'visual' && !this.dirty) setTimeout(() => this.followHeading());
@@ -11252,10 +11253,8 @@ const listenOutside = () => {
   events.addEventListener('hooks', () => app.findHooks());
   events.addEventListener('branch', () => app.findBranch());
   events.addEventListener('reload', outside);
-  events.addEventListener('styles', (event) => {
-    app.version = Math.max(app.version, Number(event.data.split('-')[1]) || 0);
-    if (app.doc && app.mode === 'visual' && !app.dirty) app.open(app.doc.path);
-  });
+  // This counts nothing as seen: a page that changed just before may still have to be read.
+  events.addEventListener('styles', () => app.doc && app.mode === 'visual' && !app.dirty && app.open(app.doc.path));
 };
 const stopListening = () => { clearInterval(polling); events?.close(); events = null; };
 addEventListener('pagehide', stopListening);
