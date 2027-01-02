@@ -342,10 +342,32 @@ try {
   await soon("the description is in the file", () => /^description: "?Too much rain"?$/m.test(read("posts/older.md")));
   await run('window.field.value = ""; window.field.dispatchEvent(new Event("input", { bubbles: true })); return 1');
   await shows("Without one, search results show: “How can <b>all</b> my tomatoes split?”");
+  // Whoever types on in the title while the page is fetched sees it on the page too.
+  await run('window.realFetch = window.fetch; window.fetched = 0; window.fetch = async (url, options) => { const answer = await realFetch(url, options); if (/edit\\/page/.test(url)) { window.fetched++; await new Promise((done) => setTimeout(done, 600)); } return answer; }; return 1');
+  const named = (text) => run(`const field = [...document.querySelectorAll("#details label")].find((one) => one.textContent.startsWith("Title")).querySelector("input"); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event("input", { bubbles: true })); return 1`);
+  await named("One");
+  await until("the page is fetched", "return window.fetched > 0");
+  await named("One two");
+  await sleep(700);
+  await named("One two three");
+  expect("the title on the page", await run('const title = document.querySelector("#page").contentDocument.querySelector("[data-rp-field=title]"); return [title?.textContent, title?.isContentEditable]'), ["One two three", true]);
+  await run("window.fetch = realFetch; return 1");
+  await soon("the title is saved", () => title("posts/older.md") === "One two three");
+
   // In Markdown too, and with a template that says something else, as those of sites from before 0.41 do.
   await click(button("Markdown"));
   await until("the Markdown is there", 'return !document.querySelector("#source").hidden');
   fs.writeFileSync(path.join(site, "content/posts/older.md"), read("posts/older.md").replace("How can", "When do"));
+  await shows("Without one, search results show: “When do <b>all</b> my tomatoes split?”");
+  // A description that only the text on the screen lacks is not called what stands in for it.
+  fs.writeFileSync(path.join(site, "content/posts/older.md"), read("posts/older.md").replace(/^description:.*\n/m, "").replace("draft: true", "draft: true\ndescription: Old one"));
+  await until("the description is in the field", `return ${field}.querySelector("textarea").value === "Old one"`);
+  await sleep(300);
+  await run('inside.app.autosave = false; const source = document.querySelector("#source"); source.value = source.value.replace("description: Old one\\n", ""); for (const type of ["input", "change"]) source.dispatchEvent(new Event(type, { bubbles: true })); return 1');
+  await shows("Missing");
+  await sleep(500);
+  await shows("Missing");
+  await run("inside.app.autosave = true; return inside.app.save()");
   await shows("Without one, search results show: “When do <b>all</b> my tomatoes split?”");
   const base = path.join(site, "templates/base.html"), now = fs.readFileSync(base, "utf8");
   const old = now.replaceAll("page.meta_description | default(page.description)", "page.description");

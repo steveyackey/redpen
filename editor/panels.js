@@ -359,10 +359,9 @@ function drawAll(panel, doc) {
   const description = h('textarea', { rows: 3, value: text('description') || text('summary'), oninput: (event) => { app.set('description', event.target.value || null); count(); } });
   const left = h('small', { dir: 'auto' });
   const count = drawAbout = () => {
-    const { about, set } = app.doc ?? {};
+    const about = app.doc?.about;
     left.textContent = description.value.length ? description.value.length + ' characters. Search results often cut it near 160'
-      // Until the empty field is saved, the page still says what was in it.
-      : about && set.description !== null ? 'Without one, search results show: “' + about + '”' : 'Missing';
+      : about ? 'Without one, search results show: “' + about + '”' : 'Missing';
   };
   count();
 
