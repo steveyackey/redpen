@@ -302,5 +302,6 @@ try {
 } catch (error) {
   failures.push(String(error.stack ?? error));
   failures.push("toasts: " + await run('return document.querySelector("#toasts").textContent').catch(() => ""));
+  failures.push("where it was: " + await run('const button = document.querySelector("#publish"), page = document.querySelector("#page").contentDocument; return JSON.stringify([document.querySelector("#where").title, button.textContent, button.className, document.activeElement.id, page?.activeElement?.dataset.rpField, page?.querySelector("[data-rp-field=title]")?.textContent])').catch(() => ""));
 }
 await end("New starts a page at once, keeps what is typed, and leaves nothing behind.");

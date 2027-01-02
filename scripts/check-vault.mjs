@@ -18,10 +18,10 @@ const said = () => run('const all = [...document.querySelectorAll("#toasts .toas
 
 /** Put a text on the clipboard as another program would, and paste it over the word "here". */
 const paste = async (types, between) => {
-  for (let i = 0; i < 100 && await run("return !inside.idle()"); i++) await sleep(20);
-  await sleep(60);
-  fs.writeFileSync(file, "---\ntitle: Sheet\n---\n\nhere\n\nEnd\n");
-  await sleep(60);
+  await run("inside.reset()");
+  const START = "---\ntitle: Sheet\n---\n\nhere\n\nEnd\n";
+  for (let i = 0; i < 100 && (await run("return !inside.idle()") || fs.readFileSync(file, "utf8") !== START); i++) await sleep(20);
+  expect("Undo leads back to the start", fs.readFileSync(file, "utf8"), START);
   await until("the page is as at the start", 'return document.querySelector("#page").contentDocument.querySelector("[data-rp-root]")?.textContent.replace(/\\s+/g, "") === "hereEnd"');
   await settled("content/pages/sheet.md");
   await run(`document.querySelector("#toasts").replaceChildren();
@@ -46,7 +46,7 @@ try {
   const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   fs.writeFileSync(path.join(site, "static/images/cup.png"), pixel);
   fs.writeFileSync(file, "---\ntitle: Sheet\n---\n\nhere\n\nEnd\n");
-  await reach(["idle: () => !app.dirty", "back: () => undo()"]);
+  await reach(["idle: () => !app.dirty", "back: () => undo()", "reset: () => { while (past.length > 1) undo(); }"]);
   await open(site, "content/pages/sheet.md");
 
   // ---- Comments ------------------------------------------------------------------
