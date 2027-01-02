@@ -675,6 +675,12 @@ try {
   // The default one is meant, and not the one that is open.
   await page.selectOption("[name=branch]", { label: "main (default)" }); await page.getByRole("button", { name: "Open", exact: true }).click();
   await page.getByText("There are changes to me/site (drafts/three)").waitFor();
+  trap = { on: /^GET .branches/, refuse: [500, {}] };
+  await page.reload(); await page.locator("#token").waitFor(); await page.fill("[name=repo]", "me/site"); await page.fill("[name=token]", "good"); await page.click("summary"); await page.fill("[name=dir]", "site");
+  await page.locator("#unlisted").waitFor();
+  await page.selectOption("[name=branch]", { label: "Default branch" }); await page.getByRole("button", { name: "Open", exact: true }).click();
+  await page.getByText("There are changes to me/site (drafts/three)").waitFor();
+  console.log("ok   the default branch is meant even when the list did not come");
   await page.fill("[name=token]", "bad"); await page.press("[name=token]", "Tab"); await page.locator("#unlisted").waitFor();
   await page.fill("[name=token]", "good"); await page.press("[name=token]", "Tab"); await page.locator("#unlisted").waitFor({ state: "hidden" });
   await page.click("summary"); await page.click("summary");

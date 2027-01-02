@@ -239,6 +239,8 @@ navigator.serviceWorker?.addEventListener('message', ({ data }) => {
 form.onsubmit = async (event) => {
   event.preventDefault();
   const asks = { ...Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, value.trim()])), api };
+  // Who sees “Default branch” chosen means that one, and not the one that is open.
+  if (!asks.make && !asks.branch && details.open) asks.main = true;
   if (asks.make) asks.branch = '';
   busy(true);
   $('#unlisted').hidden = true; $('#unlisted').textContent = '';

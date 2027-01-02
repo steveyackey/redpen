@@ -54,12 +54,13 @@ const alone = async (job) => {
 const GONE = 'Another site or branch was opened in this browser, so this page can’t be saved any more. Copy what you wrote since, and load the page again.';
 
 const actions = {
-  async open({ api, repo, branch, make, dir, token }, say) {
+  async open({ api, repo, branch, main, make, dir, token }, say) {
     const place = await get('place');
     await alone(async (site) => {
       let given = new Set();
       // The form can't show the token that is here already.
       if (!token && place?.repo === repo) token = await get('token');
+      if (main) branch = await new GitHub({ api: LOCAL ? api : undefined, repo, token }).mainBranch();
       if (place) {
         const again = place.repo === repo && place.dir === plainDir(dir) && (make ? make === place.branch : !branch || branch === place.branch);
         try {
