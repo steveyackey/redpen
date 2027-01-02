@@ -43,5 +43,13 @@ export const step = (run) => kept('readwrite', (all, change) => {
   };
 });
 
-/** A file of the editor itself, as it was when this worker was installed. It is there without a connection too. */
-export const asset = async (name) => await caches.match(name) ?? fetch(name);
+let own = '', sums = {};
+/** Say which cache has this version of the editor, and what each of its files must be. */
+export const filesIn = (name, integrity) => { own = name; sums = integrity; };
+/** Asks for a file of the editor itself, and fails when what is online is another version of it. */
+export const fresh = (name) => new Request(name, { cache: 'reload', integrity: sums[name] ?? '' });
+/**
+ * A file of the editor itself, as it was when this worker was installed. It is there without a connection too. Files of
+ * an older version can be left, when a browser stopped the worker that was removing them, so only the own ones count.
+ */
+export const asset = async (name) => await (await caches.open(own)).match(name) ?? fetch(fresh(name)).catch(() => { throw new Error('A part of the editor is missing in this browser. Close all its tabs, and open it again with a connection.'); });

@@ -903,3 +903,16 @@ test "cli: an HTML file in static/ passes the strict audit without a title or he
         assert !after.1.contains("widget")
     }
 }
+
+test "cli: check warns when the feed has no full address to put before its links" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Process.Test, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Fixed, std.sys.Signals.Live, std.tasks.PoolTasks } {
+        assert cli_test_new_site("/c") == 0u8
+        let config = std.sys.Fs.read_text("/c/site.yaml")?
+        for (line, warns) in [("base_url: example.com", true), ("base_url: ''", true), ("base_url: https://example.com", false), ("base_url: example.com\nfeed_path: ''", false)] {
+            std.sys.write_text("/c/site.yaml", config.replace("base_url: \"https://example.com\"", line).replace(if line.contains("feed_path") { "feed_path: \"feed.xml\"" } else { "no such line" }, ""))?
+            let told = cli_test_run(["check", "/c"])
+            assert told.0 == 0u8
+            std.test.assert_eq(line, told.1.contains("the links in the feed lead nowhere"), warns)
+        }
+    }
+}

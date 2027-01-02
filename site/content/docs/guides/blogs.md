@@ -2,7 +2,7 @@
 title: "Blogs"
 description: "Posts, pagination, tags, topics, archive pages, related posts, and series in redpen."
 order: 6
-updated: "2026-12-30"
+updated: "2027-01-02"
 ---
 
 Blogs use the same pipeline as docs: Markdown with frontmatter, HTML templates, deterministic ordering, and the same derived outputs. Posts are optional; a docs-only site can set `blog_path: ""` and `feed_path: ""`.
@@ -164,4 +164,5 @@ Post pages receive `newer` and `older` in post-sort order. `newer` is the adjace
 - [Writing content](writing.md)
 - [Search](search.md)
 - [SEO and agents](seo-and-agents.md)
+- [Email and social media](sharing.md)
 - [Frontmatter reference](../reference/frontmatter.md)

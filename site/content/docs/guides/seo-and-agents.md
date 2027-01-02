@@ -127,7 +127,9 @@ Exact paths and content details are in the [outputs reference](../reference/outp
 
 ### RSS feed
 
-`feed.xml` is RSS 2.0 with channel title, home link, description, language, managing editor (when `author` is set), `atom:link`, `lastBuildDate` (the newest post date), and one item per published post with `title`, `link`, `guid`, `pubDate`, excerpt `description`, full `content:encoded`, and tag `category` elements. URLs are absolute using `base_url`. Set `feed_path: ""` to disable it.
+`feed.xml` is RSS 2.0 with channel title, home link, description, language, managing editor (when `author` is set), `atom:link`, `lastBuildDate` (the newest post date), and one item per published post with `title`, `link`, `guid`, `pubDate`, excerpt `description`, full `content:encoded`, and tag `category` elements. URLs are absolute using `base_url`. *New in 0.41:* those of the links and pictures in a post are too, so that they work in an email. Only links within the post, such as those of footnotes, stay short. Set `feed_path: ""` to disable it.
+
+Services can send your posts by email or share them from the feed: see [Email and social media](sharing.md).
 
 ### Sitemap
 

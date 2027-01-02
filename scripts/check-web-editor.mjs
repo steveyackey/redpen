@@ -9,6 +9,7 @@ import fs from "node:fs";
 import http from "node:http";
 import { Readable } from "node:stream";
 import { git as throughGit } from "../web/signin/git.js";
+import { Engine } from "../web/_web/engine.js";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { freePort, sleep, workspace } from "./browser.mjs";
@@ -103,7 +104,7 @@ git(other, "checkout", "-q", "-b", "main"); git(other, "add", "-A"); git(other, 
 git(other, "push", "-q", "origin", "main:refs/heads/new-look");
 
 /** What happens to the next request that fits: `before` runs first, `lose` breaks the connection after the work, `drop` gets it in the place of GitHub, `refuse` answers. */
-let trap = null, offline = false, down = false, packs = "", server = true;
+let trap = null, offline = false, down = false, packs = "", server = true, served = "";
 const calls = [];
 /** Break the connection. In Playwright's WebKit for Linux its network process sometimes crashes from that, so there it is an answer that means the same. */
 const cut = (req, res, begun) => { if (engine !== "webkit" || begun) return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
@@ -228,7 +229,7 @@ const host = http.createServer(async (req, res) => {
   const name = path.join(app, new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html"));
   if (!fs.existsSync(name)) { res.writeHead(404); return res.end(); }
   const type = TYPES[path.extname(name)] ?? "text/plain";
-  res.writeHead(200, { ...sure, "Content-Type": type }); res.end(added(fs.readFileSync(name), type));
+  res.writeHead(200, { ...sure, "Content-Type": type }); res.end(added(served === "mixed" && name.endsWith("/redpen.wasm") ? Buffer.concat([fs.readFileSync(name), Buffer.from([0])]) : name.endsWith("/sw.js") ? fs.readFileSync(name, "utf8").replace(/^const BUILD = .*/m, (line) => served ? `const BUILD = '${served}';` : line).replace(served === "kept" ? "await caches.delete(name)" : /$^/, "0") : fs.readFileSync(name), type));
 });
 const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", () => done("http://127.0.0.1:" + server.address().port)));
 const api = await listen(github), home = await listen(host);
@@ -622,7 +623,7 @@ try {
     await page.waitForFunction(() => document.querySelector("#branches select")?.selectedOptions[0].textContent === "main" && !document.querySelector("#branches select").disabled);
   });
   const p = canvas().locator("[contenteditable] p, p[contenteditable]").first(); await p.click(); await page.keyboard.type("Wrong place. ");
-  await page.getByText("Another site or branch was opened in this browser").first().waitFor();
+  await page.getByText("Another site or branch, or a newer editor, was opened in this browser").first().waitFor();
   expect("a page of another branch says so, and writes nothing", [(await page.locator("button", { hasText: "Keep mine" }).count()), await tab(async () => { await page.goto(home + "/_redpen/edit"); return (await publish()).files; })], [0, []]);
   await sign(""); await page.waitForURL("**/_redpen/edit*", { waitUntil: "commit" });
   expect("opening a site again keeps its token", (await publish()).end, "listed");
@@ -652,7 +653,7 @@ try {
     await page.waitForFunction(() => document.querySelector("#branches select")?.selectedOptions[0].textContent === "drafts/one");
     page = later;
     const q = canvas().locator("[contenteditable] p, p[contenteditable]").first(); await q.click(); await page.keyboard.type("Too late. ");
-    await page.getByText("Another site or branch was opened in this browser").first().waitFor();
+    await page.getByText("Another site or branch, or a newer editor, was opened in this browser").first().waitFor();
   });
   expect("a new branch begins where the old one was", [git(bare, "rev-parse", "drafts/one") === head, (await publish()).files.map((one) => one.path)], [true, [file]]);
   await everything();
@@ -718,10 +719,11 @@ try {
   // The plain address is that of the editor, and its own pages still lead to the home page of the site.
   await view.goto("about:blank"); await view.goto(home + "/"); await view.locator("#site-title").waitFor();
   const [front] = await Promise.all([context.waitForEvent("page"), view.click("#site-title")]);
-  await front.waitForLoadState(); const landed = new URL(front.url()).pathname; await front.reload();
+  await front.waitForLoadState("domcontentloaded"); const landed = new URL(front.url()).pathname; await front.reload({ waitUntil: "domcontentloaded" });
   expect("the plain address opens the editor, and the name of the site its home page", [new URL(view.url()).pathname, landed, new URL(front.url()).pathname], ["/_redpen/edit", "/", "/"]);
   await front.close();
-  expect("Cloudflare is told to add none", /no-transform/.test(sure["cache-control"]), true);
+  const rules = Object.fromEntries(fs.readFileSync(path.join(app, "_headers"), "utf8").split(/^(?=\/)/m).slice(1).map((rule) => [rule.split("\n")[0], rule.includes("no-transform")]));
+  expect("Cloudflare is told to add none to pages, and may compress the rest", rules, { "/*": false, "/": true, "/_web/": true });
   expect("nothing answers without the header (N4)", await page.evaluate(async () => [(await fetch("/_web/api/place")).status, (await fetch("/_redpen/api/publish", { method: "POST", body: "{}" })).status]), [403, 403]);
 
   // Many files in one answer of Git, and one by one where the editor has no server of its own.
@@ -759,12 +761,76 @@ try {
     console.log(`     opening ${posts} posts more took ${Math.round(took)} ms, ${many} requests for many files and ${single} for one`);
     expect("many files are the ones at GitHub" + (mode && ", also one by one"), [status, wrong, (await publish()).files, mode ? many === 0 : many === 1 && single < 4], [200, [], [], true]);
   }
+  git(other, "checkout", "-q", "-B", "larger", "origin/main"); for (let i = 0; i < 650; i++) fs.writeFileSync(inSite(`static/many-${i}.txt`), "" + i);
+  git(other, "add", "-A"); git(other, "commit", "-qm", "x"); git(other, "push", "-q", "-f", "origin", "larger"); git(other, "checkout", "-q", "main");
+  await forget(); calls.length = 0; server = false;
+  const [tooMany, , reason] = await change("larger");
+  server = true;
+  expect("GitHub is not asked for very many files one by one", [tooMany, reason.includes("GitHub allows so many only through the editor’s own server"), counted()[1] < 4], [409, true, true]);
   git(other, "checkout", "-q", "-B", "like-a-mark", "origin/large"); fs.writeFileSync(inSite("static/x.txt"), "redpen: this file is at GitHub, as " + "a".repeat(40));
   git(other, "add", "-A"); git(other, "commit", "-qm", "x"); git(other, "push", "-q", "-f", "origin", "like-a-mark"); git(other, "checkout", "-q", "main");
   await forget();
   expect("a file that looks like what stands for a picture here keeps no site from opening", (await change("like-a-mark"))[0], 200);
   expect("GitHub gets nothing that it does not need", [Object.keys(seen).filter((name) => /cookie|redpen|origin|referer/.test(name)), seen["git-protocol"]], [[], "version=2"]);
   await change("main");
+
+  const crash = (wasm) => { const engine = new Engine(); engine.wasm = { memory: {}, ...wasm }; try { engine.call("rp_list"); } catch (error) { return [engine.dead, error.message]; } };
+  expect("a crash says its cause", [crash({ rp_list() { throw new Error("unreachable"); } }), crash({})].map(([dead, why]) => [dead, why.split("The cause: ")[1]]), [[true, "unreachable (rp_list)."], [true, "parts of two versions (rp_list)."]]);
+
+  // A newer editor. The browser would show the older one until all tabs are closed, and then once more.
+  // A browser counts a closed tab a little longer.
+  await view.close(); await sleep(1000);
+  const inUse = () => page.evaluate(() => caches.keys()), waits = () => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting), until = async (name) => { for (let i = 0; i < 100 && String(await inUse().catch(() => "")) !== "redpen-" + name; i++) await sleep(100); for (;;) try { return await inUse(); } catch { await sleep(200); } };
+  await openPage(file); await save(file, (text) => text + "\nWritten in the older editor.\n");
+  await page.goto("about:blank"); served = "newer";
+  await page.goto(home + "/_web/");
+  expect("one visit brings a newer editor", await until("newer"), ["redpen-newer"]);
+  await page.locator("#old, form").first().waitFor({ state: "attached" });
+  await openPage(file);
+  expect("with what was written in the older one", (await publish()).files.map((one) => one.path), [file]);
+  const coming = async (name) => { served = name; await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update().catch(() => {}); }); for (let i = 0; i < 100 && !await waits().catch(() => false); i++) await sleep(100); };
+  const drawn = (one) => one.frameLocator("#page").locator("main h1, article h1").first().waitFor();
+  await openPage(file); await page.evaluate(() => { globalThis.changed = 0; navigator.serviceWorker.addEventListener("controllerchange", () => { changed++; }); });
+  served = "mixed"; await page.evaluate(async () => { const all = await navigator.serviceWorker.getRegistration(), end = new Promise((done) => all.addEventListener("updatefound", () => { const one = all.installing; one.addEventListener("statechange", () => done()); })); await all.update().catch(() => {}); await end; });
+  expect("a version whose files are not all its own is not used", await waits(), false);
+  await coming("newest");
+  const second = await context.newPage(); second.setDefaultTimeout(15000); await second.goto(`${home}/_redpen/edit#${encodeURIComponent(index)}`); await drawn(second); await sleep(1500);
+  expect("but not while another tab has the older one", [await page.evaluate(() => changed), (await inUse()).includes("redpen-newer"), await waits()], [0, true, true]);
+  await save(file, (text) => text + "\nAlso in the older editor.\n"); await page.reload(); await drawn(page); await second.reload(); await drawn(second);
+  await page.goto(home + "/_web/"); await page.locator("#version").filter({ hasText: "Version newer" }).waitFor(); await sleep(1000);
+  expect("also when the other one shows the page for opening a site", [(await inUse()).includes("redpen-newer"), await waits()], [true, true]);
+  await drawn(second);
+  await second.close(); await sleep(3000);
+  await page.goto(`${home}/_redpen/edit#${encodeURIComponent(file)}`);
+  expect("then the next page that is loaded brings it", await until("newest"), ["redpen-newest"]);
+  await canvas().getByText("Also in the older editor.").waitFor();
+  expect("and it is the page that was asked for", new URL(page.url()).hash, "#" + encodeURIComponent(file));
+  await page.goto(home + "/_web/");
+  expect("the page says which version it is", await page.locator("#version").filter({ hasText: /./ }).textContent(), "Version newest");
+  // The newer one can't begin while the older one still answers, and then nobody asks it about the tabs again.
+  await openPage(file); await save(file, (text) => text + "\nPublished during an update.\n"); await coming("late");
+  {
+    const slow = held(/^PATCH/), before = mainHead(), token = (await publish()).token;
+    publish({ token }).catch(() => {}); await slow.here;
+    await page.reload(); await drawn(page); await page.evaluate(() => { globalThis.changed = 0; navigator.serviceWorker.addEventListener("controllerchange", () => { changed++; }); });
+    slow.go(); for (let i = 0; i < 50 && mainHead() === before; i++) await sleep(100); await sleep(1500);
+    const third = await context.newPage(); third.setDefaultTimeout(15000); await third.goto(`${home}/_redpen/edit#${encodeURIComponent(index)}`); await drawn(third);
+    const quiet = await page.evaluate(() => changed); await page.reload(); await drawn(page);
+    expect("nor while a Publish runs", [quiet, mainHead() !== before, (await inUse()).includes("redpen-newest"), await waits()], [0, true, true, true]);
+    await third.close();
+  }
+  await sleep(3000); await openPage(file);
+  expect("and it comes afterwards", await until("late"), ["redpen-late"]);
+  // As on a telephone that stopped the worker while it was removing the files of an older version.
+  await openPage(file); await everything(); served = "kept";
+  await page.evaluate(async () => { const old = await caches.open("redpen-a"), now = await caches.open("redpen-late"); for (const name of ["/_web/redpen.wasm", "/_web/start.css"]) await old.put(name, new Response("old")); const all = await Promise.all((await now.keys()).map(async (one) => [one, await now.match(one)])); await caches.delete("redpen-late"); for (const [name, one] of all) await (await caches.open("redpen-late")).put(name, one); await (await navigator.serviceWorker.getRegistration()).update(); });
+  for (let i = 0; i < 100 && !await waits().catch(() => false); i++) await sleep(100);
+  await openPage(file);
+  await forget();
+  expect("files of an older version that were left are not used", [(await change("new-look"))[0], (await change("main"))[0], await page.evaluate(async () => (await (await fetch("/_web/start.css")).text()) !== "old"), (await inUse()).sort()], [200, 200, true, ["redpen-a", "redpen-kept", "redpen-late"]]);
+  served = "last"; await page.goto(home + "/_web/");
+  expect("and go with the next version", await until("last"), ["redpen-last"]);
+  served = "";
 
   // Signing in, with the Worker as Cloudflare runs it, in a browser that knows nothing yet.
   if (process.env.SIGNIN) {

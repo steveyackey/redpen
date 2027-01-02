@@ -9,6 +9,8 @@ const LATER = /\.(png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp4|webm|mov|mp3|wa
 const TRASH = '.redpen-trash/';
 /** From how many files on they are asked for together, and how many at once. */
 const FEW = 10, MANY = 1000;
+/** As many files can be asked for one by one before GitHub, which allows 900 requests a minute, would stop answering. */
+const SINGLE = 600;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const hex = (bytes) => new Uint8Array(bytes).toHex();
 const same = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
@@ -119,9 +121,11 @@ export class Site {
       if (missing.length > FEW) say(`Loading ${missing.filter((sha) => here.has(sha)).length} of ${missing.length} files…`);
     };
     if (missing.length > FEW) {
+      say(`Loading ${missing.length} files…`);
       const reader = await Engine.start(await compiled);
       for (let i = 0; i < missing.length; i += MANY) {
         const asked = missing.slice(i, i + MANY), pack = await this.github.pack(asked);
+        if (!pack && missing.length > SINGLE && await this.github.key()) throw new Error(`This site has ${missing.length} files to load. GitHub allows so many only through the editor’s own server, and there is none here.`);
         if (!pack) break;
         await store(reader.unpack(pack), asked);
       }

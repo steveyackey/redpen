@@ -34,10 +34,23 @@ if (asked.has('repo')) form.elements.repo.value = asked.get('repo');
 fill({ branch: asked.get('branch'), dir: asked.get('dir') });
 details.open = asked.has('branch') || asked.has('dir');
 
+/** Look for a newer editor, and load this page again with it, unless somebody did something here already or another tab is open. */
+let touched = !!end;
+for (const name of ['pointerdown', 'keydown', 'input']) addEventListener(name, () => { touched = true; }, { once: true });
+function newest(worker) {
+  const wait = (newer) => newer?.addEventListener('statechange', () => { if (newer.state === 'installed' && !touched) location.reload(); });
+  worker.addEventListener('updatefound', () => wait(worker.installing));
+  // The browser looks for one by itself when this page is loaded, and can have begun, or be done, before this script runs.
+  wait(worker.installing);
+  if (worker.waiting && !touched && performance.getEntriesByType('navigation')[0]?.type !== 'reload') location.reload();
+  worker.update().catch(() => {});
+}
+
 /** The worker that answers in the place of `redpen edit`. */
 const ready = (async () => {
   if (!navigator.serviceWorker) throw new Error('This browser can’t run the editor here. A private window is often the reason.');
-  await navigator.serviceWorker.register('/sw.js', { type: 'module', scope: '/' });
+  const worker = await navigator.serviceWorker.register('/sw.js', { type: 'module', scope: '/' });
+  if (navigator.serviceWorker.controller) newest(worker);
   await navigator.serviceWorker.ready;
   if (!navigator.serviceWorker.controller) await new Promise((done) => navigator.serviceWorker.addEventListener('controllerchange', done, { once: true }));
 })();
@@ -58,6 +71,7 @@ const layout = () => { $('#sites').hidden = old.hidden && form.hidden && $('#aga
 let place = { open: false };
 async function showOld() {
   place = await ask('place');
+  $('#version').textContent = 'Version ' + place.version;
   old.hidden = !place.open;
   $('#list-name').textContent = place.open ? 'Open another site' : 'Open a site';
   layout();
