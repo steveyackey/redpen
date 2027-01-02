@@ -355,7 +355,7 @@ priv fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.s
         }
         for i in 0u64..later.len() { warnings.append_move(later_links(root, later[i], files, broken)) }
         warnings.append_move(tag_path_warnings(root, cfg, ts)?)
-        warnings.append_move(seo_title_warnings(content.every()))
+        warnings.append_move(seo_title_warnings(cfg, content.every()))
         warnings.append_move(html_page_warnings(root, cfg))
         warnings.append_move(version_warnings(site))
         warnings.append_move(language_warnings(root, site))

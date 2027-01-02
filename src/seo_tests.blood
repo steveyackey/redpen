@@ -51,7 +51,7 @@ test "robots.txt separates training from search, and never blocks ad review" {
     let closed = robots_txt(seo_config("allow_ai_crawlers: false")?)
     assert closed.contains("User-agent: PerplexityBot\nDisallow: /\n")
     assert closed.starts_with("User-agent: *\nAllow: /\n")
-    // `*` does not count for the shared name, so it is always there in its own right.
+    // `*` does not count for the shared name, so a choice about training names it.
     assert search_only.contains("User-agent: __usage_ai-training\nDisallow: /\n")
     assert closed.contains("User-agent: __usage_ai-training\nDisallow: /\n")
     assert robots_txt(seo_config("allow_ai_training: true")?).contains("User-agent: __usage_ai-training\nAllow: /\n")
@@ -317,7 +317,9 @@ test "profiles and titles that search engines can't use are named" {
     }
     for (title, bad) in [("Good", false), ("2027", false), ("", false), ("\"  \"", true), ("[a, b]", true), ("{a: b}", true)] {
         let d = doc_from_source(.Page, "p.md", "---\ntitle: P\nseo_title: $title\n---\nP.\n", "blog", 100u64)?
-        assert "$title ${!seo_title_warnings([d]).is_empty()}" == "$title $bad"
+        let found = seo_title_warnings(default_config(), [d])
+        assert "$title ${!found.is_empty()}" == "$title $bad"
+        if bad { assert found[0].pages == ["content/pages/p.md"] }
     }
 }
 

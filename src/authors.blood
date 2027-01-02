@@ -110,7 +110,7 @@ priv fn add_profile_problems(whose: str, entry: Value, mut out: Vec<str>) {
 }
 
 /// Pages whose `seo_title` leaves them without a title.
-priv fn seo_title_warnings(docs: Vec<Doc>) -> Vec<AuditWarning> {
+priv fn seo_title_warnings(cfg: SiteConfig, docs: Vec<Doc>) -> Vec<AuditWarning> {
     let out: Vec<AuditWarning> = Vec.new()
     for d in docs {
         let written = value_get(d.extra, "seo_title")
@@ -120,7 +120,7 @@ priv fn seo_title_warnings(docs: Vec<Doc>) -> Vec<AuditWarning> {
             .List(_) | .Map(_) => false,
             _ => true,
         }
-        if !usable { out.push(AuditWarning { message: "`seo_title` is no text, so the page has no title in search results", pages: [d.source.clone()] }) }
+        if !usable { out.push(AuditWarning { message: "`seo_title` is no text, so the page has no title in search results", pages: [doc_file(cfg, d)] }) }
     }
     out
 }
