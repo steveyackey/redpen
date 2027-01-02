@@ -34,8 +34,8 @@ function drawVersion() {
   drawAbove();
   if (!versions.length) return;
   button.classList.toggle('old', !!app.docs);
-  button.firstElementChild.textContent = 'Docs ' + (app.docs || versions[0].name);
-  button.lastElementChild.textContent = app.docs ? 'Older' : 'Current';
+  writeIn(button.firstElementChild, 'Docs ' + (app.docs || versions[0].name));
+  writeIn(button.lastElementChild, app.docs ? 'Older' : 'Current');
 }
 
 /** The line above a page of an older version, and above a translation whose original changed since. */

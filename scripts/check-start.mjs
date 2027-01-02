@@ -25,7 +25,7 @@ const title = (file) => /^title: "?(.*?)"?$/m.exec(read(file))?.[1];
 try {
   await size(1280, 800);
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
-  await reach(["app"]);
+  await reach(["app", "drawBar"]);
   await open(site);
   const before = files();
 
@@ -184,7 +184,11 @@ try {
   await run(inFrame('const t = page.querySelector("[data-rp-field=title]"); document.querySelector("#page").contentWindow.focus(); t.focus(); page.getSelection().selectAllChildren(t)'));
   await press("Backspace", "Backspace", 8);
   await soon("the title is gone", () => !title("posts/tea.md"));
-  await publish();
+  // A save that ends during the press writes the bar again. Safari's engine dropped the click then.
+  const at = await run('const r = document.querySelector("#publish").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }');
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, button: "left", clickCount: 1 });
+  await run("inside.drawBar(); inside.app.status(); return 1");
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, button: "left", clickCount: 1 });
   await until("Publish asks for it", inTitle);
   expect("it is still a draft", /^draft: true$/m.test(read("posts/tea.md")), true);
   await type("Tea");
@@ -345,6 +349,8 @@ try {
   // Whoever types on in the title while the page is fetched sees it on the page too.
   await run('window.realFetch = window.fetch; window.fetched = 0; window.fetch = async (url, options) => { const answer = await realFetch(url, options); if (/edit\\/page/.test(url)) { window.fetched++; await new Promise((done) => setTimeout(done, 600)); } return answer; }; return 1');
   const named = (text) => run(`const field = [...document.querySelectorAll("#details label")].find((one) => one.textContent.startsWith("Title")).querySelector("input"); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event("input", { bubbles: true })); return 1`);
+  await named("On");
+  await sleep(200);
   await named("One");
   await until("the page is fetched", "return window.fetched > 0");
   await named("One two");

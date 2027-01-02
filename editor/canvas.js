@@ -345,12 +345,12 @@ function hint() {
 
 // ---- Title and lead ------------------------------------------------------
 
-/** Edit the title and description where the theme shows them. */
-function bindTitles(titles) {
+/** Edit the title and description where the theme shows them. `known` has what they can be on the page. */
+function bindTitles(known) {
   const free = [...page.querySelectorAll('h1, p, h2')].filter((node) => !root.contains(node) && !node.closest('nav, footer, aside, li'));
-  const same = (node, text) => text && node.textContent.trim().replace(/\s+/g, ' ') === text.trim().replace(/\s+/g, ' ');
-  const title = free.find((node) => node.tagName === 'H1' && same(node, titles.title)) ?? free.find((node) => same(node, titles.title));
-  const lead = free.find((node) => node.tagName === 'P' && same(node, titles.description));
+  const same = (node, field) => node.textContent.trim() && known.some((one) => plainLine(one[field]) === plainLine(node.textContent));
+  const title = free.find((node) => node.tagName === 'H1' && same(node, 'title')) ?? free.find((node) => same(node, 'title'));
+  const lead = free.find((node) => node.tagName === 'P' && same(node, 'description'));
   for (const [node, field, label] of [[title, 'title', 'Untitled'], [lead, 'description', 'Description']]) {
     if (!node) continue;
     node.dataset.rpTitle = label;
@@ -449,8 +449,13 @@ async function renderedPage(path) {
   return response.ok ? new DOMParser().parseFromString(text, 'text/html') : null;
 }
 
-/** What a page tells search engines about itself. Only its template knows what stands in for a description. */
-const saidBy = (rendered) => rendered.querySelector('meta[name="description"]')?.content.trim() ?? '';
+const plainLine = (text) => text.trim().replace(/\s+/g, ' ');
+
+/** What a page tells search engines in place of a description. Only its template knows. Empty when that is the description, one of those in `known`. */
+function standIn(rendered, known) {
+  const text = plainLine(rendered.querySelector('meta[name="description"]')?.content ?? '');
+  return known.some((one) => plainLine(one.description) === text) ? '' : text;
+}
 
 /** Take over everything around the content from a new rendering: date, tags, contents and so on. */
 function refreshAround(fresh, titles) {

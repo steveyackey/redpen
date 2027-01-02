@@ -2,6 +2,11 @@
 
 const $ = (id) => document.getElementById(id);
 
+/** Change the text on a button. Safari drops a click when the text under it is another one at its end, even with the same words. */
+function writeIn(button, text) {
+  if (button.firstChild?.nodeType === 3) button.firstChild.nodeValue = text; else button.textContent = text;
+}
+
 /** An element with properties, listeners (on...) and children. */
 function h(tag, props = {}, ...children) {
   const element = document.createElement(tag);
