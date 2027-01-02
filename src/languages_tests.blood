@@ -327,7 +327,7 @@ test "languages: no English is left in the scripts, and none of a script's code 
     let left: Vec<str> = Vec.new()
     for text in kept.items_view() { left.push(text.clone()) }
     left.sort()
-    assert std.text.join(left, "|") == " | › |(prefers-color-scheme: dark)|: |ArrowDown|ArrowUp|Enter"
+    assert std.text.join(left, "|") == " | › |(prefers-color-scheme: dark)|.post-footer a|: |ArrowDown|ArrowUp|Enter|display:block;margin:.5rem 0 1rem"
     // A word can't end the text it is in, or the script.
     let bad: Map<str, str> = Map.new()
     for (key, _) in en.entries() { bad.insert(key.clone(), "\"</script>\\") }

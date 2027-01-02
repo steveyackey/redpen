@@ -29,7 +29,7 @@
 | `toc` | `true` | Build TOC from `h2`–`h6` headings |
 | `search_index` | `true` | Write `/search-index.json` |
 | `search_ui` | `false` (true in scaffold/examples) | Emit `/search/` page with one small inline enhancement |
-| `page_script` | `false` | One deferred script: search panel on every page and copy buttons |
+| `page_script` | `false` | One deferred script: search panel on every page, copy buttons, and **Edit this page** for who came from the editor at edit.use-redpen.dev after a Publish (0.41; readers never see it; `#redpen-edit:` at the end of an address removes it) |
 | `allowed_scripts` | `[]` | Script files that `redpen audit` accepts besides redpen's own: `/js/tabs.js` or full `https://` addresses. Never inline code |
 | `fingerprint` | not set | Pages load CSS, JS, icons, and images with a version that follows the content (`/style.css?v=HASH`), so a changed file with the same name reaches readers; never write such versions by hand. Not covered: files that a stylesheet names, modules, fonts, and videos: rename those when they change. `false` turns it off. `true`: from `/_assets/` under content-hashed names, cached for a year via `_headers` |
 | `phone_images` | `true` | Builds make copies of wide images for phones (828 and 1320 pixels) in `/_assets/` of the output, never in `static/`. Images with a class, id, style, or `data-` attribute of their own get none; a script that changes `src` of another image must remove its `srcset`. `false` turns it off |

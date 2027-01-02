@@ -35,8 +35,8 @@ fill({ branch: asked.get('branch'), dir: asked.get('dir') });
 details.open = asked.has('branch') || asked.has('dir');
 
 /** Look for a newer editor, and load this page again with it, unless somebody did something here already or another tab is open. */
-let touched = !!end;
-for (const name of ['pointerdown', 'keydown', 'input']) addEventListener(name, () => { touched = true; }, { once: true });
+let touched = !!end, chose = false;
+for (const name of ['pointerdown', 'keydown', 'input']) addEventListener(name, () => { touched = chose = true; }, { once: true });
 function newest(worker) {
   const wait = (newer) => newer?.addEventListener('statechange', () => { if (newer.state === 'installed' && !touched) location.reload(); });
   worker.addEventListener('updatefound', () => wait(worker.installing));
@@ -67,6 +67,25 @@ const chosen = () => ($('#typed input') ?? list.querySelector('[name=repo]:check
 /** What there is to open: the site of before, or a list, or nothing yet. */
 const layout = () => { $('#sites').hidden = old.hidden && form.hidden && $('#again').hidden; };
 
+/** The page that the address asks for, from the link that authors see on their site, and why it can't be shown. */
+let wanted = asked.get('page'), missing = '';
+/** Go to the editor, with that page. */
+async function enter({ repo, branch }) {
+  touched = true;
+  const page = wanted;
+  wanted = null;
+  let source = '';
+  if (page && repo === asked.get('repo')) {
+    // A link may come from anyone, so it can name a page of the site and nothing else.
+    let at;
+    try { at = new URL(page, location.origin); } catch {}
+    if (page.startsWith('/') && at?.origin === location.origin && !/^\/(_web|_redpen|auth)\//.test(at.pathname)) source = (await fetch(at.pathname)).headers.get('X-Redpen-Source');
+    if (!source) { missing = `The page ${page} has no file of its own in ${repo}${branch ? ` (${branch})` : ''}. It may have another address there.`; throw new Error(missing); }
+  }
+  // Back leads to where the link was, and not through this page into the editor again.
+  location.replace('/_redpen/edit' + (source && '#' + source));
+}
+
 /** The site that is open in this browser already. */
 let place = { open: false };
 async function showOld() {
@@ -76,6 +95,7 @@ async function showOld() {
   $('#list-name').textContent = place.open ? 'Open another site' : 'Open a site';
   layout();
   if (!place.open) return;
+  if (wanted && place.repo === asked.get('repo') && [place.branch, ''].includes(asked.get('branch') ?? '') && place.dir === (asked.get('dir') ?? '')) await enter(place).catch(failed);
   old.querySelector('h2').textContent = place.repo;
   old.querySelector('.branch span').textContent = place.branch;
   const state = old.querySelector('.state');
@@ -221,15 +241,17 @@ async function showAccount() {
     if (person.picture) picture.src = person.picture;
     $('#who').replaceChildren(...person.picture ? [picture] : [], h('span', {}, person.name));
   }
-  if (!repositories) { tell(why ?? ''); return; }
+  if (!repositories) { tell([missing, why].filter(Boolean).join(' ')); return; }
   $('#more').href = install;
   showList(repositories.sites);
   // What the address asked for is not left out without a word.
-  tell([...repositories.why, pending && `redpen can’t open ${pending}. Choose it at GitHub with the link above, or sign in as somebody who may change it.`].filter(Boolean).map((one) => /[.!?]$/.test(one) ? one : one + '.').join(' '));
+  tell([missing, wanted && place.open && chosen() === asked.get('repo') && `Press Open to edit ${wanted}. That closes ${place.repo} (${place.branch}), which is open now`, ...repositories.why, pending && `redpen can’t open ${pending}. Choose it at GitHub with the link above, or sign in as somebody who may change it.`].filter(Boolean).map((one) => /[.!?]$/.test(one) ? one : one + '.').join(' '));
+  // Who wants to edit one page has nothing more to choose, as long as nothing is open and nobody began to choose.
+  if (wanted && !chose && !place.open && repositories.sites.some((one) => one.name === asked.get('repo')) && chosen() === asked.get('repo')) { chose = true; form.requestSubmit(); }
 }
 /** A Publish ends as the person who began it, so signing out waits for it. */
 const leave = async (then) => { say($('#signed').hidden ? 'Going to GitHub…' : 'Signing out. What is going online now comes first…'); try { await ask('out', {}); then(); } catch (error) { failed(error); } };
-$('#in button').onclick = () => leave(() => { sessionStorage.setItem('asked', asked); location.href = '/auth/start'; });
+$('#in button').onclick = () => leave(() => { sessionStorage.setItem('asked', asked); if (wanted) location.replace('/auth/start'); else location.href = '/auth/start'; });
 $('#out').onclick = () => leave(() => { location.href = '/_web/'; });
 const accountShown = () => showAccount().catch((error) => { if (button.disabled) return; $('#wait').hidden = true; $('#again').hidden = false; layout(); tell(error.message); });
 $('#again').onclick = accountShown;
@@ -263,6 +285,6 @@ form.onsubmit = async (event) => {
   navigator.storage?.persist?.().catch(() => {});
   try {
     await ask('open', asks);
-    location.href = '/_redpen/edit';
-  } catch (error) { busy(false); failed(error); button.focus({ preventScroll: true }); }
+    await enter(asks);
+  } catch (error) { await showOld().catch(() => {}); busy(false); failed(error); button.focus({ preventScroll: true }); }
 };

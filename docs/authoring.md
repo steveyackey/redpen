@@ -63,7 +63,7 @@ Docs mode activates when `docs_dir` (default `content/docs`) exists and contains
 | `toc` | `true` | Build TOC from `h2` through `h6` headings |
 | `search_index` | `true` | Emit `/search-index.json` |
 | `search_ui` | `false` (true in scaffold/examples) | Emit `/search/` page |
-| `page_script` | `false` | Search panel on every page and copy buttons (one deferred script) |
+| `page_script` | `false` | Search panel on every page, copy buttons, and the author's own link to edit a page (one deferred script) |
 | `allowed_scripts` | `[]` | Script files that `redpen audit` accepts besides redpen's own: `/js/tabs.js` or `https://` addresses |
 | `fingerprint` | not set | Pages load static files with a version (`/style.css?v=HASH`); `true` loads them under content-hashed names in `/_assets/`, `false` by plain addresses |
 | `phone_images` | `true` | Make smaller copies of wide images for phones, in the output only |
