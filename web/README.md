@@ -1,6 +1,6 @@
 # The editor in a browser, without `redpen edit`
 
-In development: it is not online, and no release has it. redpen's own code as WebAssembly (`src/web_editor.blood`) answers
+In development, at https://edit.use-redpen.dev. No release has it. redpen's own code as WebAssembly (`src/web_editor.blood`) answers
 what `redpen edit` answers, and GitHub's API takes the place of Git. `docs/architecture.md` says how it holds together.
 
 To try it on your own computer, in the Nix dev shell:
@@ -49,7 +49,7 @@ To put it online, run the workflow "web editor" on `main`. It needs, once:
 | `_web/rules.js` | `.gitignore` and `.gitattributes` |
 | `_web/engine.js` | Runs redpen as WebAssembly |
 | `_web/edit.js` | What the editor has more here: the list of branches |
-| `_web/index.html`, `_web/start.js` | The page that opens a site |
+| `_web/index.html`, `_web/start.css`, `_web/start.js` | The page where one signs in and opens a site. Its pen and icon come from `site/static/` |
 
 What is missing, compared with `redpen edit`:
 

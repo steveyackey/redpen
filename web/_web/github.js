@@ -28,7 +28,10 @@ export class GitHub {
     }
   }
 
-  /** The repositories that the person let redpen into, and why there may be more: `{ names, why }`. */
+  /** Who is signed in, to show it. */
+  async person() { const { login, avatar_url } = await this.call('/user'); return { name: login, picture: avatar_url }; }
+
+  /** The repositories that the person let redpen into, the last changed first, and each reason why there may be more: `{ sites: [{ name, closed, pushed }], why: [] }`. */
   async repositories() {
     const pages = async (path, name) => {
       const all = [];
@@ -40,8 +43,9 @@ export class GitHub {
       why.push(`GitHub does not show what ${account?.login} has: ${error.said || error.message}`);
       return [];
     })));
-    const names = lists.flat().filter((one) => one.permissions?.push && !one.archived).map((one) => one.full_name).sort((a, b) => a.localeCompare(b));
-    return { names, why: why.join(' ') };
+    const sites = lists.flat().filter((one) => one.permissions?.push && !one.archived).map((one) => ({ name: one.full_name, closed: !!one.private, pushed: one.pushed_at ?? '' }))
+      .sort((a, b) => b.pushed.localeCompare(a.pushed) || a.name.localeCompare(b.name));
+    return { sites, why };
   }
 
   async send(path, key, { method = 'GET', body, raw }) {
@@ -50,7 +54,7 @@ export class GitHub {
     if (key) headers.Authorization = 'Bearer ' + key;
     let response;
     try {
-      response = await fetch((path.startsWith('/user/') ? this.api : this.base) + path, { method, headers, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(60000) });
+      response = await fetch((path.startsWith('/user') ? this.api : this.base) + path, { method, headers, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(60000) });
       if (response.ok) return raw ? new Uint8Array(await response.arrayBuffer()) : await response.json();
     } catch { throw lost(); }
     if (response.status >= 500) throw lost();
