@@ -7,8 +7,8 @@ import { allChanges, asset, blobKeys, get, getAll, putAll, step } from './store.
 
 const LATER = /\.(png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp4|webm|mov|mp3|wav|pdf|zip)$/i;
 const TRASH = '.redpen-trash/';
-/** From how many files on they are asked for together, and how many at once: GitHub ends a request that takes 10 seconds. */
-const FEW = 10, MANY = 100;
+/** From how many files on they are asked for together, and how many at once. */
+const FEW = 10, MANY = 1000;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const hex = (bytes) => new Uint8Array(bytes).toHex();
 const same = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
@@ -88,43 +88,28 @@ export class Site {
 
   /** The bytes of files in the repository, `[path, sha]` each, from this browser where it has them. */
   async bytes(wanted, at, say = () => {}) {
-    const shas = [...new Set(wanted.map(([, sha]) => sha))], here = new Map(), kept = await getAll(shas.map((sha) => 'blob:' + sha));
-    const pathOf = new Map(wanted.map(([path, sha]) => [sha, path])), missing = shas.filter((sha, i) => !(kept[i] && here.set(sha, kept[i])));
-    let done = 0;
+    const pathOf = new Map(wanted.map(([path, sha]) => [sha, path])), shas = [...pathOf.keys()], here = new Map();
+    (await getAll(shas.map((sha) => 'blob:' + sha))).forEach((bytes, i) => { if (bytes) here.set(shas[i], bytes); });
+    const missing = shas.filter((sha) => !here.has(sha));
+    // What is stored stays for the next try, when a later part does not come.
     const store = async (some) => {
       await putAll([...some].map(([sha, bytes]) => ['blob:' + sha, bytes]));
       for (const [sha, bytes] of some) here.set(sha, bytes);
-      done += some.size;
-      if (missing.length > 20) say(`Loading ${done} of ${missing.length} files…`);
+      if (missing.length > FEW) say(`Loading ${missing.filter((sha) => here.has(sha)).length} of ${missing.length} files…`);
     };
-    const each = (count, list, job) => { const queue = list.values(); return Promise.all(Array.from({ length: count }, async () => { for (const one of queue) await job(one); })); };
-    if (missing.length > FEW && await this.github.key()) {
-      const groups = [];
-      for (let i = 0; i < missing.length; i += MANY) groups.push(missing.slice(i, i + MANY));
-      // How many fit in one request. Too much leads to half as many, for the rest too, and a slow connection to few.
-      let most = MANY;
-      const load = async (group, again) => {
-        if (group.length > most) { for (let i = 0, size = most; i < group.length; i += size) await load(group.slice(i, i + size)); return; }
-        let some;
-        // Any other error is one for the person: asking for each file instead would only bring GitHub's limits closer.
-        // What is here by then stays for the next try.
-        try { some = await this.github.texts(group, group.length > FEW ? 20000 : 60000); } catch (error) {
-          if (!error.much && !error.slow || group.length <= FEW && (again || error.slow)) throw error;
-          some = new Map();
-          most = Math.min(most, error.slow ? FEW : Math.max(FEW, Math.ceil(group.length / 2)));
-        }
-        const left = group.filter((sha) => !some.has(sha));
-        if (left.length && some.size) most = Math.min(most, Math.max(FEW, some.size));
-        // A text that is not the file byte for byte is asked for below.
-        for (const [sha, bytes] of some) if (!bytes || await nameOf(bytes) !== sha) some.delete(sha);
-        if (some.size) await store(some);
-        // Few that do not come, a second time too, are asked for below.
-        const same = left.length === group.length;
-        if (left.length && !(again && same)) await load(left, same && group.length <= FEW);
-      };
-      await each(4, groups, load);
+    if (missing.length > FEW) {
+      const reader = await Engine.start(await compiled);
+      for (let i = 0; i < missing.length; i += MANY) {
+        const asked = missing.slice(i, i + MANY), pack = await this.github.pack(asked);
+        if (!pack) break;
+        // Only what has the name that was asked for is the file that GitHub has.
+        const some = new Map(await Promise.all(reader.unpack(pack).map(async (bytes) => [await nameOf(bytes), bytes])));
+        if (some.size !== asked.length || !asked.every((sha) => some.has(sha))) throw new Error('GitHub did not send the files as it has them. Try again.');
+        await store(some);
+      }
     }
-    await each(16, missing.filter((sha) => !here.has(sha)), async (sha) => store(new Map([[sha, await this.github.blob(sha, at, pathOf.get(sha))]])));
+    const queue = missing.filter((sha) => !here.has(sha)).values();
+    await Promise.all(Array.from({ length: 16 }, async () => { for (const sha of queue) await store(new Map([[sha, await this.github.blob(sha, at, pathOf.get(sha))]])); }));
     return new Map(wanted.map(([path, sha]) => [path, here.get(sha)]));
   }
 

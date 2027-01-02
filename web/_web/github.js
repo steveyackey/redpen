@@ -1,10 +1,12 @@
-// What the editor needs of GitHub, through its REST API, and GraphQL for many files at once. It never forces a branch.
+// What the editor needs of GitHub, through its REST API. It never forces a branch.
 
 import { renew } from './session.js';
 import { get } from './store.js';
 
-const API = 'https://api.github.com', encoder = new TextEncoder();
-const SOON = 'GitHub allows no more requests for now. Try again in a few minutes.', HOUR = 'GitHub allows no more requests for now. Try again in an hour.', secondary = (said) => /secondary rate limit/i.test(said);
+const API = 'https://api.github.com', decoder = new TextDecoder();
+const lost = () => Object.assign(new Error('GitHub does not answer. Check the connection.'), { lost: true });
+const LIMIT = 'GitHub allows no more requests for now. ';
+const REFUSED = { 401: 'GitHub does not accept the access token. It may have ended. Open the site again with a new one: your changes are kept.', 404: 'GitHub has no such repository or branch, or you have not let redpen into it.' };
 const branchPath = (branch) => branch.split('/').map(encodeURIComponent).join('/');
 
 export class GitHub {
@@ -14,12 +16,15 @@ export class GitHub {
   /** What GitHub knows this person by, or nothing. */
   async key() { return this.token || await get('session'); }
 
-  async call(path, options = {}) {
+  call(path, options = {}) { return this.signed((key) => this.send(path, key, options)); }
+
+  /** Run `ask` with the access token, and once more with a new one when GitHub says that it ended. */
+  async signed(ask) {
     const key = await this.key();
-    try { return await this.send(path, key, options); } catch (error) {
+    try { return await ask(key); } catch (error) {
       if (error.status !== 401 || this.token || !key) throw error;
       // GitHub did nothing, so the same can be asked again.
-      return this.send(path, await renew(key), options);
+      return ask(await renew(key));
     }
   }
 
@@ -39,23 +44,57 @@ export class GitHub {
     return { names, why: why.join(' ') };
   }
 
-  async send(path, key, { method = 'GET', body, raw, wait = 60000 }) {
+  async send(path, key, { method = 'GET', body, raw }) {
     this.requests++;
     const headers = { Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json' };
     if (key) headers.Authorization = 'Bearer ' + key;
-    const lost = () => Object.assign(new Error('GitHub does not answer. Check the connection.'), { lost: true });
-    const signal = AbortSignal.timeout(wait);
     let response;
     try {
-      response = await fetch((/^\/(user\/|graphql$)/.test(path) ? this.api : this.base) + path, { method, headers, body: body && JSON.stringify(body), cache: 'no-store', signal });
+      response = await fetch((path.startsWith('/user/') ? this.api : this.base) + path, { method, headers, body: body && JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(60000) });
       if (response.ok) return raw ? new Uint8Array(await response.arrayBuffer()) : await response.json();
-    } catch { throw Object.assign(lost(), { slow: signal.aborted }); }
-    if (response.status >= 500) throw Object.assign(lost(), { status: response.status });
+    } catch { throw lost(); }
+    if (response.status >= 500) throw lost();
     const { message = '' } = await response.json().catch(() => ({}));
-    const soon = secondary(message), limit = soon || response.headers.get('x-ratelimit-remaining') === '0' || response.status === 429;
-    const why = soon ? SOON : limit ? 'GitHub allows no more requests for now. ' + (key ? 'Try again in an hour.' : 'It allows many more when you are signed in.')
-      : { 401: 'GitHub does not accept the access token. It may have ended. Open the site again with a new one: your changes are kept.', 404: 'GitHub has no such repository or branch, or you have not let redpen into it.' }[response.status] ?? 'GitHub refused this: ' + message;
+    const soon = /secondary rate limit/i.test(message), limit = soon || response.headers.get('x-ratelimit-remaining') === '0' || response.status === 429;
+    const why = limit ? LIMIT + (soon ? 'Try again in a few minutes.' : key ? 'Try again in an hour.' : 'It allows many more when you are signed in.')
+      : REFUSED[response.status] ?? 'GitHub refused this: ' + message;
     throw Object.assign(new Error(why), { status: response.status, said: message });
+  }
+
+  /**
+   * The files with the names `shas` in one pack, which `rp_unpack` reads, asked for as Git does it. That goes through
+   * the sign-in's server, because GitHub answers no web page in this language. Returns null where the editor has none.
+   */
+  pack(shas) {
+    return this.signed(async (key) => {
+      this.requests++;
+      const line = (text) => (text.length + 4).toString(16).padStart(4, '0') + text;
+      const body = [line('command=fetch\n'), line('object-format=sha1\n'), '0001', line('no-progress\n'), line('ofs-delta\n'), ...shas.map((sha) => line(`want ${sha}\n`)), line('done\n'), '0000'].join('');
+      // A slow connection may take as long as it needs, but something has to come.
+      const stop = new AbortController(), parts = [];
+      let timer, response;
+      const wait = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 20000); };
+      wait();
+      try {
+        response = await fetch('/auth/git/' + this.repo, { method: 'POST', headers: { 'X-Redpen-Edit': '1', ...key && { Authorization: 'Bearer ' + key } }, body, cache: 'no-store', signal: stop.signal });
+        const reader = response.body.getReader();
+        for (let part; !(part = await reader.read()).done;) { wait(); parts.push(part.value); }
+      } catch { throw lost(); } finally { clearTimeout(timer); }
+      if (response.status >= 500) throw lost();
+      if (!response.headers.has('X-Redpen-Git')) return null;
+      const all = new Uint8Array(await new Blob(parts).arrayBuffer());
+      if (!response.ok) throw Object.assign(new Error(response.status === 429 ? LIMIT + 'Try again in a few minutes.' : REFUSED[response.status] ?? 'GitHub refused this: ' + decoder.decode(all).slice(0, 200)), { status: response.status });
+      // Each piece begins with its length. One with files begins with 1, one with an error with 3.
+      const pack = [], said = [];
+      for (let at = 0; at < all.length;) {
+        const size = parseInt(decoder.decode(all.subarray(at, at + 4)), 16), piece = all.subarray(at + 4, at + size);
+        if (size > 4 && at + size > all.length || !(size >= 0)) throw lost();
+        at += Math.max(size, 4);
+        if (piece[0] === 1) pack.push(piece.subarray(1)); else if (piece[0] === 3) said.push(decoder.decode(piece.subarray(1))); else if (decoder.decode(piece.subarray(0, 4)) === 'ERR ') said.push(decoder.decode(piece.subarray(4)));
+      }
+      if (said.length) throw new Error('GitHub refused this: ' + said.join(' ').trim());
+      return new Uint8Array(await new Blob(pack).arrayBuffer());
+    });
   }
 
   async mainBranch() { return (await this.call('')).default_branch; }
@@ -99,28 +138,6 @@ export class GitHub {
     const response = await fetch(`https://raw.githubusercontent.com/${this.repo}/${at}/${path.split('/').map(encodeURIComponent).join('/')}`, { signal: AbortSignal.timeout(60000) }).catch(() => null);
     if (!response?.ok) throw new Error('GitHub does not hand out ' + path + '.');
     return new Uint8Array(await response.arrayBuffer());
-  }
-
-  /**
-   * The texts of many files in one request, by their id. `null` is a file that has to be asked for with `blob`, because
-   * GitHub gives no bytes and no long files here. One that is missing was too much for this request. An error with
-   * `much` or `slow` says that fewer may work. Needs a token.
-   */
-  async texts(shas, wait) {
-    const [owner, name] = this.repo.split('/');
-    const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${shas.map((sha, i) => `f${i}: object(oid: "${sha}") { ... on Blob { text isBinary isTruncated } }`).join(' ')} } }`;
-    let reply;
-    try { reply = await this.call('/graphql', { method: 'POST', body: { query, variables: { owner, name } }, wait }); } catch (error) { throw Object.assign(error, { much: error.status >= 500 }); }
-    // GitHub says here that it refuses, too, with the status of an answer.
-    const { data, errors = [] } = reply, said = errors.map((one) => one.message ?? '').join(' ');
-    if (secondary(said)) throw new Error(SOON);
-    if (errors.some((one) => one.type === 'RATE_LIMITED') || /rate limit/i.test(said)) throw new Error(HOUR);
-    const much = errors.some((one) => one.type === 'RESOURCE_LIMITS_EXCEEDED') || /timeout|timed out/i.test(said);
-    if (!data?.repository || errors.length && !much) throw Object.assign(new Error('GitHub refused this: ' + (said || 'it gave no files.')), { much });
-    const found = new Map();
-    shas.forEach((sha, i) => { const one = data?.repository?.['f' + i]; if (one) found.set(sha, one.isBinary || one.isTruncated || one.text === null ? null : encoder.encode(one.text)); });
-    if (!found.size && much) throw Object.assign(new Error('GitHub refused this: ' + (said || 'it was too much.')), { much });
-    return found;
   }
 
   /**

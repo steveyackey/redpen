@@ -7,6 +7,8 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import { Readable } from "node:stream";
+import { git as throughGit } from "../web/signin/git.js";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { freePort, sleep, workspace } from "./browser.mjs";
@@ -101,10 +103,10 @@ git(other, "checkout", "-q", "-b", "main"); git(other, "add", "-A"); git(other, 
 git(other, "push", "-q", "origin", "main:refs/heads/new-look");
 
 /** What happens to the next request that fits: `before` runs first, `lose` breaks the connection after the work, `drop` gets it in the place of GitHub, `refuse` answers. */
-let trap = null, offline = false, down = false, batches = "", hiccups = 0;
+let trap = null, offline = false, down = false, packs = "", server = true;
 const calls = [];
 /** Break the connection. In Playwright's WebKit for Linux its network process sometimes crashes from that, so there it is an answer that means the same. */
-const cut = (req, res) => { if (engine !== "webkit") return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
+const cut = (req, res, begun) => { if (engine !== "webkit" || begun) return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
 /** GitHub's side of signing in: who may come in next, and the tokens that count now. */
 const people = new Map(), letIn = { me: ["me/site", "me/only-read", "me/another"], you: [] };
 let visitor = "me", renewals = 0, live = "", count = 0;
@@ -124,6 +126,26 @@ function login(req, send, body) {
   live = `r${count}-${who}`; people.set("Bearer " + token, who);
   send(200, { access_token: token, expires_in: 28800, refresh_token: live });
 }
+/** GitHub's side of Git's own language, which Git answers here too. `packs` says what goes wrong. */
+function gitItself(req, res, body) {
+  calls.push("git " + req.url);
+  const token = Buffer.from(req.headers.authorization?.replace("Basic ", "") ?? "", "base64").toString().replace("x-access-token:", "Bearer "), type = { "Content-Type": "application/x-git-upload-pack-result" };
+  seen = req.headers;
+  if (packs === "ended" || token !== "Bearer good" && !people.has(token)) { res.writeHead(401, { "WWW-Authenticate": "Basic" }); return res.end("Bad credentials"); }
+  if (packs === "down") { res.writeHead(502); return res.end(); }
+  if (packs === "busy") { res.writeHead(429); return res.end("Too many requests"); }
+  if (packs === "closed") { res.writeHead(403); return res.end("The organization closed this to apps."); }
+  if (packs === "moved") { res.writeHead(301, { Location: "https://example.com/" }); return res.end(); }
+  if (packs === "unknown") body = Buffer.from(body.toString().replace(/want \w{40}/, "want " + "1".repeat(40)));
+  if (packs === "fewer") body = Buffer.from(body.toString().replace(/0032want \w{40}\n/, ""));
+  const made = spawnSync("git", ["-c", "uploadpack.allowAnySHA1InWant=true", "upload-pack", "--stateless-rpc", bare], { env: { ...process.env, GIT_PROTOCOL: req.headers["git-protocol"] }, input: body, maxBuffer: 1e9 }).stdout;
+  if (packs === "damaged") made[made.length >> 1] ^= 255;
+  res.writeHead(200, type);
+  if (packs === "cut") return res.write(made.subarray(0, made.length >> 1), () => cut(req, res, true));
+  if (packs === "silent") return res.write(made.subarray(0, made.length >> 1));
+  res.end(made);
+}
+let seen = null;
 const github = http.createServer(async (req, res) => {
   const send = (status, body, type = "application/json") => { if (send.lost) return cut(req, res); res.writeHead(status, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH", "Content-Type": type }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
   send.to = (address) => { res.writeHead(302, { Location: address }); res.end(); };
@@ -131,6 +153,7 @@ const github = http.createServer(async (req, res) => {
   const parts = []; for await (const part of req) parts.push(part);
   if (offline) return cut(req, res);
   if (req.url.startsWith("/login/")) return login(req, send, Buffer.concat(parts).toString());
+  if (req.url.endsWith("/git-upload-pack")) return gitItself(req, res, Buffer.concat(parts));
   const body = parts.length ? JSON.parse(Buffer.concat(parts)) : null;
   const url = new URL(req.url, "http://x"), at = url.pathname.replace("/repos/me/site", "");
   calls.push(req.method + " " + at);
@@ -141,29 +164,6 @@ const github = http.createServer(async (req, res) => {
   if (at === "/user/installations") return send(200, { installations: [{ id: 7, account: { login: "me" } }, { id: 8, account: { login: "closed" } }] });
   if (at.startsWith("/user/installations/8/")) return send(403, { message: "This installation has been suspended" });
   if (at.startsWith("/user/installations/")) return send(200, { repositories: (letIn[who] ?? []).map((full_name) => ({ full_name, permissions: { push: full_name !== "me/only-read" } })) });
-  if (at === "/graphql") {
-    // As GitHub does it: no bytes, no long texts, and only a part of the answer when it is too much.
-    const asked = [...body.query.matchAll(/(f\d+): object\(oid: "(\w+)"\)/g)];
-    if (batches === "down" || batches === "busy" && asked.length > 30) return send(502, {});
-    if (batches === "hiccup" && asked.length <= 10 && !hiccups++) return send(502, {});
-    if (batches === "slow" && asked.length > 10) return; // no answer at all
-    if (batches === "stuffed" && asked.length > 30) return send(200, { data: null, errors: [{ message: "Something went wrong while executing your query. This may be the result of a timeout, or it could be a GitHub bug." }] });
-    if (batches === "none") return send(200, { data: { repository: null }, errors: [{ type: "FORBIDDEN", message: "Resource not accessible by integration" }] });
-    if (batches === "full") return send(200, { data: { repository: Object.fromEntries(asked.map(([, name]) => [name, null])) }, errors: [{ type: "RESOURCE_LIMITS_EXCEEDED", message: "Resource limits for this query exceeded." }] });
-    if (batches === "empty") return send(200, { data: null });
-    if (batches === "hidden") return send(200, { data: null, errors: [{ type: "FORBIDDEN", message: "You have exceeded a secondary rate limit." }] });
-    if (batches === "soon") return send(403, { message: "You have exceeded a secondary rate limit. Please wait a few minutes before you try again." });
-    if (batches === "limit") return send(200, { data: null, errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] });
-    if (batches === "ended") return send(401, { message: "Bad credentials" });
-    const all = spawnSync("git", ["cat-file", "--batch"], { cwd: bare, input: asked.map(([, , sha]) => sha + "\n").join(""), maxBuffer: 1e9 }).stdout, repository = {};
-    let from = 0;
-    for (const [, name] of asked) {
-      const line = all.indexOf(10, from), size = Number(all.toString("utf8", from, line).split(" ")[2]), bytes = all.subarray(line + 1, line + 1 + size), isBinary = bytes.includes(0);
-      from = line + 2 + size;
-      if (Object.keys(repository).length < 90) repository[name] = { isBinary, isTruncated: size > 512000, text: isBinary ? null : bytes.toString("utf8", 0, 512000).replace(/^\uFEFF/, "") }; else repository[name] = null;
-    }
-    return send(200, { data: { repository }, errors: asked.length > 90 ? [{ type: "RESOURCE_LIMITS_EXCEEDED" }] : undefined });
-  }
   const env = { ...process.env, GIT_INDEX_FILE: path.join(work, "index" + calls.length), GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@t" };
   const run = (args, input) => execFileSync("git", args, { cwd: bare, env, input, maxBuffer: 1e9, stdio: ["pipe", "pipe", "ignore"] });
   const line = (...all) => run(...all).toString().trim();
@@ -203,12 +203,18 @@ const host = http.createServer(async (req, res) => {
   if (signin) {
     // The browser is on http here, and Safari keeps no Secure cookies then.
     const plain = (text) => text.replaceAll("__Host-", "").replaceAll(" Secure;", "");
-    const reply = await signin.dispatchFetch("https://" + req.headers.host + req.url, { method: req.method, redirect: "manual", headers: { ...req.headers, cookie: (req.headers.cookie ?? "").replace(/redpen-/g, "__Host-redpen-") } });
+    const reply = await signin.dispatchFetch("https://" + req.headers.host + req.url, { method: req.method, redirect: "manual", ...req.method === "POST" && { body: Readable.toWeb(req), duplex: "half" }, headers: { ...req.headers, cookie: (req.headers.cookie ?? "").replace(/redpen-/g, "__Host-redpen-") } });
     const bytes = Buffer.from(await reply.arrayBuffer());
     await holdBack[req.url]?.();
     const { "content-length": _, ...given } = Object.fromEntries(reply.headers);
     res.writeHead(reply.status, { ...given, ...(req.url.startsWith("/auth/") ? {} : sure), "set-cookie": reply.headers.getSetCookie().map(plain) });
     return res.end(added(bytes, given["content-type"]));
+  }
+  if (server && req.url.startsWith("/auth/git/")) {
+    const reply = await throughGit(new Request("https://edit.example" + req.url, { method: req.method, headers: Object.entries(req.headers).filter(([name]) => !/^(host|connection|content-length)$/.test(name)), body: req.method === "POST" ? Readable.toWeb(req) : undefined, duplex: "half" }), { GITHUB: api });
+    res.writeHead(reply.status, Object.fromEntries(reply.headers));
+    try { for await (const part of reply.body) res.write(part); res.end(); } catch { req.socket.destroy(); }
+    return;
   }
   const name = path.join(app, new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html"));
   if (!fs.existsSync(name)) { res.writeHead(404); return res.end(); }
@@ -597,7 +603,7 @@ try {
   expect("Cloudflare is told to add none", /no-transform/.test(sure["cache-control"]), true);
   expect("nothing answers without the header (N4)", await page.evaluate(async () => [(await fetch("/_web/api/place")).status, (await fetch("/_redpen/api/publish", { method: "POST", body: "{}" })).status]), [403, 403]);
 
-  // Many files in one request. What GitHub can't give that way, or gives wrongly, is asked for one by one.
+  // Many files in one answer of Git, and one by one where the editor has no server of its own.
   const posts = Number(process.env.POSTS ?? 300), odd = { "latin.txt": Buffer.from("caf\xe9", "latin1"), "mark.txt": Buffer.from("\uFEFFmark"), "lines.txt": Buffer.from("a\r\nb\r\n"), "empty.txt": Buffer.alloc(0), "bytes.txt": Buffer.from([1, 0, 2]), "long.txt": Buffer.from("0123456789".repeat(60000)) };
   git(other, "checkout", "-q", "-B", "large", "origin/main");
   fs.mkdirSync(inSite("content/posts"), { recursive: true });
@@ -607,19 +613,22 @@ try {
   git(other, "add", "-A"); git(other, "commit", "-qm", "many"); git(other, "push", "-q", "-f", "origin", "large"); git(other, "checkout", "-q", "main");
   const change = async (branch) => page.evaluate(async (branch) => { const from = performance.now(), reply = await fetch("/_web/api/branch", { method: "POST", headers: { "X-Redpen-Edit": "1" }, body: JSON.stringify({ branch }) }); return [reply.status, performance.now() - from, (await reply.json()).error]; }, branch);
   const forget = () => page.evaluate(() => new Promise((done) => { const ask = indexedDB.open("redpen-editor"); ask.onsuccess = () => { const change = ask.result.transaction("kept", "readwrite"); change.objectStore("kept").delete(IDBKeyRange.bound("blob:", "blob;")); change.oncomplete = () => { ask.result.close(); done(); }; }; }));
-  const counted = () => [calls.filter((one) => one.endsWith("/graphql")).length, calls.filter((one) => one.startsWith("GET /git/blobs/")).length];
+  const counted = () => [calls.filter((one) => one.startsWith("git ")).length, calls.filter((one) => one.startsWith("GET /git/blobs/")).length];
   await page.goto(home + "/_web/"); await everything();
-  // GitHub refuses, or does not answer: the person reads why, and no flood of single requests follows.
-  for (const [mode, words] of [["down", "GitHub does not answer"], ["soon", "Try again in a few minutes"], ["limit", "Try again in an hour"], ["ended", "does not accept the access token"], ["none", "GitHub refused this: Resource not accessible"], ["empty", "GitHub refused this"], ["hidden", "Try again in a few minutes"], ["full", "Resource limits"]]) {
-    calls.length = 0; batches = mode;
+  // The person reads what went wrong, what is open stays, and no flood of single requests follows. A few files, such as
+  // `.gitignore`, are asked for by themselves.
+  for (const [mode, words] of [["down", "GitHub does not answer"], ["cut", "GitHub does not answer"], ["silent", "GitHub does not answer"], ["moved", "GitHub does not answer"], ["busy", "Try again in a few minutes"], ["ended", "does not accept the access token"],
+    ["closed", "GitHub refused this: The organization closed this to apps."], ["unknown", "GitHub refused this: upload-pack: not our ref"], ["fewer", "did not send the files as it has them"], ["damaged", "did not send the files as it has them"]]) {
+    await forget(); calls.length = 0; packs = mode;
     const [status, , why] = await change("large");
-    expect("no answer for many files, " + mode, [status, why.includes(words), counted()[1], counted()[0] < 30], [409, true, 0, true]);
+    packs = "";
+    expect("many files at once, " + mode, [status, why.includes(words) || why, counted()[0], counted()[1] < 4, (await publish()).files], [409, true, 1, true, []]);
   }
-  for (const mode of ["", "busy", "stuffed", "hiccup", "slow"]) {
+  for (const mode of ["", "no server"]) {
     await change("main"); await forget();
-    calls.length = 0; batches = mode;
+    calls.length = 0; server = !mode;
     const [status, took] = await change("large"), [many, single] = counted();
-    batches = "";
+    server = true;
     const wrong = await page.evaluate(async ([odd, posts]) => {
       const wrong = [];
       for (const [name, bytes] of Object.entries(odd)) if (String(new Uint8Array(await (await fetch("/" + name)).arrayBuffer())) !== String(bytes)) wrong.push(name);
@@ -627,14 +636,15 @@ try {
       return wrong;
     }, [Object.fromEntries(Object.entries(odd).map(([name, bytes]) => [name, [...bytes]])), texts]);
     console.log(`     opening ${posts} posts more took ${Math.round(took)} ms, ${many} requests for many files and ${single} for one`);
-    expect("many files at once are the ones at GitHub" + ({ busy: ", also when it wants fewer at once", stuffed: ", also when it says so in an answer", hiccup: ", also when one request fails once", slow: ", also on a slow connection" }[mode] ?? ""), [status, wrong, (await publish()).files, single < 12], [200, [], [], true]);
+    expect("many files are the ones at GitHub" + (mode && ", also one by one"), [status, wrong, (await publish()).files, mode ? many === 0 : many === 1 && single < 4], [200, [], [], true]);
   }
+  expect("GitHub gets nothing that it does not need", [Object.keys(seen).filter((name) => /cookie|redpen|origin|referer/.test(name)), seen["git-protocol"]], [[], "version=2"]);
   await change("main");
 
   // Signing in, with the Worker as Cloudflare runs it, in a browser that knows nothing yet.
   if (process.env.SIGNIN) {
     const { Miniflare } = createRequire(import.meta.url)(path.resolve(process.env.MINIFLARE)), from = path.resolve(process.env.SIGNIN), part = (type, name) => ({ type, path: name, contents: fs.readFileSync(path.join(from, name), type === "ESModule" ? "utf8" : null) });
-    options = { modules: [part("ESModule", "worker.js"), part("ESModule", "blood-worker.min.js"), part("CompiledWasm", "signin.wasm")], compatibilityDate: "2026-06-01", bindings: { CLIENT_ID: "Iv1", CLIENT_SECRET: "s3cr&t", APP: "redpen-test", GITHUB: api },
+    options = { modules: [part("ESModule", "worker.js"), part("ESModule", "git.js"), part("ESModule", "blood-worker.min.js"), part("CompiledWasm", "signin.wasm")], compatibilityDate: "2026-06-01", bindings: { CLIENT_ID: "Iv1", CLIENT_SECRET: "s3cr&t", APP: "redpen-test", GITHUB: api },
       // As wrangler.toml says.
       assets: { directory: app, binding: "ASSETS", routerConfig: { has_user_worker: true, static_routing: { user_worker: ["/auth/*"] } }, assetConfig: {} } };
     signin = new Miniflare(options);
@@ -650,6 +660,9 @@ try {
     expect("another website gets no token, and signs nobody out", [(await server("token", { method: "POST", headers: mine }))[0], (await server("out", { method: "POST", headers: mine })).filter((_, i) => i !== 1)], [403, [403, []]]);
     expect("and no method but POST", (await server("token", { headers: { ...mine, "x-redpen-edit": "1" } }))[0], 404);
     const given = await server("token", { method: "POST", headers: { ...mine, "x-redpen-edit": "1" } });
+    const passed = async (where, method = "POST", headers = { "x-redpen-edit": "1" }) => { calls.length = 0; return [(await server("git/" + where, { method, headers: { ...mine, ...headers }, ...method === "POST" && { body: "0000" } }))[0], calls.length]; };
+    expect("another website gets no files through the Worker, and nobody anything but reading (N4)", [await passed("me/site", "POST", {}), await passed("me/site", "GET"), await passed("me/site.git/git-receive-pack"), await passed("me/..%2f..%2flogin"), await passed("me")], [[403, 0], [403, 0], [404, 0], [404, 0], [404, 0]]);
+    expect("and GitHub gets no cookie of the sign-in (N2)", [await passed("me/site"), "cookie" in seen], [[401, 1], false]);
     expect("the editor does, and the cookie moves on", [JSON.parse(given[1]).token, given[2][0].startsWith(mine.cookie)], ["ghu_2", false]);
     offline = true;
     const away = await server("token", { method: "POST", headers: { cookie: given[2][0].split(";")[0], "x-redpen-edit": "1" } });
