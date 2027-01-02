@@ -7,7 +7,7 @@ import path from "node:path";
 import { sleep } from "./browser.mjs";
 import { editorCheck } from "./editor-check.mjs";
 
-const { redpen, work, failures, send, run, size, press, open, until, expect, click, row, button, settled, end } = await editorCheck("start", 3);
+const { redpen, work, failures, send, run, size, press, reach, open, until, expect, click, row, button, settled, end } = await editorCheck("start", 3);
 
 const site = path.join(work, "site");
 const read = (file) => fs.readFileSync(path.join(site, "content", file), "utf8");
@@ -25,6 +25,7 @@ const title = (file) => /^title: "?(.*?)"?$/m.exec(read(file))?.[1];
 try {
   await size(1280, 800);
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
+  await reach(["app"]);
   await open(site);
   const before = files();
 
@@ -309,7 +310,13 @@ try {
   const rows = '[...[...document.querySelectorAll("#welcome h2")].find((one) => one.textContent === "Drafts").parentElement.querySelectorAll("a:not(.button)")]';
   await until("the newest drafts are first", `return ${rows}[0].href.includes("newer.md") && ${rows}[1].href.includes("older.md")`);
   expect("with how they begin, as text", await run(`return ${rows}.slice(0, 2).map((one) => [one.querySelector(".start").textContent, one.querySelectorAll("b").length])`), [["Ferry times.", 0], ["Why do <b>all</b> my tomatoes split?", 0]]);
-  await click(rows + "[1]");
+  // The list is drawn again while the button is down, as when what was just written arrives.
+  const spot = await run(`const r = ${rows}[1].getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 }`);
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", ...spot, button: "left", clickCount: 1 });
+  fs.appendFileSync(path.join(site, "content/posts/newer.md"), "\nMore.\n");
+  await until("the list on the left has it", 'return inside.app.site.recent[0].endsWith("newer.md") && inside.app.site.version > ' + await run("return inside.app.site.version"));
+  await sleep(150);
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...spot, button: "left", clickCount: 1 });
   await until("a press opens the draft", 'return document.querySelector("#where").title.endsWith("older.md")');
 } catch (error) {
   failures.push(String(error.stack ?? error));

@@ -6710,7 +6710,7 @@ function drawTreeNow() {
   if (!app.doc) scrolledTo = null;
 }
 
-/** The mouse button or a finger is down on the list, and whether the list waits for its release. */
+/** The mouse button or a finger is down on a list, on the left or on the start page, and whether they wait for its release. */
 let pressing = false;
 let drawWaits = false;
 const press = (on) => {
@@ -6718,8 +6718,8 @@ const press = (on) => {
   // The page in its frame would keep a release over it to itself.
   document.body.classList.toggle('pressing', on);
 };
-const release = () => { press(false); if (!drawWaits) return; drawTree(); if (app.listing) drawListing(); };
-$('tree').addEventListener('pointerdown', (event) => { if (event.button === 0) press(true); });
+const release = () => { press(false); if (!drawWaits) return; drawTree(); if (!app.doc && !$('welcome').hidden) welcome(); };
+for (const list of ['tree', 'welcome']) $(list).addEventListener('pointerdown', (event) => { if (event.button === 0) press(true); });
 // The click follows the release. What it does finds the list free again.
 for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { if (pressing) setTimeout(release, 50); });
 addEventListener('click', () => { if (pressing) press(false); }, true);
@@ -6776,6 +6776,8 @@ function showInList() {
 /** What is in the middle while no page is open: a list, or the start page. */
 function welcome() {
   const box = $('welcome');
+  // A row that is replaced under a press never gets its click.
+  if (pressing && !box.hidden) { drawWaits = true; return; }
   frame.hidden = $('source').hidden = true;
   box.hidden = false;
   drawBar();
