@@ -217,12 +217,7 @@ let busy = 0;
 const counted = async (job) => { busy++; try { return await job(); } finally { busy--; } };
 // The worker that waits decides, and only now: a tab that is being loaded is not in the list yet when its page is asked for.
 addEventListener('message', (event) => {
-  if (event.data === 'take over') event.waitUntil((async () => {
-    const others = async () => (await tabs()).some((one) => one.id !== event.source.id);
-    // The page that was in this tab before can still be in the list for a moment.
-    for (let i = 0; i < 5 && await others(); i++) await new Promise((done) => setTimeout(done, 100));
-    if (await others()) event.source.postMessage('stay'); else await skipWaiting();
-  })());
+  if (event.data === 'take over') event.waitUntil((async () => { if ((await tabs()).some((one) => one.id !== event.source.id)) event.source.postMessage('stay'); else await skipWaiting(); })());
 });
 /**
  * Let the newer worker answer this page, unless another tab is open. The page loads again when that is settled. The newer

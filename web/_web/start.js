@@ -38,12 +38,11 @@ details.open = asked.has('branch') || asked.has('dir');
 let touched = !!end;
 for (const name of ['pointerdown', 'keydown']) addEventListener(name, () => { touched = true; }, { once: true });
 function newest(worker) {
-  worker.addEventListener('updatefound', () => {
-    const newer = worker.installing;
-    newer?.addEventListener('statechange', () => {
-      if (newer.state === 'installed' && !touched) location.reload();
-    });
-  });
+  const wait = (newer) => newer?.addEventListener('statechange', () => { if (newer.state === 'installed' && !touched) location.reload(); });
+  worker.addEventListener('updatefound', () => wait(worker.installing));
+  // The browser looks for one by itself when this page is loaded, and can have begun, or be done, before this script runs.
+  wait(worker.installing);
+  if (worker.waiting && !touched && performance.getEntriesByType('navigation')[0]?.type !== 'reload') location.reload();
   worker.update().catch(() => {});
 }
 
