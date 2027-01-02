@@ -10,7 +10,7 @@ const lost = () => Object.assign(new Error('GitHub does not answer. Check the co
  * apps of a person share, and one for many requests within a minute.
  */
 function limited(response, message, key) {
-  const { headers, status } = response, hour = headers.get('x-ratelimit-remaining') === '0';
+  const { headers, status } = response, hour = headers.get('x-ratelimit-remaining') === '0' && (status === 429 || /rate limit/i.test(message));
   if (!hour && status !== 429 && !/secondary rate limit/i.test(message)) return null;
   if (hour && !key) return 'GitHub allows no more requests for now. It allows many more when you are signed in.';
   const wait = Number(headers.get('retry-after')) || 0, at = wait ? Date.now() + wait * 1000 : hour ? Number(headers.get('x-ratelimit-reset')) * 1000 : 0;
@@ -50,7 +50,7 @@ export class GitHub {
     };
     const why = [], lists = await Promise.all((await pages('/user/installations', 'installations')).map(({ id, account }) => pages(`/user/installations/${id}/repositories`, 'repositories').catch((error) => {
       // One that is closed to redpen, such as an organization that suspended it, says nothing about the others.
-      if (error.status !== 403 && error.status !== 404) throw error;
+      if (error.limit || error.status !== 403 && error.status !== 404) throw error;
       why.push(`GitHub does not show what ${account?.login} has: ${error.said || error.message}`);
       return [];
     })));
@@ -70,8 +70,8 @@ export class GitHub {
     } catch { throw lost(); }
     if (response.status >= 500) throw lost();
     const { message = '' } = await response.json().catch(() => ({}));
-    const why = limited(response, message, key) ?? REFUSED[response.status] ?? 'GitHub refused this: ' + message;
-    throw Object.assign(new Error(why), { status: response.status, said: message });
+    const limit = limited(response, message, key), why = limit ?? REFUSED[response.status] ?? 'GitHub refused this: ' + message;
+    throw Object.assign(new Error(why), { status: response.status, said: limit ?? message, limit: !!limit });
   }
 
   /**

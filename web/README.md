@@ -17,8 +17,9 @@ repository, with "Contents: read and write", and commits to the branch that is s
 
 `signin/` is a Cloudflare Worker written in Blood with blood-web, which also hands out the editor's files. GitHub gives a
 token only to who has the app's secret, so this part can't be in the browser. It keeps nothing but
-a trace of each request, which Cloudflare has for seven days: the address without its query, the browser and its region,
-and the status of each answer. That is how to see what GitHub said when a sign-in fails.
+a trace of each request, which Cloudflare has for seven days: the address without its query, which can have the name of a
+private repository, the status of each answer, and what Cloudflare knows about a visitor without the IP address, such as
+the city, the network, the device, and the browser. Errors of the Worker itself are there too. That is how to see what GitHub said when a sign-in fails.
 The long-lived token is in a cookie that no script can read, and works once: each renewal replaces it. The editor gets
 the one that ends after eight hours, and renews it when GitHub refuses it. Signing out deletes both here, after a
 Publish that is under way: that one ends as the person who began it. If the connection breaks right when GitHub answers a renewal, the new long-lived token is lost, and the person signs in again.

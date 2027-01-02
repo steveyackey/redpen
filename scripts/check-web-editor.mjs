@@ -137,7 +137,7 @@ function gitItself(req, res, body) {
   if (packs === "old") { packs = ""; people.clear(); }
   if (packs === "ended" || token !== "Bearer good" && !people.has(token)) { res.writeHead(401, { "WWW-Authenticate": "Basic" }); return res.end("Bad credentials"); }
   if (packs === "down") { res.writeHead(502); return res.end(); }
-  if (packs === "busy") { res.writeHead(429); return res.end("Too many requests"); }
+  if (packs === "busy") { res.writeHead(429, { "Retry-After": "600" }); return res.end("Too many requests"); }
   if (packs === "closed") { res.writeHead(403); return res.end("The organization closed this to apps."); }
   if (packs === "moved") { res.writeHead(301, { Location: "https://example.com/" }); return res.end(); }
   if (packs === "unknown") body = Buffer.from(body.toString().replace(/want \w{40}/, "want " + "1".repeat(40)));
@@ -228,6 +228,7 @@ const host = http.createServer(async (req, res) => {
     try { for await (const part of reply.body) res.write(part); res.end(); } catch { req.socket.destroy(); }
     return;
   }
+  await holdBack[req.url]?.();
   // Cloudflare leaves `.html` out of an address.
   const name = path.join(app, new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html").replace(/\/newest$/, "$&.html"));
   if (!fs.existsSync(name)) { res.writeHead(404); return res.end(); }
@@ -613,6 +614,9 @@ try {
     [429, { message: "Slow down" }, undefined, { "Retry-After": "600" }]]) { trap = { on: /./, refuse }; const { token } = await publish(); limits.push([(await publish({ token })).why, await clock(Date.now() + 600000)]); }
   expect("each of GitHub's limits is named, with when it ends", [limits[0][0], limits[1][0], limits[2][0].replace(limits[2][1], "TIME")], ["GitHub’s limit for one hour is reached. All your apps and tools at GitHub share it. Try again after " + await clock(ends * 1000) + ".", "GitHub got too many requests within a short time. Try again in a few minutes.", "GitHub got too many requests within a short time. Try again after TIME."]);
 
+  trap = { on: /^PATCH/, refuse: [403, { message: "Changes must be made through a pull request." }, undefined, { "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": ends }] };
+  expect("and is not blamed for what GitHub refuses for another reason", (await publish({ token: (await publish()).token })).why, "GitHub refused this: Changes must be made through a pull request.");
+
   // F2: the sign-in ends.
   trap = { on: /./, refuse: [401, { message: "Bad credentials" }] };
   expect("an ended token says so (F2)", (await publish({ token: (await publish()).token })).why.startsWith("GitHub does not accept the access token."), true);
@@ -787,7 +791,7 @@ try {
   await page.goto(home + "/_web/"); await everything();
   // The person reads what went wrong, what is open stays, and no flood of single requests follows. A few files, such as
   // `.gitignore`, are asked for by themselves.
-  for (const [mode, words] of [["down", "GitHub does not answer"], ["cut", "GitHub does not answer"], ["silent", "GitHub does not answer"], ["moved", "another name or owner now"], ["full", "The editor’s own server does not work now (error 429)"], ["busy", "Try again in a few minutes"], ["ended", "does not accept the access token"],
+  for (const [mode, words] of [["down", "GitHub does not answer"], ["cut", "GitHub does not answer"], ["silent", "GitHub does not answer"], ["moved", "another name or owner now"], ["full", "The editor’s own server does not work now (error 429)"], ["busy", "within a short time. Try again after "], ["ended", "does not accept the access token"],
     ["closed", "GitHub refused this: The organization closed this to apps."], ["unknown", "GitHub refused this: upload-pack: not our ref"], ["fewer", "did not send the files as it has them"], ["damaged", "did not send the files as it has them"]]) {
     await forget(); calls.length = 0; packs = mode;
     const [status, , why] = await change("large");
@@ -876,6 +880,8 @@ try {
     served = "stuck"; await page.goto(home + "/_web/newest"); await page.waitForURL("**/_web/"); expect("it brings a newer one", [await title(), await until("stuck")], ["Version stuck", ["redpen-stuck"]]);
     await openPage(file); await save(file, (text) => text + "\nWritten while stuck.\n");
     await page.goto(home + "/_web/"); const beside = await context.newPage(); beside.setDefaultTimeout(15000); await beside.goto(`${home}/_redpen/edit#${encodeURIComponent(file)}`); await drawn(beside);
+    // Without its script, and when nothing comes, the page still says what to do.
+    for (const lost of ["/_web/newest.js", "/sw.js"]) { let free; const held = new Promise((done) => { free = done; }); holdBack[lost] = () => held; await page.goto(home + "/_web/newest", { waitUntil: "commit" }); await page.getByText(lost === "/sw.js" ? "This takes longer than usual." : "load the page again").waitFor({ timeout: 30000 }); delete holdBack[lost]; free(); await sleep(1000); await page.goto("about:blank"); }
     served = "free"; await page.goto(home + "/_web/newest"); await page.getByText("The editor is open in another tab.").waitFor();
     for (const colorScheme of ["dark", "light"]) { await page.emulateMedia({ colorScheme }); await looks("newest-" + colorScheme); }
     expect("but not under an open editor", (await inUse()).includes("redpen-stuck"), true);
@@ -959,6 +965,9 @@ try {
     expect("an organization that closed itself to redpen is named, and hides nothing else", await page.locator("#said p").textContent(), "GitHub does not show what closed has: This installation has been suspended.");
     expect("then a list of what may be changed, with what the address asked for", [await listed(), await page.inputValue("#list [name=repo]:checked"), await page.inputValue("[name=dir]"), await visible("#token"), await page.locator("#more").getAttribute("href"), new URL(page.url()).search.includes("signin")], [["me/site", "me/another"], "me/site", "site", false, "https://github.com/apps/redpen-test/installations/new", false]);
     expect("who is signed in is shown", await page.locator("#who").textContent(), "me");
+    trap = { on: /^GET .user.installations.\d+.repositories/, refuse: [403, { message: "API rate limit exceeded for user ID 1." }, undefined, { "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": Math.ceil(Date.now() / 1000) + 600 }] };
+    await page.reload(); await page.getByText("GitHub’s limit for one hour is reached.").waitFor();
+    await page.reload(); await page.locator("#list").waitFor();
 
     // Choosing one in a long list, as on a phone and with the keyboard.
     letIn.me.push(...Array.from({ length: 8 }, (_, i) => "team-with-a-long-name/website-number-" + i));
