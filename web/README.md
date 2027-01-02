@@ -42,7 +42,7 @@ To put it online, run the workflow "web editor" on `main`. It needs, once:
 | `_web/rules.js` | `.gitignore` and `.gitattributes` |
 | `_web/engine.js` | Runs redpen as WebAssembly |
 | `_web/edit.js` | What the editor has more here: the list of branches |
-| `_web/index.html`, `_web/start.js` | The page that opens a site |
+| `_web/index.html`, `_web/start.css`, `_web/start.js` | The page where one signs in and opens a site. Its pen and icon come from `site/static/` |
 
 What is missing, compared with `redpen edit`:
 

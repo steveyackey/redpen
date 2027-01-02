@@ -1,5 +1,11 @@
 const $ = (selector) => document.querySelector(selector);
-const form = $('form'), status = $('[role=status]'), button = form.querySelector('button:not([type])'), old = $('#old');
+const form = $('form'), status = $('[role=status]'), button = form.querySelector('button:not([type])'), old = $('#old'), list = $('#list'), find = $('#find'), bar = $('progress');
+/** A small element. What GitHub says is only ever text. */
+const h = (tag, props, ...inside) => { const one = Object.assign(document.createElement(tag), props); one.append(...inside); return one; };
+const icon = (name) => { const svg = $('#old svg').cloneNode(true); svg.firstElementChild.setAttribute('href', '#' + name); return svg; };
+/** Say what happens, or with `wrong` what did not. */
+const say = (text, wrong = false) => { status.textContent = text; $('#said').classList.toggle('wrong-way', wrong && !!text); };
+const failed = (error) => say(error.message, true);
 // Signing in leads to GitHub and back. What the address asked for waits here.
 const query = new URLSearchParams(location.search), end = query.get('signin');
 const asked = end ? new URLSearchParams(sessionStorage.getItem('asked') ?? '') : query, api = asked.get('api') ?? undefined;
@@ -23,71 +29,152 @@ const ask = async (action, body) => {
   return answer;
 };
 
+/** The repository that is chosen in the list, or typed where there is none. */
+const chosen = () => ($('#typed input') ?? list.querySelector(':checked'))?.value ?? '';
+/** What there is to open: the site of before, or a list. */
+const layout = () => { $('#sites').hidden = old.hidden && form.hidden; };
+
 /** The site that is open in this browser already. */
+let place = { open: false };
 async function showOld() {
-  const place = await ask('place');
+  place = await ask('place');
   old.hidden = !place.open;
+  $('#list-name').textContent = place.open ? 'Open another site' : 'Open a site';
+  layout();
   if (!place.open) return;
-  const changes = place.changes === 1 ? '1 file is not published yet.' : place.changes ? place.changes + ' files are not published yet.' : 'Everything is published.';
-  old.querySelector('p').textContent = `${place.repo}, branch ${place.branch}. ${changes}`;
+  old.querySelector('h2').textContent = place.repo;
+  old.querySelector('.branch span').textContent = place.branch;
+  const state = old.querySelector('.state');
+  state.textContent = place.changes === 1 ? '1 file is not published yet.' : place.changes ? place.changes + ' files are not published yet.' : 'Everything is published.';
+  state.classList.toggle('waits', !!place.changes);
   // Not under the hands of somebody who began to type.
-  if (!form.matches(':focus-within') && !asked.has('repo') && !form.elements.repo.value) for (const name of ['repo', 'branch', 'dir']) form.elements[name].value = place[name];
-  const close = old.querySelector('button');
-  close.textContent = place.changes ? 'Give the changes up…' : 'Close it';
+  if (!form.matches(':focus-within') && !asked.has('repo') && $('#typed input')?.value === '') for (const name of ['repo', 'branch', 'dir']) form.elements[name].value = place[name];
+  const close = old.querySelector('button'), keep = $('#keep');
   let sure = !place.changes;
+  const show = (asks) => { close.textContent = asks ? 'Really delete what is not published' : place.changes ? 'Give the changes up…' : 'Close it'; close.classList.toggle('sure', asks); keep.hidden = !asks; };
+  show(false);
+  keep.onclick = () => { sure = false; show(false); close.focus(); };
   close.onclick = async () => {
-    if (!sure) { sure = true; close.textContent = 'Really delete what is not published'; return; }
-    try { await ask('close', { seen: place.seen }); await showOld(); } catch (error) { await showOld(); status.textContent = error.message; }
+    if (!sure) { sure = true; show(true); return; }
+    try { await ask('close', { seen: place.seen }); await showOld(); } catch (error) { await showOld(); failed(error); }
   };
 }
-const oldShown = showOld().catch((error) => { status.textContent = error.message; });
+const oldShown = showOld().catch(failed);
+
+const day = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+const since = (time) => { const days = Math.round((new Date(time).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5); return days > -7 ? day.format(Math.min(days, 0), 'day') : days > -30 ? day.format(Math.round(days / 7), 'week') : days > -365 ? day.format(Math.round(days / 30.4), 'month') : day.format(Math.round(days / 365), 'year'); };
+
+/** The branch, the folder, and the button to open it stand below the chosen repository. */
+function choose() {
+  const row = list.querySelector('li:has(:checked)');
+  $('#open').hidden = !row;
+  if (row) row.append($('#open'));
+}
+/** Only the repositories with these words. The chosen one stays, because its button to open it is there. */
+function filter() {
+  const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+  let some = false;
+  for (const row of list.children) { const fits = words.every((word) => row.dataset.name.includes(word)); some ||= fits; row.hidden = !fits && !row.querySelector(':checked'); }
+  list.hidden = ![...list.children].some((row) => !row.hidden);
+  $('#none').hidden = some;
+  if (!some) $('#none').textContent = list.children.length ? `No repository has “${find.value.trim()}” in its name.` : 'None yet. Choose at GitHub which repositories redpen can open, and come back.';
+}
+find.oninput = filter;
+find.onkeydown = (event) => {
+  if (event.key !== 'Enter') return;
+  // Enter takes the first one, and doesn’t open what was chosen before.
+  event.preventDefault();
+  list.querySelector('li:not([hidden]) input[name=repo]:not(:checked)')?.click();
+  list.querySelector(':checked')?.focus();
+};
+
+let listed = '';
+function showList(sites) {
+  // Who comes back to this page finds it as it was.
+  const now = JSON.stringify(sites);
+  if (now === listed) return;
+  const first = !listed, wanted = (first ? asked.get('repo') : chosen()) || '', had = list.contains(document.activeElement);
+  listed = now;
+  $('#typed')?.remove();
+  form.append($('#open'));
+  list.replaceChildren(...sites.map(({ name, closed, pushed }) => {
+    const [owner, repo] = name.split('/');
+    const row = h('li', {}, h('label', {}, h('input', { type: 'radio', name: 'repo', value: name, required: true }),
+      h('span', {}, h('b', {}, repo), h('small', {}, ...closed ? [icon('lock')] : [], owner, ...closed ? [' · Private'] : [])),
+      ...pushed ? [h('time', { dateTime: pushed, title: 'Last change at GitHub' }, since(pushed))] : []));
+    row.dataset.name = name.toLowerCase();
+    return row;
+  }));
+  const take = sites.some((one) => one.name === wanted) ? wanted : sites.length === 1 && !place.open ? sites[0].name : '';
+  // The branch and the folder are those of another site.
+  if (wanted ? take !== wanted : place.open) forget();
+  const radio = [...list.querySelectorAll('[name=repo]')].find((one) => one.value === take);
+  if (radio) { radio.checked = true; if (had) radio.focus(); }
+  find.hidden = sites.length < 7;
+  choose(); filter();
+  return wanted;
+}
+const forget = () => { form.elements.branch.value = form.elements.dir.value = ''; };
+list.onchange = (event) => {
+  if (event.target.name !== 'repo') return;
+  forget();
+  if (place.open && chosen() === place.repo) for (const name of ['branch', 'dir']) form.elements[name].value = place[name];
+  choose(); filter(); say('');
+};
 
 /** Sign in, or choose a repository. Where the editor runs without its sign-in, a token is pasted. */
 async function showAccount() {
-  const { signin, signed, install, repositories, why } = await ask('account', { api });
+  const { signin, signed, install, repositories, person, why } = await ask('account', { api });
+  $('#wait').hidden = true;
   $('#in').hidden = !signin || signed;
   $('#signed').hidden = !signed;
   $('#token').hidden = signin;
   form.hidden = signin && !repositories;
+  layout();
   $('#more').hidden = !signed;
   $('#again').hidden = !signed || !!repositories;
-  status.textContent = why ?? '';
+  say(why ?? '', true);
+  if (person) {
+    const picture = h('img', { alt: '', width: 28, height: 28 });
+    picture.onerror = () => picture.remove();
+    if (person.picture) picture.src = person.picture;
+    $('#who').replaceChildren(...person.picture ? [picture] : [], h('span', {}, person.name));
+  }
   if (!repositories) return;
-  $('#more a').href = install;
-  const before = form.elements.repo, select = before.localName === 'select' ? before : document.createElement('select');
-  const { names, why: missing } = repositories, wanted = before.value || asked.get('repo') || '', has = names.includes(wanted);
-  Object.assign(select, { name: 'repo', required: true });
-  select.replaceChildren(new Option(names.length ? 'Choose one' : 'None yet', ''), ...names.map((one) => new Option(one)));
-  select.value = has ? wanted : names.length === 1 ? names[0] : '';
-  // The branch and the folder are those of another site.
-  select.onchange = () => { form.elements.branch.value = form.elements.dir.value = ''; };
-  if (wanted && !has) select.onchange();
-  if (select !== before) before.replaceWith(select);
+  $('#more').href = install;
+  const wanted = showList(repositories.sites);
   // What the address asked for is not left out without a word.
-  status.textContent = [missing, asked.get('repo') === wanted && wanted && !has && `redpen can’t open ${wanted}. Choose it at GitHub with the link above, or sign in as somebody who may change it.`].filter(Boolean).join(' ');
+  say([repositories.why, asked.get('repo') === wanted && wanted && chosen() !== wanted && `redpen can’t open ${wanted}. Choose it at GitHub with the link above, or sign in as somebody who may change it.`].filter(Boolean).join(' '), true);
 }
-const failed = (error) => { status.textContent = error.message; };
 /** A Publish ends as the person who began it, so signing out waits for it. */
-const leave = async (then) => { status.textContent = $('#signed').hidden ? 'Going to GitHub…' : 'Signing out. What is going online now comes first…'; try { await ask('out', {}); then(); } catch (error) { failed(error); } };
+const leave = async (then) => { say($('#signed').hidden ? 'Going to GitHub…' : 'Signing out. What is going online now comes first…'); try { await ask('out', {}); then(); } catch (error) { failed(error); } };
 $('#in button').onclick = () => leave(() => { sessionStorage.setItem('asked', asked); location.href = '/auth/start'; });
 $('#out').onclick = () => leave(() => { location.href = '/_web/'; });
-const accountShown = () => showAccount().catch((error) => { failed(error); $('#again').hidden = false; });
+const accountShown = () => showAccount().catch((error) => { $('#wait').hidden = true; failed(error); $('#again').hidden = false; });
 $('#again').onclick = accountShown;
 // Somebody may come back from GitHub with another repository.
 oldShown.then(accountShown).then(() => {
-  if (ENDS[end]) status.textContent = ENDS[end];
+  if (ENDS[end]) say(ENDS[end], true);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#signed').hidden && !button.disabled) accountShown(); });
 });
 
-navigator.serviceWorker?.addEventListener('message', (event) => { if (button.disabled) status.textContent = event.data; });
+/** While a site opens, nothing else can be chosen. */
+const busy = (is) => { button.disabled = form.inert = is; bar.hidden = !is; bar.removeAttribute('value'); button.textContent = is ? 'Opening…' : 'Open'; };
+navigator.serviceWorker?.addEventListener('message', ({ data }) => {
+  if (!button.disabled) return;
+  say(data);
+  const [, done, all] = data.match(/(\d+) of (\d+)/) ?? [];
+  if (all) { bar.max = all; bar.value = done; }
+});
 form.onsubmit = async (event) => {
   event.preventDefault();
-  button.disabled = true;
-  status.textContent = 'Starting…';
+  const asks = { ...Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, value.trim()])), api };
+  busy(true);
+  say('Starting…');
   // Without this, a browser may delete what is not published when its disk is full.
   navigator.storage?.persist?.().catch(() => {});
   try {
-    await ask('open', { ...Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, value.trim()])), api });
+    await ask('open', asks);
     location.href = '/_redpen/edit';
-  } catch (error) { status.textContent = error.message; button.disabled = false; }
+  } catch (error) { busy(false); failed(error); button.focus({ preventScroll: true }); }
 };

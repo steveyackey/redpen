@@ -31,7 +31,8 @@
   const place = await ask('place');
   const select = h('select', { 'aria-label': 'Branch of ' + place.repo, title: 'Branch of ' + place.repo }, new Option(place.branch));
   const other = new Option('Open another site…', '');
-  select.style.cssText = 'max-width: 100%; width: auto; height: auto; min-height: 0; padding: 0; line-height: 1.25; border: 0; background: transparent; color: inherit; font-size: .75rem';
+  // Chrome moves the text in by 4 px. It begins where the name above begins.
+  select.style.cssText = 'display: block; max-width: calc(100% + .25rem); margin-left: -.25rem; width: auto; height: auto; min-height: 0; padding: 0; line-height: 1.25; border: 0; background: transparent; color: inherit; font-size: .75rem';
   select.append(other);
   // The name of the branch stays where it is; the list lies in its place.
   const name = $('branch');

@@ -71,7 +71,13 @@ const actions = {
   async account({ api }) {
     const is = await account();
     if (!is?.signed) return { signin: !!is, ...is };
-    try { return { signin: true, ...is, repositories: await new GitHub({ api: LOCAL ? api : undefined }).repositories() }; } catch (error) {
+    const github = new GitHub({ api: LOCAL ? api : undefined });
+    try {
+      // Without a name to show, one can still open a site.
+      const [repositories, person] = await Promise.all([github.repositories(), github.person().catch((error) => ({ why: 'GitHub does not say who you are: ' + (error.said || error.message) }))]);
+      if (person.why) repositories.why = [repositories.why, person.why].filter(Boolean).join(' ');
+      return { signin: true, ...is, repositories, person: person.why ? null : person };
+    } catch (error) {
       // The cookie was there, but GitHub takes it no more.
       if (error.status === 401) return { signin: true, signed: false, why: 'Your sign-in with GitHub has ended. Sign in again: your changes are kept.' };
       return { signin: true, ...is, why: error.message };
@@ -125,6 +131,8 @@ async function publishing(site, method, body) {
 async function answer(request, url) {
   const site = await working(), api = url.pathname.startsWith('/_redpen/api/');
   if (!site) return api ? json({ error: 'No site is open.' }, 409) : Response.redirect('/_web/');
+  // Who types the plain address wants the editor. Only its own pages lead to the home page of the site, which is there too.
+  if (url.pathname === '/' && request.destination === 'document' && !request.referrer.startsWith(location.origin + '/')) return Response.redirect('/_redpen/edit');
   const from = request.headers.get('X-Redpen-Site');
   if (from && from !== site.place.id) return json({ error: 'Another site or branch was opened in this browser, so this page can’t be saved any more. Copy what you wrote since, and load the page again.' }, 410);
   // Nobody may take for saved what is only in memory.
@@ -154,7 +162,7 @@ async function answer(request, url) {
 }
 
 // A newer worker waits until the last page of the older one is closed, so two never work on the same changes.
-const CACHE = 'redpen-' + BUILD, FILES = ['/_web/', '/_web/start.js', '/_web/edit.js', '/_web/redpen.wasm'];
+const CACHE = 'redpen-' + BUILD, FILES = ['/_web/', '/_web/start.css', '/_web/start.js', '/_web/pen.svg', '/_web/favicon.svg', '/_web/edit.js', '/_web/redpen.wasm'];
 addEventListener('install', (event) => event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((name) => new Request(name, { cache: 'reload' }))))));
 addEventListener('activate', (event) => event.waitUntil((async () => { for (const name of await caches.keys()) if (name !== CACHE) await caches.delete(name); await clients.claim(); })()));
 addEventListener('fetch', (event) => {
@@ -163,5 +171,5 @@ addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/_web/api/')) return event.respondWith(own(url.pathname.slice(10), request, clientId));
   if (url.pathname.startsWith('/_web/')) { return FILES.includes(url.pathname) ? event.respondWith(asset(url.pathname)) : undefined; }
   event.respondWith(answer(request, url).catch((error) => url.pathname.startsWith('/_redpen/api/') ? json({ error: error.message }, 500)
-    : new Response(`<!doctype html><meta charset="utf-8"><title>redpen</title><p>${error.message.replace(/[<&]/g, (c) => `&#${c.charCodeAt(0)};`)}</p><p><a href="/_web/">Open a site</a></p>`, { status: 500, headers: headed('text/html') })));
+    : new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>redpen</title><link rel="stylesheet" href="/_web/start.css"><main><h1>This did not work</h1><p class="lead">${error.message.replace(/[<&]/g, (c) => `&#${c.charCodeAt(0)};`)}</p><p><a class="button primary" href="/_web/">Open a site</a></p></main>`, { status: 500, headers: headed('text/html') })));
 });

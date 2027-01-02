@@ -106,7 +106,7 @@ const calls = [];
 /** Break the connection. In Playwright's WebKit for Linux its network process sometimes crashes from that, so there it is an answer that means the same. */
 const cut = (req, res) => { if (engine !== "webkit") return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
 /** GitHub's side of signing in: who may come in next, and the tokens that count now. */
-const people = new Map(), letIn = { me: ["me/site", "me/only-read", "me/another"], you: [] };
+const people = new Map(), letIn = { me: ["me/another", "me/only-read", "me/site"], you: [] };
 let visitor = "me", renewals = 0, live = "", count = 0;
 function login(req, send, body) {
   const url = new URL(req.url, "http://x"), form = new URLSearchParams(body);
@@ -138,9 +138,10 @@ const github = http.createServer(async (req, res) => {
   if (mine) { trap = null; await mine.before?.(); if (mine.drop) { mine.drop(body); return send(502, {}); } if (mine.refuse) return send(...mine.refuse); if (mine.lose) send.lost = true; }
   const who = req.headers.authorization === "Bearer good" ? "me" : people.get(req.headers.authorization);
   if (!who) return send(401, { message: "Bad credentials" });
+  if (at === "/user") return send(200, { login: who, avatar_url: null });
   if (at === "/user/installations") return send(200, { installations: [{ id: 7, account: { login: "me" } }, { id: 8, account: { login: "closed" } }] });
   if (at.startsWith("/user/installations/8/")) return send(403, { message: "This installation has been suspended" });
-  if (at.startsWith("/user/installations/")) return send(200, { repositories: (letIn[who] ?? []).map((full_name) => ({ full_name, permissions: { push: full_name !== "me/only-read" } })) });
+  if (at.startsWith("/user/installations/")) return send(200, { repositories: (letIn[who] ?? []).map((full_name) => ({ full_name, private: full_name === "me/site", pushed_at: full_name === "me/site" ? "2026-12-01T00:00:00Z" : "2020-01-01T00:00:00Z", permissions: { push: full_name !== "me/only-read" } })) });
   const env = { ...process.env, GIT_INDEX_FILE: path.join(work, "index" + calls.length), GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@t" };
   const run = (args, input) => execFileSync("git", args, { cwd: bare, env, input, maxBuffer: 1e9, stdio: ["pipe", "pipe", "ignore"] });
   const line = (...all) => run(...all).toString().trim();
@@ -169,7 +170,7 @@ const github = http.createServer(async (req, res) => {
   } catch { }
   send(404, { message: "Not Found" });
 });
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
+const TYPES = { ".html": "text/html", ".css": "text/css", ".svg": "image/svg+xml", ".js": "text/javascript", ".wasm": "application/wasm" };
 /** The Worker with the sign-in and the editor's files, once it runs, and answers of it that are held back. */
 let signin = null, options, holdBack = {};
 /** What `_headers` says, and a script that somebody adds to the page on the way, as Cloudflare does with its statistics. */
@@ -203,6 +204,13 @@ const launch = async () => {
   page = await context.newPage();
   page.setDefaultTimeout(15000);
   page.on("pageerror", (error) => { if (!/access control|NetworkError|Failed to fetch|Load failed/.test(error)) errors.push(String(error.stack ?? error)); });
+};
+/** The rules of docs/design.md, in a narrow window and in a wide one. */
+const audit = fs.readFileSync(path.join(import.meta.dirname, "design-audit.js"), "utf8").replace(/^\/\/.*\n/, "");
+const looks = async (name) => {
+  const problems = [];
+  for (const width of [320, 1280]) { await page.setViewportSize({ width, height: 860 }); problems.push(...await page.evaluate(`(${audit})({ editor: true })`)); await shot(`${name}-${width}`); }
+  expect("the page follows the design rules: " + name, problems, []);
 };
 const shot = (name) => shots && page?.screenshot({ path: path.join(shots, name + ".png") });
 const sign = async (token, dir = "site") => {
@@ -571,6 +579,12 @@ try {
     await view.goto(home + where);
     expect("no script runs that was added on the way: " + where + " (N3)", [(await view.content()).includes("dataset.added"), await view.evaluate(() => document.documentElement.dataset.added ?? null)], [true, null]);
   }
+  // The plain address is that of the editor, and its own pages still lead to the home page of the site.
+  await view.goto("about:blank"); await view.goto(home + "/"); await view.locator("#site-title").waitFor();
+  const [front] = await Promise.all([context.waitForEvent("page"), view.click("#site-title")]);
+  await front.waitForLoadState(); const landed = new URL(front.url()).pathname; await front.reload();
+  expect("the plain address opens the editor, and the name of the site its home page", [new URL(view.url()).pathname, landed, new URL(front.url()).pathname], ["/_redpen/edit", "/", "/"]);
+  await front.close();
   expect("Cloudflare is told to add none", /no-transform/.test(sure["cache-control"]), true);
   expect("nothing answers without the header (N4)", await page.evaluate(async () => [(await fetch("/_web/api/place")).status, (await fetch("/_redpen/api/publish", { method: "POST", body: "{}" })).status]), [403, 403]);
 
@@ -608,18 +622,42 @@ try {
 
     await context.close(); fs.rmSync(profile, { recursive: true, force: true }); await launch();
     const enter = async () => { await page.getByRole("button", { name: "Sign in with GitHub" }).click(); await page.waitForURL("**/_web/**"); };
-    const visible = (what) => page.locator(what).isVisible();
+    const visible = (what) => page.locator(what).isVisible(), listed = () => page.locator("#list [name=repo]").evaluateAll((all) => all.map((one) => one.value));
+    const NONE = "None yet. Choose at GitHub which repositories redpen can open, and come back.";
     await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}&repo=me%2Fsite&dir=site`);
     await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
-    await shot("signin");
+    for (const colorScheme of ["dark", "light"]) { await page.emulateMedia({ colorScheme, reducedMotion: "reduce" }); await looks("signin-" + colorScheme); }
     expect("without a sign-in there is only its button", [await visible("form"), await visible("#token"), await visible("#out")], [false, false, false]);
     visitor = ""; await enter();
     await page.getByText("You did not let redpen in at GitHub").waitFor();
     visitor = "me"; await enter();
-    await page.locator("select[name=repo]").waitFor();
+    await page.locator("#list").waitFor();
     await shot("signed-in");
     expect("an organization that closed itself to redpen is named, and hides nothing else", await page.locator("[role=status]").textContent(), "GitHub does not show what closed has: This installation has been suspended");
-    expect("then a list of what may be changed, with what the address asked for", [await page.locator("[name=repo] option").allTextContents(), await page.inputValue("[name=repo]"), await page.inputValue("[name=dir]"), await visible("#token"), await page.locator("#more a").getAttribute("href"), new URL(page.url()).search.includes("signin")], [["Choose one", "me/another", "me/site"], "me/site", "site", false, "https://github.com/apps/redpen-test/installations/new", false]);
+    expect("then a list of what may be changed, with what the address asked for", [await listed(), await page.inputValue("#list :checked"), await page.inputValue("[name=dir]"), await visible("#token"), await page.locator("#more").getAttribute("href"), new URL(page.url()).search.includes("signin")], [["me/site", "me/another"], "me/site", "site", false, "https://github.com/apps/redpen-test/installations/new", false]);
+    expect("who is signed in is shown", await page.locator("#who").textContent(), "me");
+
+    // Choosing one in a long list, as on a phone and with the keyboard.
+    letIn.me.push(...Array.from({ length: 8 }, (_, i) => "team-with-a-long-name/website-number-" + i));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.locator("#find").waitFor();
+    expect("what was chosen stays while the list grows", [(await listed()).length, await page.inputValue("#list :checked"), await page.inputValue("[name=dir]")], [10, "me/site", "site"]);
+    const shown = () => page.locator("#list li:visible b").allTextContents();
+    await page.fill("#find", "team 5");
+    expect("the words of a search may be anywhere, and the chosen one stays", await shown(), ["site", "website-number-5"]);
+    await page.press("#find", "Enter");
+    expect("Enter chooses what was found, and opens nothing", [await page.inputValue("#list :checked"), await page.inputValue("[name=dir]"), new URL(page.url()).pathname], ["team-with-a-long-name/website-number-5", "", "/_web/"]);
+    await page.fill("#find", "nowhere");
+    await page.getByText("No repository has “nowhere” in its name.").waitFor();
+    await page.fill("#find", "");
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      await looks("list-" + colorScheme);
+    }
+    await page.emulateMedia({ colorScheme: null }); await page.setViewportSize({ width: 1280, height: 860 });
+    letIn.me.length = 3;
+    await page.locator("#list [value='me/site']").check();
+    await page.evaluate(() => { document.querySelector("details").open = true; }); await page.fill("[name=dir]", "site");
     await page.click("form button"); await page.waitForURL("**/_redpen/edit*");
     await openPage(file); await type(" Signed in.");
     await go(); await putOnline(); await online();
@@ -647,30 +685,30 @@ try {
     const gone = await publish({ token: (await publish()).token });
     expect("a sign-in that is over says so, and the text stays", [gone.end, gone.why.includes("Sign in again"), (await publish()).files.map((one) => one.path)], ["failed", true, [file]]);
     await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}`);
-    await enter(); await page.locator("select[name=repo]").waitFor();
+    await enter(); await page.locator("#list").waitFor();
     expect("after signing in again it goes online", (await everything())[1], "online");
 
     // The first page, when GitHub or the sign-in is away, and when the sign-in is over.
     const first = async () => { await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}`); }, buttons = async () => { await sleep(100); return (await page.locator("button:visible").allTextContents()).filter((one) => one !== "Close it"); };
     offline = true; await first();
     await page.getByText("GitHub does not answer").waitFor();
-    expect("when GitHub is away, one can try again or sign out (F1)", await buttons(), ["Try again", "Sign out"]);
+    expect("when GitHub is away, one can try again or sign out (F1)", await buttons(), ["Sign out", "Try again"]);
     offline = false; await page.getByRole("button", { name: "Try again" }).click();
-    await page.locator("select[name=repo]").waitFor();
+    await page.locator("#list").waitFor();
     people.clear(); live = "gone"; await first();
     await page.getByText("Your sign-in with GitHub has ended").waitFor();
     expect("when the sign-in is over, its button is there (F2)", await buttons(), ["Sign in with GitHub"]);
-    await enter(); await page.locator("select[name=repo]").waitFor();
+    await enter(); await page.locator("#list").waitFor();
 
     down = true; await first();
     await page.getByText(engine === "webkit" ? "The sign-in does not work now: error 502" : "The sign-in does not answer").waitFor();
     down = false; await page.getByRole("button", { name: "Try again" }).click();
-    await page.locator("select[name=repo]").waitFor();
+    await page.locator("#list").waitFor();
     console.log("ok   when the sign-in is away, one can try again (F1)");
 
     // Somebody else at the same computer, who signs out while the token is renewed.
     for (const slow of ["/auth/token", "/auth/out"]) {
-      await first(); await page.locator("select[name=repo]").waitFor();
+      await first(); await page.locator("#list").waitFor();
       people.clear();
       let release; const came = new Promise((done) => { holdBack[slow] = () => { done(); return new Promise((go) => { release = go; }); }; });
       const renew = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))), out = () => page.getByRole("button", { name: "Sign out" }).click({ noWaitAfter: true });
@@ -678,7 +716,7 @@ try {
       await sleep(200); delete holdBack[slow]; release();
       await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor(); await sleep(200);
       expect("signing out while the token is renewed: " + slow + " is slow", (await context.cookies()).filter((one) => one.value).length, 0);
-      await first(); await enter(); await page.locator("select[name=repo]").waitFor();
+      await first(); await enter(); await page.locator("#list").waitFor();
     }
     // Who signs out and in again during a Publish does not finish it as somebody else, also when its last answer is lost.
     for (const lost of [false, true]) {
@@ -690,7 +728,7 @@ try {
       await going.here;
       let late;
       const still = await tab(async () => {
-        await first(); await page.locator("select[name=repo]").waitFor();
+        await first(); await page.locator("#list").waitFor();
         await page.getByRole("button", { name: "Sign out" }).click({ noWaitAfter: true });
         await page.getByText("What is going online now comes first").waitFor(); await sleep(300);
         const cookies = (await context.cookies()).filter((one) => one.value).length;
@@ -704,15 +742,15 @@ try {
       offline = false;
       expect("signing out waits for a Publish" + (lost ? " with a lost answer" : ""), [still, (await ends).end, at(file).includes(mine)], [1, lost ? "unsure" : "online", true]);
       expect("and one that waited for that does not begin, and claims nothing wrong", [late.end, (late.why ?? "").includes("You are not signed in"), (late.why ?? "").includes("may be online or not")], [lost ? "unsure" : "failed", true, lost]);
-      await first(); await enter(); await page.locator("select[name=repo]").waitFor();
+      await first(); await enter(); await page.locator("#list").waitFor();
       expect("after signing in again it is there once", [(await publish()).files, log().length - before], [[], 1]);
     }
     // The cookie is gone, but the other token still counts.
-    await first(); await page.locator("select[name=repo]").waitFor();
+    await first(); await page.locator("#list").waitFor();
     await context.clearCookies(); await first();
     visitor = "you"; await enter();
-    await page.locator("select[name=repo]").waitFor();
-    expect("whoever signs in gets nothing of the person before", await page.locator("[name=repo] option").allTextContents(), ["None yet"]);
+    await page.locator("#none").waitFor();
+    expect("whoever signs in gets nothing of the person before", [await listed(), await page.locator("#none").textContent()], [[], NONE]);
     await first();
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
@@ -720,13 +758,13 @@ try {
     await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
     expect("signing out leaves nothing that opens GitHub", [(await ask("publish", {})).status, (await context.cookies()).filter((one) => one.value).length], [409, 0]);
     visitor = "you"; await enter();
-    await page.locator("select[name=repo]").waitFor();
-    expect("the next person sees only their own", await page.locator("[name=repo] option").allTextContents(), ["None yet"]);
+    await page.locator("#none").waitFor();
+    expect("the next person sees only their own", [await listed(), await page.locator("#none").textContent()], [[], NONE]);
     expect("and no folder of a site that is not theirs", await page.inputValue("[name=dir]"), "");
     letIn.you = ["you/first"];
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await page.locator("[name=repo] option", { hasText: "you/first" }).waitFor({ state: "attached" });
-    expect("and a repository that they add on GitHub", await page.inputValue("[name=repo]"), "you/first");
+    await page.locator("#list li").waitFor();
+    expect("and a repository that they add on GitHub", await listed(), ["you/first"]);
   }
   if (process.env.SIGNIN) {
     for (const name of ["CLIENT_SECRET", "CLIENT_ID"]) {

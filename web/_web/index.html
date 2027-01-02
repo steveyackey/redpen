@@ -1,32 +1,56 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
-<title>Edit a site</title>
-<style>
-  [hidden] { display: none !important; }
-  body { font: 1rem/1.5 system-ui, sans-serif; max-width: 26rem; margin: 12vh auto; padding: 0 1rem; }
-  h1 { font-size: 1.5rem; } label { display: block; margin: 1rem 0; font-weight: 500; }
-  small { display: block; font-weight: 400; opacity: .7; }
-  input { display: block; box-sizing: border-box; width: 100%; font: inherit; padding: .5rem .625rem; margin-top: .25rem; border: 1px solid #8886; border-radius: .5rem; }
-  button { font: inherit; font-weight: 600; padding: .5rem 1rem; border: 0; border-radius: .5rem; background: #d3202f; color: #fff; cursor: pointer; } button:disabled { opacity: .5; }
-  select { display: block; box-sizing: border-box; width: 100%; font: inherit; padding: .5rem .625rem; margin-top: .25rem; border: 1px solid #8886; border-radius: .5rem; background: transparent; color: inherit; }
-  summary { cursor: pointer; } #out { padding: 0; background: none; color: inherit; font-weight: 400; text-decoration: underline; }
-  section { padding: 1rem; border: 1px solid #8886; border-radius: .5rem; } section p { margin-top: 0; } section button { margin-left: .5rem; background: transparent; color: inherit; border: 1px solid #8886; }
-</style>
-<h1>Edit a site</h1>
-<section id="old" hidden><p></p><a href="/_redpen/edit">Go on writing</a> <button type="button"></button></section>
-<div id="in" hidden><p>Your site stays at GitHub. redpen can open and change only the repositories that you choose.</p><button type="button">Sign in with GitHub</button></div>
-<form hidden>
-  <label>Repository on GitHub <input name="repo" required pattern="[\w.\-]+/[\w.\-]+" placeholder="you/your-site" autocomplete="off"></label>
-  <p id="more" hidden><a target="_blank" rel="noopener">Choose which repositories redpen can open</a></p>
-  <details><summary>Another branch or folder</summary>
-  <label>Branch <small>Empty for the main one.</small><input name="branch" autocomplete="off"></label>
-  <label>Folder of the site <small>Empty when site.yaml is at the top.</small><input name="dir" autocomplete="off"></label>
-  </details>
-  <label id="token" hidden>Access token <small>A fine-grained token for this repository with “Contents: read and write”. Without one, a public site can be opened but not published. It stays in this browser. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Make one</a></small><input name="token" type="password" autocomplete="off"></label>
-  <button>Open</button>
-</form>
-<p role="status"></p>
-<button type="button" id="again" hidden>Try again</button>
-<p id="signed" hidden><button type="button" id="out">Sign out</button></p>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121316" media="(prefers-color-scheme: dark)">
+<title>redpen: edit your site</title>
+<link rel="icon" href="favicon.svg"><link rel="stylesheet" href="start.css">
+<svg hidden>
+  <symbol id="github" viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M8 .2a8 8 0 0 0-2.5 15.6c.4.1.5-.2.5-.4v-1.4c-2.2.5-2.7-1-2.7-1-.4-.9-.9-1.2-.9-1.2-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.3 1.9.9 2.3.7.1-.5.3-.9.5-1.1-1.8-.2-3.6-.9-3.6-4 0-.9.3-1.6.8-2.1-.1-.2-.4-1 .1-2.1 0 0 .7-.2 2.2.8a7.6 7.6 0 0 1 4 0c1.5-1 2.2-.8 2.2-.8.4 1.1.2 1.9.1 2.1.5.6.8 1.3.8 2.1 0 3.1-1.9 3.7-3.7 3.9.3.3.6.8.6 1.5v2.2c0 .2.1.5.6.4A8 8 0 0 0 8 .2"/></symbol>
+  <symbol id="branch" viewBox="0 0 16 16"><path d="M5 4.5v7M5 9c4 0 6-.5 6-3"/><circle cx="5" cy="3" r="1.5"/><circle cx="5" cy="13" r="1.5"/><circle cx="11" cy="4.5" r="1.5"/></symbol>
+  <symbol id="lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></symbol>
+  <symbol id="out-arrow" viewBox="0 0 16 16"><path d="M6 3.5H3.5v9h9V10M9 3.5h3.5V7M12.5 3.5 7.5 8.5"/></symbol>
+</svg>
+<header>
+  <p class="brand"><img src="pen.svg" alt="" width="60" height="24">redpen<i>.</i></p>
+  <div id="signed" hidden><span id="who"></span><button type="button" id="out" class="quiet">Sign out</button></div>
+</header>
+<main>
+  <p id="wait">Getting the editor ready…</p>
+  <section id="in" hidden>
+    <div>
+      <h1>Edit your site from <span class="ink">anywhere<svg viewBox="0 0 200 14" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M3 9C48 4 120 3 197 6c-40 0-88 1-120 5"/></svg></span></h1>
+      <p class="lead">Your site stays at GitHub. redpen can open and change only the repositories that you choose.</p>
+      <button type="button" class="primary"><svg aria-hidden="true"><use href="#github"/></svg>Sign in with GitHub</button>
+    </div>
+    <div class="sheet" aria-hidden="true">
+      <div class="sheet-bar"><span>notes-from-the-train.md</span><b>Publish</b></div>
+      <p class="title">Notes from the train</p>
+      <p>The best edits happen far from <span class="wrong">teh<svg viewBox="0 0 30 12" preserveAspectRatio="none"><path pathLength="1" d="M1 8C9 5 19 4 29 5"/></svg><i>the</i></span> desk. Open the page, fix the line, and it is online before the next stop.</p>
+      <p>Nothing to install, and nothing to remember when you are back.</p>
+    </div>
+  </section>
+  <div id="sites" hidden>
+    <h1>Your sites</h1>
+    <section id="old" hidden>
+      <div><h2></h2><p class="branch"><svg aria-hidden="true"><use href="#branch"/></svg><span></span></p><p class="state"></p></div>
+      <div class="actions"><a class="button primary" href="/_redpen/edit">Go on writing</a><button type="button" class="quiet"></button><button type="button" id="keep" class="quiet" hidden>Keep them</button></div>
+    </section>
+    <form hidden>
+      <div class="head"><h2 id="list-name">Open a site</h2><a id="more" target="_blank" rel="noopener" hidden>Choose repositories<svg aria-hidden="true"><use href="#out-arrow"/></svg></a></div>
+      <label id="typed">Repository on GitHub <input name="repo" required pattern="[\w.\-]+/[\w.\-]+" placeholder="you/your-site" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label id="token">Access token <small>A fine-grained token for this repository with “Contents: read and write”. Without one, a public site can be opened but not published. It stays in this browser. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Make one</a></small><input name="token" type="password" autocomplete="off"></label>
+      <input id="find" type="search" placeholder="Find a repository" aria-label="Find a repository" autocomplete="off" autocapitalize="none" spellcheck="false" hidden>
+      <ul id="list" role="radiogroup" aria-labelledby="list-name" hidden></ul>
+      <p id="none" hidden></p>
+      <div id="open">
+        <details><summary>Another branch or folder</summary><div>
+          <label>Branch <small>Empty for the main one.</small><input name="branch" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+          <label>Folder of the site <small>Empty when site.yaml is at the top.</small><input name="dir" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        </div></details>
+        <button class="primary">Open</button>
+      </div>
+    </form>
+  </div>
+  <div id="said"><p role="status"></p><progress aria-label="Loading the site" hidden></progress><button type="button" id="again" hidden>Try again</button></div>
+</main>
 <script type="module" src="start.js"></script>

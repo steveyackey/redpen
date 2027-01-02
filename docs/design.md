@@ -1,6 +1,6 @@
 # Design rules
 
-The rules for everything redpen shows: the default theme (`theme/`), which is also what new sites get, use-redpen.dev (`site/`), and the editor (`editor/`). Each has its own look. They share these rules, and the same names for sizes. The colors of the editor can be chosen, so a new color token in `editor/app.css` also needs a line in `themeColors` of `editor/colors.js`, and red stays for what is wrong or deletes something: what is chosen or can be pressed is `--accent`. On a middle tone, only a very dark or very light red can be read, so the words must say what a red button does. What lies on the page uses the `--page-` tokens, because the page follows the computer.
+The rules for everything redpen shows: the default theme (`theme/`), which is also what new sites get, use-redpen.dev (`site/`), and the editor (`editor/`), with the page where one signs in to it in a browser (`web/_web/start.css`). Each has its own look. They share these rules, and the same names for sizes. The colors of the editor can be chosen, so a new color token in `editor/app.css` also needs a line in `themeColors` of `editor/colors.js`, and red stays for what is wrong or deletes something: what is chosen or can be pressed is `--accent`. On a middle tone, only a very dark or very light red can be read, so the words must say what a red button does. What lies on the page uses the `--page-` tokens, because the page follows the computer.
 
 ## Tokens
 
