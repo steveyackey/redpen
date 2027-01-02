@@ -44,9 +44,10 @@
 @media (prefers-contrast: more) { :root { --muted: var(--text); --line: var(--field); --page-muted: light-dark(#1a1c20, #eceef1); } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* `--seen` is what the keyboard of a phone leaves. */
 html, body { height: 100%; margin: 0; }
 /* The text size is set here and not on :root, so that 1rem stays the 16 px that the sizes below assume. */
-body { display: grid; grid-template-columns: var(--list) minmax(0, 1fr) var(--panel); font: 400 var(--t-s)/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--chrome); color: var(--text); overflow: hidden; -webkit-font-smoothing: antialiased; }
+body { display: grid; height: var(--seen, 100%); grid-template-columns: var(--list) minmax(0, 1fr) var(--panel); font: 400 var(--t-s)/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--chrome); color: var(--text); overflow: hidden; -webkit-font-smoothing: antialiased; }
 body.no-sidebar { grid-template-columns: 0 minmax(0, 1fr) var(--panel); }
 body.no-details { grid-template-columns: var(--list) minmax(0, 1fr) 0; }
 body.no-sidebar.no-details { grid-template-columns: 0 minmax(0, 1fr) 0; }
@@ -178,7 +179,7 @@ label.page input { flex: none; }
 #where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 #status { flex: none; padding: 0 .5rem; border: 0; border-radius: var(--pill); background: none; color: var(--muted); font-weight: 400; }
 #status:hover { background: var(--hover); }
-#view svg { display: none; }
+#view svg, #more { display: none; }
 #status:empty, #bar #status:empty { display: none; }
 #status::before { content: ''; flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--saved); }
 #status[data-state="dirty"]::before { background: var(--unsaved); }
@@ -421,7 +422,18 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   .listing { padding: 1rem; }
   #sidebar { position: fixed; z-index: 15; inset: var(--bar) auto 0 0; width: min(20rem, 85vw); background: var(--chrome); border-right: 1px solid var(--line); box-shadow: var(--shadow); }
   #where, #redo, #publish.over, #bar:has(#publish:not([hidden], .over)) #view { display: none; }
-  #toasts { width: calc(100vw - 1rem); bottom: .5rem; }
+  #toasts { width: calc(100vw - 1rem); bottom: calc(var(--under, 0px) + var(--tools, 0px) + .5rem); }
+  /* Writing on a phone: the tools are a row above the keyboard, and the bar has only what is needed all the time. */
+  #bar .segments, #handle { display: none; }
+  #bar #more { display: inline-flex; }
+  #bar #view { border-color: transparent; background: none; }
+  #stage { padding-bottom: var(--tools, 0px); }
+  #tools { width: 100%; max-width: none; padding: .125rem .25rem; border-width: 1px 0 0; border-radius: 0; box-shadow: none; overflow-x: auto; }
+  #tools:not([hidden]) { animation: none; }
+  body #tools > button { flex: 1 0 auto; min-width: 2.25rem; padding-inline: .25rem; }
+  #tools .address { flex: 1 1 4rem; }
+  #tools .note, #tools input { width: 100%; }
+  #menu.low { width: calc(100vw - 1rem); max-height: min(21rem, calc(var(--seen, 100vh) * .45)); }
   body:not(.no-sidebar) #toasts { bottom: calc(var(--foot, 0px) + .5rem); }
 }
 @media (max-width: 380px) { #undo { display: none; } }

@@ -290,6 +290,8 @@ redpen edit --host
 
 This listens on all network addresses and prints a link for each. To sign in, open one on a device in the same network. The editor fits a phone screen.
 
+While you write, a row of tools stands above the keyboard: add a block, bold, italic, link, heading, list, and picture. The button at its end moves, copies, deletes, or changes the block that you are in. **Markdown** is behind the three dots in the top bar. *New in 0.41*
+
 Traffic is not encrypted, so do this only on a network you trust. Over the internet, use `ssh -L` as above. A private network such as Tailscale works too, and so does a proxy that adds HTTPS, with `--allowed-hosts`.
 
 ## Who can use the editor
