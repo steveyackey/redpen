@@ -300,7 +300,7 @@ async function onPaste(event) {
   const colored = codeTag(html) && !(codeTag(html) === 'pre' && plain.trimEnd().includes('\n'));
   if (!own && colored && isIndented(plain)) return placeBlocks([newCode('', plain.replace(/\n$/, ''))], edges);
   // The HTML of an app for notes has other things in place of its marks, and that of a page about them has the marks.
-  const asTyped = !own && isVault(plain) && (!html || colored || hidesMarks(html, plain));
+  const asTyped = !own && (html && !colored ? hidesMarks(html, plain) : isVault(plain));
   const markdown = own || (asTyped ? plain : (html && !colored ? markdownFromHtml(html) : '') || (looksLikeMarkdown(plain) ? plain : ''));
   if (!markdown) return insertPlain(plain);
   return placeMarkdown(markdown, edges, { from: own ? 'here' : markdown === plain ? 'typed' : 'html' });
@@ -442,7 +442,7 @@ function insertText(text) {
 function insertPlain(text) {
   if (!text) return;
   const lines = text.replace(/\n$/, '').replaceAll(NBSP, NBSP + KEPT).split('\n');
-  if (mayHide(text)) tellVault({ hides: true });
+  if (text.includes('%%')) tellVault({ hides: true });
   placeBlocks(lines.map((line) => { const p = page.createElement('p'); p.append(line || page.createElement('br')); return p; }), NO_EDGES);
 }
 
