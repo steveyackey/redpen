@@ -27,6 +27,6 @@ cp -R web/_web web/index.html web/_headers "$OUT"
 cp site/static/pen.svg site/static/favicon.svg "$OUT/_web"
 cp "$TMP/redpen.wasm" "$OUT/_web/redpen.wasm"
 # The browser takes a new version when this name changes.
-BUILD=$(cd "$OUT" && cat _web/* _headers | (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-16)
+BUILD=$(cat web/sw.js "$OUT"/_web/* "$OUT/_headers" | (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-16)
 sed "s/^const BUILD = .*/const BUILD = '$BUILD';/" web/sw.js > "$OUT/sw.js"
 printf 'the editor for browsers is in %s\n' "$OUT"

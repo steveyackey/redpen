@@ -31,7 +31,7 @@ export class Engine {
     this.taken = new Uint8Array();
     let result;
     // After a crash its memory can't be trusted, and a new one starts from what is stored.
-    try { result = this.wasm[name](this.site, ...held.flat()); } catch { this.dead = true; throw new Error('The editor stopped at this. What was saved before is still there.'); }
+    try { result = this.wasm[name](this.site, ...held.flat()); } catch (error) { this.dead = true; throw new Error(`The editor stopped at this. What was saved before is still there. The cause: ${this.wasm[name] ? error.message : 'parts of two versions'} (${name}).`); }
     for (const [at, length] of held) if (length) blood_free(at, length);
     return result === undefined ? this.taken : result;
   }

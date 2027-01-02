@@ -43,5 +43,11 @@ export const step = (run) => kept('readwrite', (all, change) => {
   };
 });
 
-/** A file of the editor itself, as it was when this worker was installed. It is there without a connection too. */
-export const asset = async (name) => await caches.match(name) ?? fetch(name);
+let own = '';
+/** Say which cache has this version of the editor. */
+export const filesIn = (name) => { own = name; };
+/**
+ * A file of the editor itself, as it was when this worker was installed. It is there without a connection too. Files of
+ * an older version can be left, when a browser stopped the worker that was removing them, so only the own ones count.
+ */
+export const asset = async (name) => await (await caches.open(own)).match(name) ?? fetch(name);

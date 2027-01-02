@@ -3,7 +3,7 @@
 import { marked, plainDir, Site } from './_web/site.js';
 import { GitHub } from './_web/github.js';
 import { account, signOut } from './_web/session.js';
-import { allChanges, asset, get, put } from './_web/store.js';
+import { allChanges, asset, filesIn, get, put } from './_web/store.js';
 
 /** Names this version of the editor. scripts/build-web-editor.sh puts it in. */
 const BUILD = 'BUILD';
@@ -87,11 +87,13 @@ const actions = {
   async out() { await alone(signOut); },
   /** `seen` are the changes that the answer is about. */
   async place() {
-    const place = await get('place');
-    if (!place) return { open: false };
+    const place = await get('place'), version = BUILD;
+    // A browser can have stopped this worker before it was done with that.
+    await tidy();
+    if (!place) return { open: false, version };
     const changes = await allChanges(), site = await working().catch(() => null), { repo, branch, dir } = place;
     const files = site ? await site.differences().then(({ out, ignored }) => out.size + ignored.length) : [...changes.keys()].filter((path) => !path.startsWith('.redpen-trash/')).length;
-    return { open: true, repo, branch, dir, signed: !!(await get('token') || await get('session')), changes: files || (place.sent?.length ? 1 : 0), seen: [...changes.values()].map((one) => one.stamp), notes: site?.notes ?? [] };
+    return { open: true, version, repo, branch, dir, signed: !!(await get('token') || await get('session')), changes: files || (place.sent?.length ? 1 : 0), seen: [...changes.values()].map((one) => one.stamp), notes: site?.notes ?? [] };
   },
   async close({ seen }) { await alone(async () => { await Site.forget(new Set(seen)); open = null; }); },
   async branches() { return { branches: await (await working()).github.branches() }; },
@@ -161,15 +163,39 @@ async function answer(request, url) {
   return new Response([204, 301, 302, 303, 304].includes(reply.status) ? null : bytes, { status: reply.status, headers: out });
 }
 
-// A newer worker waits until the last page of the older one is closed, so two never work on the same changes.
+// A newer worker waits until no page of the older one is left, so two never work on the same changes. Browsers see to that
+// only when all tabs are closed, and then show the older one once more. `giveWay` does it whenever the only tab loads a page,
+// and the page for opening a site, where nobody writes, needs no wait at all.
 const CACHE = 'redpen-' + BUILD, FILES = ['/_web/', '/_web/start.css', '/_web/start.js', '/_web/pen.svg', '/_web/favicon.svg', '/_web/edit.js', '/_web/redpen.wasm'];
-addEventListener('install', (event) => event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((name) => new Request(name, { cache: 'reload' }))))));
-addEventListener('activate', (event) => event.waitUntil((async () => { for (const name of await caches.keys()) if (name !== CACHE) await caches.delete(name); await clients.claim(); })()));
+filesIn(CACHE);
+/** Remove the files of older versions. They are first in the list, and those of a newer one, which may be coming just now, last. */
+async function tidy() { const names = await caches.keys(); for (const name of names.slice(0, Math.max(0, names.indexOf(CACHE)))) await caches.delete(name); }
+const tabs = async () => (await clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((one) => one.frameType !== 'nested');
+addEventListener('install', (event) => event.waitUntil((async () => {
+  await (await caches.open(CACHE)).addAll(FILES.map((name) => new Request(name, { cache: 'reload' })));
+  if ((await tabs()).every((one) => new URL(one.url).pathname === '/_web/')) skipWaiting();
+})()));
+addEventListener('activate', (event) => event.waitUntil((async () => { await tidy(); await clients.claim(); })()));
+const respond = async (request, url) => url.pathname.startsWith('/_web/') ? FILES.includes(url.pathname) ? asset(url.pathname) : fetch(request) : answer(request, url).catch((error) => url.pathname.startsWith('/_redpen/api/') ? json({ error: error.message }, 500)
+    : new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>redpen</title><link rel="stylesheet" href="/_web/start.css"><main><h1>This did not work</h1><p class="lead">${error.message.replace(/[<&]/g, (c) => `&#${c.charCodeAt(0)};`)}</p><p><a class="button primary" href="/_web/">Open a site</a></p></main>`, { status: 500, headers: headed('text/html') }));
+/** The newer worker that a page was held back for: once, so that no page loads for ever when it can't take over. */
+let asked = null;
+addEventListener('message', ({ data }) => { if (data === 'take over') skipWaiting(); });
+/** Let the newer worker answer this page, unless another tab is open: null then. The page loads again when it is ready. */
+async function giveWay() {
+  if ((await tabs()).length > 1 || !registration.waiting) return null;
+  asked = registration.waiting;
+  // `Refresh` instead of a script leaves the page empty in Chromium when its address has a `#`.
+  return new Response(`<!doctype html><meta name="color-scheme" content="light dark"><title>redpen</title><script>
+    const again = () => { clearTimeout(late); location.reload(); }, late = setTimeout(again, 3000);
+    navigator.serviceWorker.addEventListener('controllerchange', again, { once: true });
+    navigator.serviceWorker.getRegistration().then(({ waiting }) => waiting ? waiting.postMessage('take over') : again());
+  </script>`, { headers: headed('text/html') });
+}
 addEventListener('fetch', (event) => {
   const { request, clientId } = event, url = new URL(request.url);
   if (url.origin !== location.origin || url.pathname === '/sw.js' || SIGNIN.test(url.pathname)) return;
+  if (request.destination === 'document' && registration.waiting && registration.waiting !== asked) return event.respondWith(giveWay().then((gone) => gone ?? respond(request, url)));
   if (url.pathname.startsWith('/_web/api/')) return event.respondWith(own(url.pathname.slice(10), request, clientId));
-  if (url.pathname.startsWith('/_web/')) { return FILES.includes(url.pathname) ? event.respondWith(asset(url.pathname)) : undefined; }
-  event.respondWith(answer(request, url).catch((error) => url.pathname.startsWith('/_redpen/api/') ? json({ error: error.message }, 500)
-    : new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>redpen</title><link rel="stylesheet" href="/_web/start.css"><main><h1>This did not work</h1><p class="lead">${error.message.replace(/[<&]/g, (c) => `&#${c.charCodeAt(0)};`)}</p><p><a class="button primary" href="/_web/">Open a site</a></p></main>`, { status: 500, headers: headed('text/html') })));
+  if (!url.pathname.startsWith('/_web/') || FILES.includes(url.pathname)) event.respondWith(respond(request, url));
 });

@@ -14,10 +14,19 @@ const ENDS = { old: 'That sign-in took too long, or began in another window. Try
 for (const name of ['repo', 'branch', 'dir']) if (asked.has(name)) form.elements[name].value = asked.get(name);
 form.querySelector('details').open = asked.has('branch') || asked.has('dir');
 
+/** Look for a newer editor. It takes over at once when only this page is open, and this page is then loaded again, unless somebody did something here already. */
+let touched = !!end;
+for (const name of ['pointerdown', 'keydown']) addEventListener(name, () => { touched = true; }, { once: true });
+function newest(worker) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!touched) location.reload(); }, { once: true });
+  worker.update().catch(() => {});
+}
+
 /** The worker that answers in the place of `redpen edit`. */
 const ready = (async () => {
   if (!navigator.serviceWorker) throw new Error('This browser can’t run the editor here. A private window is often the reason.');
-  await navigator.serviceWorker.register('/sw.js', { type: 'module', scope: '/' });
+  const worker = await navigator.serviceWorker.register('/sw.js', { type: 'module', scope: '/' });
+  if (navigator.serviceWorker.controller) newest(worker);
   await navigator.serviceWorker.ready;
   if (!navigator.serviceWorker.controller) await new Promise((done) => navigator.serviceWorker.addEventListener('controllerchange', done, { once: true }));
 })();
@@ -38,6 +47,7 @@ const layout = () => { $('#sites').hidden = old.hidden && form.hidden && $('#aga
 let place = { open: false };
 async function showOld() {
   place = await ask('place');
+  $('#version').textContent = 'Version ' + place.version;
   old.hidden = !place.open;
   $('#list-name').textContent = place.open ? 'Open another site' : 'Open a site';
   layout();
