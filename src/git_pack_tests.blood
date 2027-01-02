@@ -1,0 +1,132 @@
+namespace redpen
+
+/// Made by `git pack-objects --delta-base-offset`: two pages that are nearly the same, an empty file, and a short one.
+const PACK_OF_GIT: str = "UEFDSwAAAAIAAAAEuRd4nA2PyZHAIBAD/xuFIthUNgYuc4+BYcAm+vVXKrWqAw9XMJuwwVQtDgS/28BoVRyCuF7xqPUaXC/rhFfFNvHUfQj1OXzDFasdmo+L8EqijsplMIhDXlBxro1r5y9hu8VDOCYL06QZlGPIQSV6CVbP+ULXzRkj9qCRlLETQ3tKmNFtjZyLqzBBkXcWc42vPz2S4NkhEWJPI0Md+hiqThY4LZJxl1UmdnyaAuulCqLciTHzVS7kt8yIdKp9oXg9DqkHOYghXwsk235fOa+A+1wm4xH/ecdwrEb3+TCumI/AnFkYjlL/tncRQiImDXJetZ+/z7Tew6FEcr8//2/vjaNvgQF4nPvJ9IJpwhbW3PzC3NKJu9cDADjrB1kweJwDAAAAAAE3eJxLTkw7vJKXCwAMKwKueVHz/bYQy2X9QB3ZM9KCJ+PlY3I="
+const PACK_PAGE: str = "hsrel tpusc tapir hgwpr rpmue hueqm xavyc fysbj yaipt xmwzn mxzso eldbe pgivn yujnq mslrs nshkv aitvw fwkrs sdwug usijd cpupc lzcne ajnyn dbtty bmwsk riqhb jacdt rbgnj tiewb kklem moqmu tvrdt zqinu xwhjn iqjrk aznsk amtsu ebuuk olvlt wixpa sbval iuojs tkflf kylti jzmdy asvxe jqhuz ihkfv nuwdd tkkvh ozfck xugso ihzdb qgkzs fikzu cztls enjqz iolun jnsnb negap\n"
+
+priv fn pack_size(mut out: Vec<u8>, kind: u64, size: u64) {
+    let (first, rest) = ((kind << 4u64) | (size & 15u64), size >> 4u64)
+    out.push((if rest > 0u64 { first | 128u64 } else { first }).to_u8())
+    if rest > 0u64 { pack_count(mut out, rest) }
+}
+
+priv fn pack_count(mut out: Vec<u8>, n: u64) {
+    let rest = n
+    while rest >= 128u64 { out.push(((rest & 127u64) | 128u64).to_u8()); rest = rest >> 7u64 }
+    out.push(rest.to_u8())
+}
+
+/// A pack of `files`. Each one after the first is a change to the one before it, which keeps what both begin with.
+priv fn pack_of(files: [Vec<u8>]) -> Vec<u8> {
+    let out = std.bytes.of_str("PACK\u{0}\u{0}\u{0}\u{2}\u{0}\u{0}\u{0}")
+    out.push(files.len().to_u8())
+    let before = 0u64
+    for i in 0u64..files.len() {
+        let begin = out.len()
+        if i == 0u64 {
+            pack_size(mut out, 3u64, files[i].len())
+            out.push_bytes(std.compress.deflate.deflate_zlib(files[i]))
+        } else {
+            let (old, new) = (files[i - 1u64].clone(), files[i].clone())
+            let delta: Vec<u8> = Vec.new()
+            let same = 0u64
+            while same < old.len() && same < new.len() && same < 65535u64 && old[same] == new[same] { same += 1u64 }
+            pack_count(mut delta, old.len())
+            pack_count(mut delta, new.len())
+            if same > 0u64 { delta.push(176u8); delta.push((same & 255u64).to_u8()); delta.push((same >> 8u64).to_u8()) }
+            let at = same
+            while at < new.len() {
+                let some = if new.len() - at > 127u64 { 127u64 } else { new.len() - at }
+                delta.push(some.to_u8())
+                delta.push_bytes(new[at..at + some])
+                at += some
+            }
+            pack_size(mut out, 6u64, delta.len())
+            let back = begin - before
+            let bytes: Vec<u8> = [(back & 127u64).to_u8()]
+            back = back >> 7u64
+            while back > 0u64 { back -= 1u64; bytes.push(((back & 127u64) | 128u64).to_u8()); back = back >> 7u64 }
+            for k in 0u64..bytes.len() { out.push(bytes[bytes.len() - 1u64 - k]) }
+            out.push_bytes(std.compress.deflate.deflate_zlib(delta))
+        }
+        before = begin
+    }
+    for _ in 0u64..20u64 { out.push(0u8) }
+    out
+}
+
+test "git pack: the files that Git packed, also one that is a change to another" {
+    let .Some(files) = unpack(std.enc.base64_decode_vec(std.bytes.of_str(PACK_OF_GIT), .Standard)?) else { assert false; return }
+    let texts: Vec<str> = files.map(|f| std.text.from_utf8_lossy(f))
+    assert texts == ["${PACK_PAGE.replace(" moqmu ", " changed ")}One more line.\n", PACK_PAGE, "", "café\r\n"]
+}
+
+test "git pack: any files come back as they were" (seed: u64) {
+    let state = seed
+    let files: Vec<Vec<u8>> = Vec.new()
+    for i in 0u64..6u64 {
+        let bytes: Vec<u8> = if i > 0u64 { files[i - 1u64].clone() } else { Vec.new() }
+        state = prop_next(state)
+        bytes.truncate((state >> 16u64) % (bytes.len() + 1u64))
+        for _ in 0u64..(state >> 32u64) % 3000u64 { state = prop_next(state); bytes.push(((state >> 24u64) & (if i % 2u64 == 0u64 { 255u64 } else { 3u64 })).to_u8()) }
+        files.push(bytes)
+    }
+    assert unpack(pack_of(files)) == .Some(files)
+}
+
+test "git pack: a damaged one gives nothing or other files, and ends" (seed: u64) {
+    let whole = std.enc.base64_decode_vec(std.bytes.of_str(PACK_OF_GIT), .Standard)?
+    for n in 0u64..whole.len() { assert unpack(whole[0u64..n]) is .None }
+    let state = seed
+    for _ in 0u64..200u64 {
+        let bad = whole.clone()
+        state = prop_next(state)
+        let at = (state >> 16u64) % bad.len()
+        bad[at] = ((state >> 40u64) & 255u64).to_u8()
+        if unpack(bad) is .Some(files) { assert files.len() <= 4u64 }
+    }
+}
+
+/// What the changes `delta` to the file "0123456789" give, in a pack with the right checksums.
+priv fn pack_delta(delta: [u8]) -> Option<Vec<u8>> {
+    let base = std.bytes.of_str("0123456789")
+    let out: Vec<u8> = Vec.new()
+    out.push_bytes(std.bytes.of_str("PACK\u{0}\u{0}\u{0}\u{2}\u{0}\u{0}\u{0}\u{2}"))
+    pack_size(mut out, 3u64, 10u64)
+    out.push_bytes(std.compress.deflate.deflate_zlib(base))
+    let back = out.len() - 12u64
+    pack_size(mut out, 6u64, delta.len())
+    out.push(back.to_u8())
+    out.push_bytes(std.compress.deflate.deflate_zlib(delta))
+    for _ in 0u64..20u64 { out.push(0u8) }
+    let .Some(files) = unpack(out) else { return .None }
+    .Some(files[1].clone())
+}
+
+test "git pack: changes that reach outside of the file, or do not fit, give nothing" {
+    assert pack_delta([10u8, 4u8, 145u8, 6u8, 4u8]) == .Some(['6', '7', '8', '9'])
+    // Beyond the end, from beyond the end, and 65536 bytes, which is what no length means.
+    assert pack_delta([10u8, 5u8, 145u8, 6u8, 5u8]) is .None
+    assert pack_delta([10u8, 4u8, 145u8, 200u8, 4u8]) is .None
+    assert pack_delta([10u8, 4u8, 129u8, 6u8]) is .None
+    // Another length of the file before or after than it says.
+    assert pack_delta([9u8, 4u8, 145u8, 6u8, 4u8]) is .None
+    assert pack_delta([10u8, 3u8, 145u8, 6u8, 4u8]) is .None
+    assert pack_delta([10u8, 5u8, 145u8, 6u8, 4u8]) is .None
+    // New text that is cut off, a change that is cut off, and one that Git keeps for later.
+    assert pack_delta([10u8, 4u8, 4u8, 65u8]) is .None
+    assert pack_delta([10u8, 4u8, 145u8, 6u8]) is .None
+    assert pack_delta([10u8, 0u8, 0u8]) is .None
+}
+
+test "git pack: any changes to a file give one of the length they say, or nothing" (seed: u64) {
+    let state = seed
+    for _ in 0u64..300u64 {
+        state = prop_next(state)
+        let size = (state >> 16u64) % 40u64
+        let delta: Vec<u8> = [10u8, size.to_u8()]
+        for _ in 0u64..(state >> 32u64) % 12u64 { state = prop_next(state); delta.push(((state >> 24u64) & 255u64).to_u8()) }
+        let length = if pack_delta(delta) is .Some(file) { file.len() } else { size }
+        assert length == size
+    }
+}

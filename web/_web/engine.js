@@ -44,6 +44,13 @@ export class Engine {
   read(path) { return this.call('rp_read', path); }
   list() { return decoder.decode(this.call('rp_list')).split('\n').filter(Boolean); }
 
+  /** The files in a pack of Git. */
+  unpack(pack) {
+    const all = this.call('rp_unpack', pack), files = [], sizes = new DataView(all.buffer, all.byteOffset, all.length);
+    for (let at = 0; at < all.length;) { const size = sizes.getUint32(at, true); files.push(all.slice(at + 4, at + 4 + size)); at += 4 + size; }
+    return files;
+  }
+
   /** Two versions of a file together, or null when a person has to choose a `side`: `mine` or `theirs`. */
   merge(path, side, base, mine, theirs) { const both = this.call('rp_merge', path, side, base, mine, theirs); return both.length ? both.slice(1) : null; }
 

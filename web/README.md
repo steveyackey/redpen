@@ -16,10 +16,16 @@ repository, with "Contents: read and write", and commits to the branch that is s
 ## Signing in with GitHub
 
 `signin/` is a Cloudflare Worker written in Blood with blood-web, which also hands out the editor's files. GitHub gives a
-token only to who has the app's secret, so this part can't be in the browser. It keeps nothing and never sees a site.
+token only to who has the app's secret, so this part can't be in the browser. It keeps nothing.
 The long-lived token is in a cookie that no script can read, and works once: each renewal replaces it. The editor gets
 the one that ends after eight hours, and renews it when GitHub refuses it. Signing out deletes both here, after a
 Publish that is under way: that one ends as the person who began it. If the connection breaks right when GitHub answers a renewal, the new long-lived token is lost, and the person signs in again.
+
+The Worker also passes files on, from GitHub to the browser. GitHub's API gives one file per request and allows 900 of them
+a minute, so a site with 2,000 posts would not open. Git gives them all in one answer, and GitHub lets no web page speak
+Git with it. So the editor asks the Worker, which hands GitHub's answer on while it comes in and keeps none of it. The
+access token goes along, so this is only for who is signed in, and it can only read. 1,000 files take about 2 ms of
+computing (measured in Cloudflare's runtime on a computer), and the free plan allows 10 ms. Publishing goes straight to GitHub's API. Without the Worker, files are asked for one by one.
 
 To put it online, run the workflow "web editor" on `main`. It needs, once:
 
@@ -39,6 +45,7 @@ To put it online, run the workflow "web editor" on `main`. It needs, once:
 | `_web/github.js` | The requests to GitHub |
 | `_web/session.js` | The sign-in: renewing the access token, and signing out |
 | `signin/` | The sign-in's own server: the Worker, and how it is put online |
+| `signin/git.js` | Passes on what the editor asks GitHub for in Git's own language |
 | `_web/rules.js` | `.gitignore` and `.gitattributes` |
 | `_web/engine.js` | Runs redpen as WebAssembly |
 | `_web/edit.js` | What the editor has more here: the list of branches |
