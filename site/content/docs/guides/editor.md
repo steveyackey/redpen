@@ -12,6 +12,17 @@ redpen edit
 redpen edit my-site -p 9000 --no-open
 ```
 
+## Start a page
+
+*New in 0.41*
+
+**New** opens an empty draft at once, with the cursor in its title. Write the title, press {{< kbd >}}Enter{{< /kbd >}}, and go on with the text. You can type right after the click.
+
+- It starts a post, or a doc next to the one that is open. The arrow beside **New** has the rest: a page, a section of the docs, or the [docs of an API](#docs-of-an-api).
+- The file gets its name from the title. Until you publish the page or close the editor, it follows when you change the title. A name that is taken gets a number, such as `quick-idea-2.md`.
+- For an idea that is only a few words, the title is enough. It waits under **Drafts** on the start page.
+- When you leave a page without writing anything, its file goes away again.
+
 ## Write
 
 - Click any text and type. Markdown shortcuts work: `#` for a heading, `-` for a list, `>` for a quote.
@@ -132,7 +143,7 @@ A new page starts in the section of the page that is open.
 
 *New in 0.37*
 
-**New**, then **API docs**, makes pages for every endpoint in an OpenAPI file. The side panel of their first page replaces the file with a newer one, after it showed you what changes. [Docs of an API](api-docs.md#in-the-visual-editor) says more.
+**API docs…**, behind the arrow beside **New**, makes pages for every endpoint in an OpenAPI file. The side panel of their first page replaces the file with a newer one, after it showed you what changes. [Docs of an API](api-docs.md#in-the-visual-editor) says more.
 
 ## Older versions of the docs
 

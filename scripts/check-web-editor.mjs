@@ -299,6 +299,15 @@ try {
   }
   await page.getByText("don’t run in a browser").waitFor();
   console.log("ok   the hooks that don't run are named (F4)");
+  // New right after opening, and everything typed at once: the file gets its name while the editor looks at the site.
+  await page.click("#new");
+  await page.keyboard.type("Thought of it");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Before it is gone.");
+  await page.waitForFunction(() => /thought-of-it\.md$/.test(document.querySelector("#where").title) && document.querySelector("#status").textContent === "Saved", null, { timeout: 15000 });
+  const thought = await page.evaluate(async () => { const path = document.querySelector("#where").title, { source } = await (await fetch("/_redpen/api/doc?path=" + encodeURIComponent(path), { headers: { "X-Redpen-Edit": "1" } })).json(); return [path, source.split("---\n").at(-1).trim(), document.querySelector("#notice").hidden]; });
+  expect("what New starts has its name and its text", thought.slice(1), ["Before it is gone.", true]);
+  await ask("trash", { path: thought[0] });
   await openPage(file);
   await type(" Written in a browser.");
   await shot("editor");

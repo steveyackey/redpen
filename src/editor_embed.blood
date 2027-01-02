@@ -19,7 +19,7 @@ const EDITOR_HTML: str = r#"<!doctype html>
 <nav id="sidebar" aria-label="Site">
   <header>
     <div><a id="site-title" href="/" target="_blank" title="Open the site"></a><small id="branch" hidden></small></div>
-    <button id="new">New</button>
+    <div class="split"><button id="new">New</button><button id="new-kind" class="icon" aria-haspopup="menu" aria-label="Start something else" title="Start something else"></button></div>
   </header>
   <div class="search"><input id="filter" type="search" placeholder="Find a page" aria-label="Find a page" autocomplete="off"><div class="row" hidden><small id="found"></small><button id="as-list" class="quiet" title="Show the results in the middle, with filters">Open as a list</button><button id="replace" class="quiet" aria-haspopup="dialog" title="Put other words in their place, in all pages">Replace…</button></div></div>
   <button id="language" class="quiet" aria-haspopup="menu" aria-label="Language" hidden><span></span></button>
@@ -136,7 +136,12 @@ svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width:
 button, .button { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-height: var(--control); padding: 0 .75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; }
 button:hover, .button:hover { background: var(--hover); }
 /* One button in the color of the theme at a time: this one is always there, so only its sign has it. */
-#new { padding-left: .5rem; }
+#sidebar .split { display: flex; flex: none; }
+#new { padding: 0 .5rem; border-radius: var(--radius) 0 0 var(--radius); }
+#new-kind { width: 1.75rem; margin-left: -1px; border-color: var(--line); border-radius: 0 var(--radius) var(--radius) 0; background: var(--surface); }
+.split button:focus-visible { z-index: 1; }
+/* It is there for the keyboard, and not to be seen. Safari zooms in on smaller text. */
+.ahead { position: fixed; top: 0; left: 0; width: 1px; font-size: var(--t-l); opacity: 0; pointer-events: none; }
 #new svg { color: var(--accent); stroke-width: 2; }
 button:disabled { opacity: .4; cursor: default; }
 button.primary[aria-disabled="true"], button.primary[aria-disabled="true"]:hover { background: none; border-color: var(--line); color: var(--muted); cursor: default; }
@@ -166,7 +171,7 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 
 #sidebar { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
 #sidebar > header { display: flex; align-items: center; gap: .5rem; height: var(--bar); padding: 0 .75rem 0 1rem; }
-#sidebar > header > div { flex: 1; min-width: 0; }
+#sidebar > header > div:first-child { flex: 1; min-width: 0; }
 #branch { display: flex; align-items: center; gap: .25rem; }
 #branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #branch svg { flex: none; width: .75rem; height: .75rem; }
@@ -522,7 +527,8 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   input[type="color"] { width: var(--control); height: var(--control); }
   #welcome:not(.wide) a:not(.button) { min-height: var(--control); }
   #tools button { min-height: var(--control); }
-  button.icon, #tools button { min-width: var(--control); }
+  button.icon:not(#new-kind), #tools button { min-width: var(--control); }
+  #new-kind { width: 2.5rem; }
   #handle:not(.narrow) button { width: var(--control); min-height: var(--control); }
   #tree .options { width: var(--control); min-height: var(--row); }
   .toast button { min-width: var(--control); }
@@ -1103,6 +1109,7 @@ const canvas = {
   onChange: () => {},
   onSelect: () => {},
   onTitle: () => {},
+  onTitleLeft: () => {},
   onSlash: () => {},
   onFiles: () => {},
   onOpenLink: () => {},
@@ -1443,6 +1450,8 @@ function bindTitles(titles) {
   for (const [node, field, label] of [[title, 'title', 'Untitled'], [lead, 'description', 'Description']]) {
     if (!node) continue;
     node.dataset.rpTitle = label;
+    // The name of the file is no title. What says so goes as soon as someone writes.
+    if (field === 'title' && isUntitled(app.doc)) node.textContent = '';
     node.dataset.rpField = field;
     node.setAttribute('contenteditable', 'plaintext-only');
     node.setAttribute('role', 'textbox');
@@ -2363,6 +2372,8 @@ function inlineShortcut(range) {
 function onInput(event) {
   if (clearing) return;
   const field = event.target.closest?.('[data-rp-field]');
+  // Browsers leave a line break behind in an emptied line, which hides the hint.
+  if (field && !field.textContent.trim()) field.replaceChildren();
   if (field) return canvas.onTitle(field.dataset.rpField, field.textContent.replace(/\s*\n\s*/g, ' '));
   const own = event.target.closest?.('[data-rp-text]');
   if (own) return onOwnText(own);
@@ -2892,6 +2903,7 @@ function listen() {
   });
   // Color the code again once the caret leaves it.
   page.addEventListener('focusout', (event) => {
+    if (event.target.dataset?.rpField === 'title') setTimeout(canvas.onTitleLeft);
     const code = event.target.closest?.('pre, figure.code-frame');
     if (code && root.contains(code)) refreshCode?.(code.closest('figure.code-frame') ?? code);
   });
@@ -4907,6 +4919,7 @@ function h(tag, props = {}, ...children) {
 
 const ICONS = {
   plus: 'M8 3v10M3 8h10',
+  down: 'm4.5 6.5 3.5 3.5 3.5-3.5',
   more: 'M3.5 8v.01M8 8v.01M12.5 8v.01',
   grip: 'M6 4v.01M10 4v.01M6 8v.01M10 8v.01M6 12v.01M10 12v.01',
   sidebar: 'M2.5 3.5h11v9h-11zM6 3.5v9',
@@ -5075,6 +5088,10 @@ function menuKey(event) {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     menu.at = count ? (menu.at + (event.key === 'ArrowDown' ? 1 : count - 1)) % count : 0;
     markMenu();
+  } else if (event.key === 'Tab' && menu.takesFocus) {
+    // From a button, Tab goes on to the next one. While somebody writes, it takes what is suggested.
+    closeMenu();
+    return false;
   } else if ((event.key === 'Enter' || event.key === 'Tab') && count) {
     pickMenu(menu.at);
   } else if (event.key === 'Escape') {
@@ -5228,8 +5245,9 @@ function drawAll(panel, doc) {
   // A page that went online by itself has the date of that day.
   const timed = !!fields.draft && state === 'Published';
   const status = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Status' },
-    ...['Draft', kind === 'post' || state === 'Scheduled' ? 'Scheduled' : '', 'Published'].filter(Boolean).map((label) => h('button', { 'aria-pressed': String(state === label), onclick: () => {
+    ...['Draft', kind === 'post' || state === 'Scheduled' ? 'Scheduled' : '', 'Published'].filter(Boolean).map((label) => h('button', { 'aria-pressed': String(state === label), onclick: async () => {
       if (label === state) return;
+      if (label !== 'Draft' && !await app.readyForOthers()) return;
       if (label === 'Scheduled') app.schedule(firstTime()); else app.setDraft(label === 'Draft');
       drawDetails();
       if (label === 'Scheduled') $('details').querySelector('[data-field="publish_at"] input')?.focus();
@@ -5800,58 +5818,20 @@ function ask(title, content, action, submit, options = {}) {
   form.querySelector('input, textarea, select')?.focus();
 }
 
-/** Starts out with the kind and the section of the open page. */
-function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path === app.doc?.path)?.section ?? '') {
-  const hasDocs = app.site.docs.some((doc) => doc.kind === 'doc');
-  const hasPosts = app.site.docs.some((doc) => doc.kind === 'post');
-  if (kind === 'post' && !hasPosts && hasDocs) kind = 'doc';
-  // The docs are the same in all languages, so they start in the main one.
-  if (app.language && kind !== 'page') kind = 'post';
-  const title = h('input', { type: 'text', required: true, placeholder: 'What is it about?' });
-  const section = h('select', {}, h('option', { value: '' }, topLevel()), app.site.sections.filter((one) => one.slug).map((one) => h('option', { value: one.slug, selected: one.slug === folder }, one.title)));
-  const sections = labelled('Section', section);
-  const older = h('p', { className: 'muted' });
-  const place = () => {
-    const isDoc = kind === 'doc' || kind === 'section' || kind === 'api';
-    older.textContent = app.language ? 'It is only in ' + languageName(app.language) + '. A page that you want in several languages starts in ' + languageName('') + '.' : app.docs && isDoc ? 'It goes into the docs of version ' + app.docs + '.' : '';
-    older.hidden = !older.textContent;
-  };
-  const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section'], ['api', 'API docs']].filter(([value]) => !app.language || value === 'post' || value === 'page').map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
-    kind = value;
-    for (const button of kinds.children) button.setAttribute('aria-pressed', String(button.value === kind));
-    sections.hidden = kind !== 'doc';
-    about.hidden = kind !== 'section';
-    drawApi();
-    place();
-    (kind === 'api' ? spec : title).focus();
-  } }, label)));
-  sections.hidden = kind !== 'doc';
-  const about = h('p', { className: 'muted', hidden: kind !== 'section' }, 'It starts as a draft with a first page. Until you publish that page, the site takes the name of the section from its folder and puts it last.');
-  const spec = specInput();
-  const named = labelled('Title', title);
-  const chosen = labelled('OpenAPI file', spec);
-  const pages = h('p', { className: 'muted' }, 'Each endpoint in the file gets a page. They start as drafts, together with a first page for your introduction.');
-  // A field that is not shown must not keep the window from closing.
-  const drawApi = () => {
-    named.hidden = kind === 'api';
-    chosen.hidden = pages.hidden = kind !== 'api';
-    title.required = kind !== 'api';
-    spec.required = kind === 'api';
-  };
-  drawApi();
-  place();
-  ask('New page', [kinds, named, chosen, pages, sections, about, older], 'Create', async () => {
+/** What needs to be known before there is a page: the name of a section, which is a folder, or the file of an API. */
+function newDialog(kind) {
+  const isApi = kind === 'api';
+  const field = isApi ? specInput() : h('input', { type: 'text', placeholder: 'Getting started' });
+  field.required = true;
+  const older = app.docs ? h('p', { className: 'muted' }, 'It goes into the docs of version ' + app.docs + '.') : null;
+  ask(isApi ? 'New API docs' : 'New docs section', [labelled(isApi ? 'OpenAPI file' : 'Title', field), h('p', { className: 'muted' }, isApi
+    ? 'Each endpoint in the file gets a page. They start as drafts, together with a first page for your introduction.'
+    : 'It starts as a draft with a first page. Until you publish that page, the site takes the name of the section from its folder and puts it last.'), older].filter(Boolean), 'Create', async () => {
     try {
-      if (kind === 'api') {
-        const made = await api('new', { kind, name: spec.files[0].name, text: await textOf(spec.files[0]) });
-        await app.loadSite();
-        await app.open(made.path);
-        app.siteError(made.error);
-        return;
-      }
-      const made = await api('new', { kind, title: title.value, today: today(), section: kind === 'doc' ? section.value : '' });
+      const made = await api('new', isApi ? { kind, name: field.files[0].name, text: await textOf(field.files[0]) } : { kind, title: field.value, today: today(), section: '' });
       await app.loadSite();
       await app.open(made.path);
+      if (isApi) return void app.siteError(made.error);
     } catch (error) { return error.message; }
     return () => {
       if (!root) return;
@@ -5859,7 +5839,6 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
       enterBlock(blocksIn(root)[0]);
     };
   });
-  title.focus();
 }
 
 /** Rename, merge and remove labels on every page at once, and group tags into topics. */
@@ -6512,7 +6491,7 @@ function welcome() {
   box.replaceChildren(...[
     updateLine(),
     online.message ? h('div', {}, h('p', { className: 'muted' }, 'The editor can’t put the site online: ' + plainWords(online.message))) : null,
-    h('div', {}, h('h1', {}, app.site.title), docs.length ? null : h('p', { className: 'muted' }, app.language ? 'Nothing is in ' + languageName(app.language) + ' yet. Choose a page in the list to translate it.' : 'This site has no pages yet.'), h('p', {}, h('button', { className: 'primary', onclick: () => newDialog() }, docs.length || app.language ? 'Write something new' : 'Write the first page'))),
+    h('div', {}, h('h1', {}, app.site.title), docs.length ? null : h('p', { className: 'muted' }, app.language ? 'Nothing is in ' + languageName(app.language) + ' yet. Choose a page in the list to translate it.' : 'This site has no pages yet.'), h('p', {}, h('button', { className: 'primary', onclick: () => startPage() }, docs.length || app.language ? 'Write something new' : 'Write the first page'))),
     list('Drafts', drafts.slice(0, 6), drafts.length > 6 ? h('a', { className: 'button quiet', href: listLink({ show: 'Drafts' }) }, 'All ' + drafts.length + ' drafts') : null),
     list('Goes online next', next.slice(0, 6)),
     list('Last edited', edited),
@@ -6816,7 +6795,7 @@ function sectionMenu(slug, button) {
   const at = movableSections().indexOf(slug);
   const others = app.site.sections.filter((section) => section.slug !== slug);
   openMenu([
-    { label: 'New page here', run: () => newDialog('doc', slug) },
+    { label: 'New page here', run: () => startPage('doc', slug) },
     { label: 'Rename…', run: () => renameSection(slug) },
     ...(slug ? [
       at > 0 ? { label: 'Move up', hint: hintKey('Alt+Shift+↑'), run: () => stepSection(slug, -1) } : null,
@@ -8396,6 +8375,289 @@ function drawEndpoint() {
   shown.replace(location.origin + '/_redpen/edit/endpoint?' + endpointLink(app.endpoint).slice(2));
 }
 
+// Starting a page: New opens an empty draft at once, with the caret in its title. The file gets its name from the title
+// when that is written, and goes away again when nothing was.
+
+const writtenTitle = (doc) => String(doc.fields.title ?? '').trim();
+/** Whether the file of a page waits for a title to be called after. */
+const isNameless = (doc) => /(^|\/)untitled(-\d+)?\.md$/.test(doc.path);
+/** A page that was started without a title, and has none. Drafts from elsewhere may do without one. */
+const isUntitled = (doc) => !!doc && !writtenTitle(doc) && (isNameless(doc) || !!app.fresh?.isOpen());
+
+const KINDS = { post: 'Post', page: 'Page', doc: 'Doc' };
+
+/** What New starts: what the site is about, or a page beside the one that is open. */
+function kindOfNew() {
+  if (app.language) return app.doc?.kind === 'page' || app.listing?.show === 'Pages' ? 'page' : 'post';
+  if (app.doc?.kind === 'doc' || app.listing?.show === 'Docs') return 'doc';
+  if (app.listing?.show === 'Pages') return 'page';
+  const has = (kind) => app.site.docs.some((doc) => doc.kind === kind);
+  return !has('post') && has('doc') ? 'doc' : 'post';
+}
+
+/** The title as it can be written in, or null: a theme may not show it. */
+function titlePlace() {
+  if (app.mode === 'visual') return root && page.querySelector('[data-rp-field="title"]');
+  return null;
+}
+
+/** Go to the title of the open page, wherever that is, and write `lines`: the title, and what comes below it. */
+function writeTitle(lines = []) {
+  const [title = '', ...more] = lines;
+  const place = titlePlace();
+  if (place) {
+    frame.contentWindow.focus();
+    placeCaret(place, true);
+    if (title) page.execCommand('insertText', false, title);
+  } else if (app.mode === 'markdown') {
+    const field = $('source');
+    const at = /^title: ?"?/m.exec(field.value);
+    field.focus();
+    if (at) field.setSelectionRange(at.index + at[0].length, at.index + at[0].length);
+    if (title) document.execCommand('insertText', false, title.replace(/["\\]/g, '\\$&'));
+  } else {
+    document.body.classList.remove('no-details');
+    const field = $('details').querySelector('[data-field="title"] input');
+    field?.focus();
+    if (title) document.execCommand('insertText', false, title);
+  }
+  if (!more.length) return;
+  if (app.mode === 'markdown') {
+    $('source').setSelectionRange($('source').value.length, $('source').value.length);
+    return void document.execCommand('insertText', false, '\n' + more.join('\n\n'));
+  }
+  frame.contentWindow.focus();
+  enterBlock(blocksIn(root)[0]);
+  more.forEach((line, i) => {
+    if (i) page.execCommand('insertParagraph');
+    if (line) page.execCommand('insertText', false, line);
+  });
+}
+
+/**
+ * A field that nobody sees takes what is typed until the page is there. A phone also opens its keyboard only during a
+ * tap, and keeps it open when the caret goes on from there. Returns what ends it, which gives the lines.
+ */
+function typeAhead() {
+  const lines = [];
+  let composing = null;
+  const field = h('input', { type: 'text', className: 'ahead', 'aria-label': 'Title', autocomplete: 'off', onkeydown: (event) => {
+    event.stopPropagation();
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    lines.push(field.value);
+    field.value = '';
+  } });
+  field.addEventListener('compositionstart', () => { composing = new Promise((done) => field.addEventListener('compositionend', () => { composing = null; done(); }, { once: true })); });
+  document.body.append(field);
+  field.focus({ preventScroll: true });
+  return {
+    focus: () => field.focus({ preventScroll: true }),
+    ready: async () => { while (composing) await composing; },
+    end: () => { const all = [...lines, field.value]; return all.some(Boolean) || all.length > 1 ? all : []; },
+    /** All that was typed, once somebody stops: nobody looks up at the first word of a message. */
+    async whole() {
+      for (let before = ''; ;) {
+        const text = [...lines, field.value].join(' ').trim();
+        if (text === before) return text;
+        before = text;
+        await new Promise((done) => setTimeout(done, 700));
+      }
+    },
+    remove: () => field.remove(),
+  };
+}
+
+/** The field of `typeAhead` while a page is on its way, or null. */
+let starting = null;
+
+/** Start a page and write its title. In the docs it goes into `section`, or beside the page that is open. */
+async function startPage(kind = kindOfNew(), section = app.site.docs.find((doc) => doc.path === app.doc?.path)?.section ?? '') {
+  // A double click: the button has the keyboard now, and what is typed next belongs in the title.
+  if (starting) return starting.focus();
+  // The page that is open is such a page already.
+  if (app.fresh?.untouched() && app.doc.kind === kind && (kind !== 'doc' || docsIn(section).some((doc) => doc.path === app.doc.path))) {
+    if (innerWidth <= 760) document.body.classList.add('no-sidebar');
+    return writeTitle();
+  }
+  const ahead = starting = typeAhead();
+  const typed = async () => { const text = await ahead.whole(); return text && ' You typed: ' + text; };
+  try {
+    const { path } = await api('new', { kind, title: '', untitled: true, today: today(), section: kind === 'doc' ? section : '' });
+    app.gone.delete(path);
+    await app.loadSite();
+    await app.open(path);
+    // The page before could not be saved, or somebody went elsewhere meanwhile.
+    if (app.doc?.path !== path) {
+      const text = await typed();
+      if (app.dirty || text) toast('No page was made.' + (app.dirty ? ' The one that is open is not saved yet.' : '') + text);
+      await api('discard', { path, base: await hashOf(path) });
+      await app.loadSite();
+      return;
+    }
+    app.fresh = new FreshPage(app.doc);
+    await ahead.ready();
+    writeTitle(ahead.end());
+  } catch (error) {
+    toast('No page was made. ' + error.message + await typed());
+  } finally {
+    starting = null;
+    ahead.remove();
+  }
+}
+
+const hashOf = async (path) => (await request('doc?path=' + encodeURIComponent(path))).hash;
+
+/** The page that is open, for as long as its file follows the title. */
+class FreshPage {
+  /** `source` is what an empty one has. */
+  constructor(doc, source = doc.source) {
+    this.path = doc.path;
+    this.source = source;
+    /** The title that the file is called after, and the one that it could not be called after. */
+    this.named = this.failed = '';
+  }
+
+  /** Whether nothing is in it. A title that was written and deleted takes its line along. */
+  untouched() {
+    const rest = (source) => source.replace(/^(title|description): *(""|'')? *\n/gm, '').trim();
+    return this.isOpen() && !writtenTitle(app.doc) && rest(app.doc.source) === rest(this.source) && !app.pending();
+  }
+
+  isOpen() { return app.doc?.path === this.path; }
+}
+
+/** The part of `app` about the page that was started last. */
+const freshPages = {
+  /** The page whose file follows its title, or null. */
+  fresh: null,
+  /** Files that went away again, which the Back button may still lead to. */
+  gone: new Set(),
+
+  /** A draft that waits for a title since an earlier visit gets its name too, once somebody writes in it. */
+  takeUp() {
+    if (this.doc && this.doc.fields.draft && isNameless(this.doc) && !this.fresh?.isOpen()) this.fresh = new FreshPage(this.doc, '');
+  },
+
+  /**
+   * Call the file after the title. Ends when it has its name, also where another call, such as that of a title that was
+   * just left, began it. Returns whether nothing went wrong. What failed is tried again only with `again`.
+   */
+  nameFile(again = true) { return this.naming = this.naming.then(() => this.giveName(again)); },
+  naming: Promise.resolve(true),
+
+  /** Nobody notices, except in the address: the page stays as it is, with its caret. */
+  async giveName(again, tries = 3) {
+    const { fresh } = this;
+    if (!fresh?.isOpen()) return true;
+    const { doc } = this;
+    const title = writtenTitle(doc);
+    if (!title || title === fresh.named || !again && title === fresh.failed) return true;
+    // Which title counts is not known yet.
+    if (this.conflict || this.blocked) return false;
+    try {
+      if (!await this.save()) return false;
+      if (this.doc !== doc || this.fresh !== fresh) return true;
+      const { path } = doc;
+      await this.writing(async () => {
+        const done = await api('name', { path, base: doc.hash });
+        const own = done.files?.find((file) => file.was === path);
+        if (own) {
+          fresh.path = own.path;
+          Object.assign(doc, { path: own.path, hash: own.hash, url: done.url });
+          if (this.doc === doc && this.mode === 'visual' && this.onFrame(path)) frame.contentWindow.history.replaceState(null, '', '/_redpen/edit/page?path=' + encodeURIComponent(own.path));
+        }
+        return { hash: doc.hash };
+      });
+      fresh.named = title;
+      fresh.failed = '';
+      if (this.doc !== doc || doc.path === path) return true;
+      this.address();
+      this.status();
+      await this.loadSite();
+      if (this.doc !== doc) return true;
+      drawBar();
+      if (!$('details').contains(document.activeElement)) drawDetails();
+      this.refreshPage();
+      return true;
+    } catch (error) {
+      // Somebody else wrote in the file. Their text has to be on the page first.
+      if (error.status === 409 && tries) {
+        try { await this.refresh(); return this.giveName(again, tries - 1); } catch { /* The next lines say what is wrong. */ }
+      }
+      fresh.failed = title;
+      // With the name it has, a page is only hard to find again.
+      toast('The file is not called after its title yet. ' + error.message);
+      return false;
+    }
+  },
+
+  onFrame: (path) => new URLSearchParams(frame.contentWindow.location.search).get('path') === path,
+
+  /** The title was left, or saved without anybody in it. While somebody writes in it, its words are not complete. */
+  titleLeft() {
+    const field = titlePlace();
+    const inTitle = app.mode === 'markdown' ? document.activeElement === $('source') : field && page.activeElement === field && document.activeElement === frame || document.activeElement?.closest?.('[data-field="title"]');
+    if (!inTitle && (app.autosave || !app.dirty)) app.nameFile(false);
+  },
+
+  /** Another page comes. A page that nobody wrote in goes, and any other one is done with its name. */
+  async leaveFresh() {
+    const { fresh } = this;
+    if (!fresh?.isOpen()) return null;
+    if (!fresh.untouched()) { await this.nameFile(); return null; }
+    return { path: fresh.path, hash: this.doc.hash };
+  },
+
+  /** Take away a page that was left empty. */
+  async dropFresh(left) {
+    if (!this.fresh?.isOpen()) this.fresh = null;
+    if (!left) return;
+    const { path, hash } = left;
+    // Back doesn't lead there from now on, also while the server is at work.
+    this.gone.add(path);
+    this.site.docs = this.site.docs.filter((doc) => doc.path !== path);
+    try {
+      const { gone } = await api('discard', { path, base: hash });
+      if (!gone) this.gone.delete(path);
+      await this.loadSite();
+    } catch {
+      // It is an empty draft in the list, like any other.
+      this.gone.delete(path);
+      await this.loadSite().catch(() => {});
+    }
+  },
+
+  /** Before others see the page, it has a title, and its file the name for good. Returns whether it can go on. */
+  async readyForOthers() {
+    const { doc } = this;
+    if (isUntitled(doc)) {
+      toast('Give it a title first.');
+      writeTitle();
+      return false;
+    }
+    this.takeUp();
+    if (this.conflict && this.fresh?.isOpen()) {
+      toast('Choose between the two versions first.');
+      return false;
+    }
+    return await this.nameFile() && this.doc?.path === (this.fresh?.path ?? doc.path);
+  },
+};
+
+/** The other things to start, for who wants something else than New gives. */
+function newMenu() {
+  // Safari gives a button no focus for a click, and the keys of the menu need it.
+  $('new-kind').focus();
+  const kinds = app.language ? ['post', 'page'] : ['post', 'page', 'doc'];
+  openMenu([
+    ...kinds.map((kind) => ({ label: KINDS[kind], hint: { post: 'In the blog, with a date', page: 'Such as About', doc: 'In the docs' }[kind], run: () => startPage(kind) })),
+    ...(app.language ? [] : [
+      { label: 'Docs section…', hint: 'A group of docs', run: () => newDialog('section') },
+      { label: 'API docs…', hint: 'From an OpenAPI file', run: () => newDialog('api') }]),
+  ], $('new-kind').getBoundingClientRect());
+}
+
 // The app: which document is open, saving it, the page list, toolbars and shortcuts.
 
 const BUILTIN_BODY = {
@@ -8439,6 +8701,7 @@ async function request(action, options = {}) {
 const api = (action, body) => request(action, { method: 'POST', body: JSON.stringify(body) });
 
 const app = {
+  ...freshPages,
   site: null,
   doc: null,
   mode: 'visual',
@@ -8682,6 +8945,9 @@ const app = {
     const { path } = this.doc;
     let there;
     try { there = await request('doc?path=' + encodeURIComponent(path)); } catch (error) {
+      // The file may have got its name since this was asked.
+      while (saving) await saving;
+      if (error.status === 404 && this.doc && this.doc.path !== path && this.fresh?.isOpen()) return this.refresh();
       if (error.status === 404 && this.doc?.path === path) this.showConflict(true);
       if (error.status === 403 && this.doc?.path === path) this.showOut();
       // Without an answer nobody knows how the page is now, so this is asked again.
@@ -8722,11 +8988,12 @@ const app = {
     const turn = ++this.turn;
     this.opening = true;
     if (innerWidth <= 760 && !stay) document.body.classList.add('no-sidebar');
-    let doc;
+    let doc, left = null;
     try {
       if (path !== this.doc?.path) await this.leave();
       while (changing) await changing;
       if (this.doc && this.dirty && !await this.save()) throw null;
+      if (path !== this.doc?.path) left = await this.leaveFresh();
       await this.followHeading();
       doc = await request('doc?path=' + encodeURIComponent(path));
     } catch (error) {
@@ -8745,6 +9012,7 @@ const app = {
     }
     try { await this.show(doc); } catch (error) { this.notice(error.message, h('button', { onclick: () => this.open(path, stay) }, 'Try again')); }
     if (turn === this.turn) this.opening = false;
+    if (this.doc?.path === path) await this.dropFresh(left);
   },
 
   /** List the version and the language that a file is in. Returns whether that is another one than before. */
@@ -8779,6 +9047,7 @@ const app = {
     await this.leave();
     if (this.doc && this.dirty && !await this.save()) return this.address();
     await this.followHeading();
+    const left = await this.leaveFresh();
     if (turn !== this.turn) return;
     this.forget();
     // An endpoint is no list, but it is in a version and a language like one.
@@ -8800,6 +9069,7 @@ const app = {
     drawTree();
     drawDetails();
     welcome();
+    await this.dropFresh(left);
   },
 
   /** Let go of the page. Nothing can be written to it from here on. */
@@ -8878,7 +9148,7 @@ const app = {
 
   titles() {
     const { title, description, summary } = this.doc.fields;
-    return { title: String(title ?? this.site.docs.find((doc) => doc.path === this.doc.path)?.title ?? ''), description: String(description ?? summary ?? '') };
+    return { title: String(title || (this.site.docs.find((doc) => doc.path === this.doc.path)?.title ?? '')), description: String(description ?? summary ?? '') };
   },
 
   drawMode() {
@@ -8896,6 +9166,7 @@ const app = {
     leaveNote();
     if (this.dirty && !await this.save()) return;
     await this.followHeading();
+    await this.nameFile();
     this.mode = mode;
     const doc = await request('doc?path=' + encodeURIComponent(this.doc.path));
     await this.show(doc);
@@ -9078,7 +9349,10 @@ const app = {
     if (own?.path.startsWith('.redpen-trash/')) {
       this.forget();
       this.address();
-    } else if (own) Object.assign(this.doc, { path: own.path, hash: own.hash });
+    } else if (own) {
+      if (this.fresh?.isOpen()) this.fresh.path = own.path;
+      Object.assign(this.doc, { path: own.path, hash: own.hash });
+    }
     return own;
   },
 
@@ -9283,6 +9557,8 @@ const app = {
       }
       if (this.doc === doc) { this.refreshPage(); this.drawChanges(); if (this.mode === 'visual') drawNotes(); }
       if (!fields.length && change.source === undefined) this.findBroken();
+      this.takeUp();
+      setTimeout(() => this.titleLeft());
       if (!this.heading && this.mode === 'visual' && !this.dirty) setTimeout(() => this.followHeading());
       return !this.dirty;
     } catch (error) {
@@ -9695,6 +9971,7 @@ function drawBar() {
   button.textContent = done ? 'Published' : 'Publish';
   button.setAttribute('aria-disabled', String(done));
   button.classList.toggle('over', false);
+  $('new').title = 'New ' + KINDS[kindOfNew()].toLowerCase();
   $('visual').parentElement.hidden = !doc;
   drawAbove();
 }
@@ -10283,6 +10560,7 @@ canvas.onChange = () => {
 };
 // A box that someone writes in stays, also when the page changes from outside.
 canvas.onSelect = () => { drawDetails(); if (!linking) hideTools(); };
+canvas.onTitleLeft = () => app.titleLeft();
 canvas.onTitle = (field, text) => {
   app.set(field, text || null);
   const input = [...$('details').querySelectorAll('label.field')].find((label) => label.firstChild.textContent === words(field))?.querySelector('input, textarea');
@@ -10395,7 +10673,8 @@ $('undo').onclick = undoLatest;
 $('redo').onclick = redoLatest;
 $('visual').onclick = () => app.setMode('visual');
 $('markdown').onclick = () => app.setMode('markdown');
-$('publish').onclick = () => {
+$('publish').onclick = async () => {
+  if (stateOf(app.doc?.fields ?? {}) === 'Draft' && !await app.readyForOthers()) return;
   if (online.on) return publishDialog();
   if (app.published) return;
   app.setDraft(false);
@@ -10406,7 +10685,9 @@ $('publish').onclick = () => {
 $('skip').onclick = () => { ($('welcome').hidden ? app.mode === 'visual' ? frame : $('source') : $('welcome').querySelector('input, button')).focus(); };
 $('replace').onclick = () => replaceDialog($('filter').value.trim());
 $('as-list').onclick = () => { location.hash = listLink({ show: 'All pages', q: $('filter').value.trim() }); };
-$('new').onclick = () => newDialog(app.doc?.kind ?? { Pages: 'page', Docs: 'doc' }[app.listing?.show]);
+$('new').onclick = () => startPage();
+$('new-kind').append(icon('down'));
+$('new-kind').onclick = () => newMenu();
 $('labels').onclick = () => labelsDialog();
 $('trash').onclick = () => trashDialog();
 $('broken').onclick = () => brokenDialog();
@@ -10420,7 +10701,7 @@ for (const type of ['focusin', 'change']) $('details').addEventListener(type, ({
 const tell = (field) => { if (field === entered.field && field.isConnected && !field.stored && field.value !== entered.value) field.dispatchEvent(new Event('change', { bubbles: true })); };
 $('details').addEventListener('focusout', ({ target }) => tell(target));
 $('details').addEventListener('keydown', ({ key, keyCode, target, isComposing }) => { if (key === 'Enter' && target.matches('input') && !isComposing && keyCode !== 229) setTimeout(tell, 0, target); });
-for (const type of ['focusout', 'change']) $('details').addEventListener(type, () => setTimeout(() => app.left()));
+for (const type of ['focusout', 'change']) $('details').addEventListener(type, () => setTimeout(() => { app.left(); app.titleLeft(); }));
 $('filter').onkeydown = (event) => {
   if (event.key === 'Enter' || event.key === 'ArrowDown') { event.preventDefault(); stops().find((one) => one.matches('a, input, .missing'))?.[event.key === 'Enter' ? 'click' : 'focus'](); }
   if (event.key === 'Escape') { event.target.value = ''; drawTree(); showInList(); }
@@ -10454,7 +10735,7 @@ $('add-block').onclick = () => {
   placeCaret(p);
   page.execCommand('insertText', false, '/');
 };
-$('source').onchange = () => app.sourceLeft();
+$('source').onchange = () => { app.sourceLeft(); setTimeout(() => app.titleLeft()); };
 $('source').oninput = () => { app.change(); $('visual').disabled = false; };
 let leavingSource = false;
 $('source').onkeydown = (event) => {
@@ -10482,7 +10763,8 @@ $('status').onclick = () => openMenu([
 addEventListener('hashchange', () => {
   const listing = listingAt(location.hash) ?? endpointAt(location.hash);
   if (listing) { if (innerWidth <= 760) document.body.classList.add('no-sidebar'); return void app.close(listing); }
-  const path = addressed();
+  // A page that was left empty is no longer there.
+  const path = app.gone.has(addressed()) && !app.site.docs.some((doc) => doc.path === addressed()) ? '' : addressed();
   if (!path) { if (app.doc || app.opening || app.listing || app.endpoint) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
 });
 addEventListener('resize', () => { hideTools(); placeHandle(); });

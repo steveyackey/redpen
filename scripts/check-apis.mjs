@@ -46,8 +46,8 @@ try {
   expect("a site without an API has no list of endpoints", await run(`return !!${group}`), false);
 
   // ---- Adding one ----------------------------------------------------------------
-  await click('document.querySelector("#new")');
-  await click('[...document.querySelectorAll("#dialog .segments button")].find((one) => one.value === "api")');
+  await click('document.querySelector("#new-kind")');
+  await click(button("API docs", "#menu"));
   expect("what the window asks for", await run('return [...document.querySelectorAll("#dialog label")].filter((one) => one.checkVisibility()).map((one) => one.firstChild.textContent)'), ["OpenAPI file"]);
   await shot("new");
   await choose(given("bytes.yaml", Buffer.from([0xff, 0xfe, 0, 98])));
@@ -191,9 +191,11 @@ try {
   const wide = 'return [document.documentElement.scrollWidth, document.querySelector("#page").contentDocument.documentElement.scrollWidth].map((width) => width > 375)';
   expect("an endpoint fits", await run(wide), [false, false]);
   await shot("narrow");
-  await run('document.querySelector("#new").click()');
-  await click('[...document.querySelectorAll("#dialog .segments button")].find((one) => one.value === "api")');
-  expect("the kinds fit in the window", await run('const box = document.querySelector("#dialog").getBoundingClientRect(); return box.right <= 375 && document.querySelector("#dialog").scrollWidth <= document.querySelector("#dialog").clientWidth && [...document.querySelectorAll("#dialog .segments button")].every((one) => one.getBoundingClientRect().right <= box.right && one.scrollWidth <= one.clientWidth)'), true);
+  await run('document.querySelector("#new-kind").click()');
+  const fits = (what) => run(`const one = document.querySelector("${what}"), box = one.getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= 375 && one.scrollWidth <= one.clientWidth`);
+  expect("the menu fits in the window", await fits("#menu"), true);
+  await click(button("API docs", "#menu"));
+  expect("the form fits in the window", await fits("#dialog"), true);
   await shot("narrow-new");
   await click(button("Cancel", "#dialog"));
   await size(1440, 900);

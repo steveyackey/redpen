@@ -1,0 +1,295 @@
+// New in the visual editor: a page starts at once, what is typed right after the click is in it, its file is called
+// after the title, and nothing stays of a page that was left empty. In headless Chrome with real clicks and keys.
+// Usage: node scripts/check-start.mjs path/to/redpen   (CHROME=path/to/chrome for another browser)
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { sleep } from "./browser.mjs";
+import { editorCheck } from "./editor-check.mjs";
+
+const { redpen, work, failures, send, run, size, press, open, until, expect, click, row, button, settled, end } = await editorCheck("start", 3);
+
+const site = path.join(work, "site");
+const read = (file) => fs.readFileSync(path.join(site, "content", file), "utf8");
+const files = () => fs.readdirSync(path.join(site, "content"), { recursive: true }).map((file) => file.replaceAll("\\", "/")).filter((file) => file.endsWith(".md")).sort();
+const type = (text) => send("Input.insertText", { text });
+const enter = () => press("Enter", "Enter", 13);
+const fresh = 'document.querySelector("#new")';
+const start = (kind) => kind ? click('document.querySelector("#new-kind")').then(() => click(button(kind, "#menu"))) : click(fresh);
+const inFrame = (body) => `const page = document.querySelector("#page").contentDocument; ${body}`;
+const inTitle = inFrame('return page?.activeElement?.dataset.rpField === "title"');
+const soon = async (what, test) => { for (let i = 0; i < 100; i++) { try { if (test()) return; } catch { /* not yet */ } await sleep(50); } throw new Error("this never happened: " + what + "\n" + files().join("\n")); };
+const body = (file) => read(file).replace(/^---\n[^]*?\n---\n/, "").trim();
+const title = (file) => /^title: "?(.*?)"?$/m.exec(read(file))?.[1];
+
+try {
+  await size(1280, 800);
+  execFileSync(redpen, ["new", site], { stdio: "ignore" });
+  await open(site);
+  const before = files();
+
+  // ---- Title, Enter, text --------------------------------------------------------
+  await click(button("Write something new"));
+  await until("the caret is in the title", inTitle);
+  expect("no window asks for anything", await run('return document.querySelector("#dialog").open'), false);
+  expect("what the empty title says", await run(inFrame('const t = page.activeElement; return [t.textContent, page.defaultView.getComputedStyle(t, "::before").content]')), ["", '"Untitled"']);
+  await type("On slow mornings");
+  await enter();
+  await until("the caret is in the text", inFrame('return page.activeElement?.dataset.rpRoot !== undefined'));
+  await type("The kettle takes its time.");
+  // The file gets its name while somebody writes, and the caret stays.
+  await soon("the file is called after the title", () => files().includes("posts/on-slow-mornings.md"));
+  await type(" So do I.");
+  await soon("the text is in the file", () => body("posts/on-slow-mornings.md") === "The kettle takes its time. So do I.");
+  await settled("content/posts/on-slow-mornings.md");
+  expect("the title in the file", title("posts/on-slow-mornings.md"), "On slow mornings");
+  expect("it is a draft", /^draft: true$/m.test(read("posts/on-slow-mornings.md")), true);
+  expect("the files", files(), [...before, "posts/on-slow-mornings.md"].sort());
+  expect("the address bar", await run('return decodeURIComponent(location.hash)'), "#content/posts/on-slow-mornings.md");
+
+  // ---- Another title before anybody saw it ---------------------------------------
+  await run(inFrame('const t = page.querySelector("[data-rp-field=title]"); document.querySelector("#page").contentWindow.focus(); t.focus(); page.getSelection().selectAllChildren(t); page.getSelection().collapseToEnd()'));
+  await type(" in May");
+  await enter();
+  await soon("the file follows the title", () => files().includes("posts/on-slow-mornings-in-may.md") && !files().includes("posts/on-slow-mornings.md"));
+
+  // ---- Typed before the page is there --------------------------------------------
+  await run('window.realFetch = window.fetch; window.fetch = async (url, options) => { if (/api\\/new/.test(url)) await new Promise((done) => setTimeout(done, 700)); return realFetch(url, options); }');
+  await start();
+  await sleep(50);
+  await type("Quick idea");
+  await enter();
+  await type("with a thought");
+  await enter();
+  await type("and one more");
+  await soon("all that was typed while the page was made", () => body("posts/quick-idea.md") === "with a thought\n\nand one more");
+  await run("window.fetch = realFetch");
+  await settled("content/posts/quick-idea.md");
+
+  // ---- The same title twice --------------------------------------------------------
+  await start();
+  await until("the next empty title", inTitle);
+  await type("Quick idea");
+  await enter();
+  await soon("a name that is taken gets a number", () => files().includes("posts/quick-idea-2.md"));
+  expect("the first one stays", body("posts/quick-idea.md"), "with a thought\n\nand one more");
+
+  // ---- Left empty ------------------------------------------------------------------
+  const there = files();
+  await start();
+  await until("the empty page", inTitle);
+  await soon("its file", () => files().includes("posts/untitled.md"));
+  await click(fresh);
+  await sleep(300);
+  expect("New on an empty page stays there", files(), [...there, "posts/untitled.md"].sort());
+  // The list takes its time, and Back is quicker.
+  await run('window.realFetch = window.fetch; window.fetch = async (url, options) => { const answer = await realFetch(url, options); if (/api\\/site/.test(url)) await new Promise((done) => setTimeout(done, 400)); return answer; }');
+  await click(row("Quick idea"));
+  await soon("the empty page is gone", () => JSON.stringify(files()) === JSON.stringify(there));
+  await run("history.back()");
+  await until("Back to an empty page that is gone leads to the start page", 'return !document.querySelector("#welcome").hidden && !document.querySelector("#toasts").textContent.includes("not")');
+  await run("window.fetch = realFetch");
+  expect("nothing went to the trash", await run('return document.querySelector("#trash").hidden'), true);
+
+  // ---- Something in it, and no title -------------------------------------------------
+  await start("Page");
+  await until("the empty page", inTitle);
+  await enter();
+  await type("Only a thought");
+  await soon("a text without a title is kept", () => body("pages/untitled.md") === "Only a thought");
+  await click('document.querySelector("#publish")');
+  await until("Publish asks for the title", 'return document.querySelector("#toasts").textContent.includes("Give it a title first")');
+  await until("and goes there", inTitle);
+  expect("it is still a draft", /^draft: true$/m.test(read("pages/untitled.md")), true);
+  // Publish comes right after the title, so the name has to be there first.
+  await type("About tea");
+  await click('document.querySelector("#publish")');
+  await soon("it is published under its title", () => /^draft:/m.test(read("pages/about-tea.md")) === false || /^draft: false$/m.test(read("pages/about-tea.md")));
+  expect("no other address leads there", /aliases/.test(read("pages/about-tea.md")), false);
+  await run(inFrame('const t = page.querySelector("[data-rp-field=title]"); document.querySelector("#page").contentWindow.focus(); t.focus(); page.getSelection().selectAllChildren(t); page.getSelection().collapseToEnd()'));
+  await type(" and milk");
+  await enter();
+  await soon("the new title is saved", () => title("pages/about-tea.md") === "About tea and milk");
+  await sleep(1200);
+  expect("the address of a published page stays", files().includes("pages/about-tea.md"), true);
+
+  // ---- In the docs, beside the page that is open, and in Markdown ---------------------
+  const doc = files().find((file) => /^docs\/[^/]+\/(?!index)/.test(file));
+  await click(`document.querySelector('#tree a[href="#content/${doc}"]') ?? document.querySelector('#tree a[href="#${encodeURIComponent("content/" + doc)}"]')`);
+  await settled("content/" + doc);
+  expect("what New starts there", await run(`return ${fresh}.title`), "New doc");
+  await click('document.querySelector("#markdown")');
+  await until("the Markdown", 'return !document.querySelector("#source").hidden');
+  await start();
+  await until("the caret is in the title of the Markdown", 'const s = document.querySelector("#source"); return document.activeElement === s && /title: "?$/.test(s.value.slice(0, s.selectionStart))');
+  await type("Brewing");
+  await sleep(1200);
+  await click('document.querySelector("#visual")');
+  const made = doc.replace(/[^/]+$/, "brewing.md");
+  await soon("the doc is in the same section", () => files().includes(made));
+  await settled("content/" + made);
+
+  // ---- A second click, before the page is there ---------------------------------------
+  const slow = (action, ms, after = 0) => run(`window.realFetch ??= window.fetch; window.fetch = async (url, options) => { const held = new RegExp("api/${action}").test(url); if (held) await new Promise((done) => setTimeout(done, ${ms})); const answer = await realFetch(url, options); if (held) await new Promise((done) => setTimeout(done, ${after})); return answer; }`);
+  const broken = (action) => run(`window.realFetch ??= window.fetch; window.fetch = (url, options) => new RegExp("api/${action}").test(url) ? Promise.resolve(new Response(JSON.stringify({ error: "The disk is full." }), { status: 500 })) : realFetch(url, options)`);
+  const works = () => run("window.fetch = realFetch");
+  const titleEnd = () => run(inFrame('const t = page.querySelector("[data-rp-field=title]"); document.querySelector("#page").contentWindow.focus(); t.focus(); page.getSelection().selectAllChildren(t); page.getSelection().collapseToEnd()'));
+  const home = async () => { await run('location.hash = ""'); await until("the start page", 'return !document.querySelector("#welcome").hidden'); };
+  const publish = () => click('document.querySelector("#publish")');
+  await slow("new", 600);
+  await start("Post");
+  await click(fresh);
+  await type("Clicked twice");
+  await enter();
+  await soon("what is typed after a second click", () => files().includes("posts/clicked-twice.md"));
+  await works();
+
+  // ---- A thought now, and its title later ----------------------------------------------
+  await home();
+  await start("Post");
+  await until("an empty page", inTitle);
+  await home();
+  await soon("it is gone", () => !files().some((file) => file.includes("untitled")));
+  await start("Post");
+  await until("the same name again", inTitle);
+  await enter();
+  await type("Later more");
+  await soon("the thought", () => body("posts/untitled.md") === "Later more");
+  await home();
+  // The frame still has the page from before, which had the same name.
+  await run('document.querySelector("#page").contentWindow.before = true');
+  await click(row("Untitled"));
+  await until("the page again", 'return !document.querySelector("#page").contentWindow.before');
+  await settled("content/posts/untitled.md");
+  await broken("name");
+  await titleEnd();
+  await type("Named later");
+  await enter();
+  await until("why it has no name yet", 'return document.querySelector("#toasts").textContent.includes("The disk is full.")');
+  await publish();
+  await sleep(500);
+  expect("it does not go online as “untitled”", [files().includes("posts/untitled.md"), /^draft: true$/m.test(read("posts/untitled.md"))], [true, true]);
+  await works();
+  await publish();
+  await soon("it goes online under its title", () => /^draft: false$/m.test(read("posts/named-later.md")) || !/^draft:/m.test(read("posts/named-later.md")));
+
+  // ---- No title any more ---------------------------------------------------------------
+  await start("Post");
+  await until("an empty page", inTitle);
+  await type("Tea");
+  await enter();
+  await type("Green");
+  await soon("its name", () => files().includes("posts/tea.md") && body("posts/tea.md") === "Green");
+  await run(inFrame('const t = page.querySelector("[data-rp-field=title]"); document.querySelector("#page").contentWindow.focus(); t.focus(); page.getSelection().selectAllChildren(t)'));
+  await press("Backspace", "Backspace", 8);
+  await soon("the title is gone", () => !title("posts/tea.md"));
+  await publish();
+  await until("Publish asks for it", inTitle);
+  expect("it is still a draft", /^draft: true$/m.test(read("posts/tea.md")), true);
+  await type("Tea");
+  await enter();
+  await soon("the title is back", () => title("posts/tea.md") === "Tea");
+
+  // ---- Written and deleted ---------------------------------------------------------------
+  await start("Post");
+  await until("an empty page", inTitle);
+  await type("ab");
+  await soon("the title", () => title("posts/untitled.md") === "ab");
+  for (let i = 0; i < 2; i++) await press("Backspace", "Backspace", 8);
+  await soon("no title", () => !title("posts/untitled.md"));
+  await home();
+  await soon("an emptied page goes too", () => !files().includes("posts/untitled.md"));
+
+  // ---- The title in the details ------------------------------------------------------------
+  await start("Post");
+  await until("an empty page", inTitle);
+  await run('document.body.classList.remove("no-details")');
+  await click('document.querySelector("#details [data-field=title] input")');
+  await type("From the side");
+  await soon("the title", () => title("posts/untitled.md") === "From the side");
+  await press("Tab", "Tab", 9);
+  await soon("the name", () => files().includes("posts/from-the-side.md"));
+
+  // ---- Somebody else writes in the file --------------------------------------------------
+  for (const [name, wait] of [["Race", 0], ["Mid", 300]]) {
+    await start("Post");
+    await until("an empty page", inTitle);
+    await type(name);
+    await soon("the title", () => title("posts/untitled.md") === name);
+    await until("it is saved", 'return document.querySelector("#status").textContent === "Saved"');
+    if (wait) await slow("name", wait);
+    if (wait) { await enter(); await sleep(50); }
+    fs.appendFileSync(path.join(site, "content/posts/untitled.md"), "\nFrom an agent.\n");
+    if (!wait) await enter();
+    const file = `posts/${name.toLowerCase()}.md`;
+    await soon("its name", () => files().includes(file));
+    await until("the text of the other one is on the page", inFrame('return page.querySelector("[data-rp-root]")?.innerText.includes("From an agent.")'));
+    if (wait) await works();
+    await run(inFrame('const p = [...page.querySelectorAll("[data-rp-root] p")].at(-1); document.querySelector("#page").contentWindow.focus(); page.querySelector("[data-rp-root]").focus(); page.getSelection().selectAllChildren(p); page.getSelection().collapseToEnd()'));
+    await type(" And me.");
+    await soon("both texts", () => /^From an agent\.\s+And me\.$/.test(body(file)));
+  }
+
+  // ---- Another file changes while the name is on its way ------------------------------------
+  await start("Post");
+  await until("an empty page", inTitle);
+  await type("Slow answer");
+  await soon("the title", () => title("posts/untitled.md") === "Slow answer");
+  await until("it is saved", 'return document.querySelector("#status").textContent === "Saved"');
+  await sleep(500);
+  // The editor looks at the list first and then at the page. In between, the file gets its name.
+  await run('window.realFetch ??= window.fetch; window.asked = false; window.fetch = async (url, options) => { const answer = await realFetch(url, options); if (/api\\/site/.test(url)) { asked = true; await new Promise((done) => setTimeout(done, 600)); } if (/api\\/name/.test(url)) await new Promise((done) => setTimeout(done, 1500)); return answer; }');
+  fs.appendFileSync(path.join(site, "content/posts/hello-world.md"), "\nMore.\n");
+  await until("the editor looks at the list", "return window.asked");
+  await enter();
+  await soon("its name", () => files().includes("posts/slow-answer.md"));
+  await type("Goes on");
+  await soon("the text after it", () => body("posts/slow-answer.md") === "Goes on");
+  expect("nothing says that the file is gone", await run('return document.querySelector("#notice").hidden'), true);
+  await works();
+
+  // ---- Two titles ------------------------------------------------------------------------------
+  await start("Post");
+  await until("an empty page", inTitle);
+  await type("Mine");
+  await soon("the title", () => title("posts/untitled.md") === "Mine");
+  await until("it is saved", 'return document.querySelector("#status").textContent === "Saved"');
+  await slow("save", 400);
+  await type(" too");
+  await sleep(50);
+  fs.writeFileSync(path.join(site, "content/posts/untitled.md"), read("posts/untitled.md").replace("Mine", "Theirs"));
+  await until("the question which one counts", 'return !document.querySelector("#notice").hidden');
+  await publish();
+  await sleep(600);
+  expect("it does not go online before the answer", [/^draft: true$/m.test(read("posts/untitled.md")), await run('return document.querySelector("#publish").textContent')], [true, "Publish"]);
+  await works();
+  await click('document.querySelector("#notice button")');
+  await soon("the name after the answer", () => files().includes("posts/mine-too.md") || files().includes("posts/theirs.md"));
+  await settled("content/posts/" + files().map((file) => path.basename(file)).find((file) => /^(mine-too|theirs)/.test(file)));
+  await run(inFrame('const p = page.querySelector("[data-rp-root]"); document.querySelector("#page").contentWindow.focus(); p.focus()'));
+
+  // ---- The page before can't be saved --------------------------------------------------------
+  await broken("save");
+  await type(" and on");
+  await start("Post");
+  await type("My great");
+  await sleep(400);
+  await type(" idea");
+  await until("what was typed is not lost", 'return document.querySelector("#toasts").textContent.includes("You typed: My great idea")');
+  expect("no page was made", files().filter((file) => /untitled|great/.test(file)), []);
+  await works();
+
+  // ---- On a phone ----------------------------------------------------------------------
+  await size(390, 844);
+  await run('document.body.classList.remove("no-sidebar"); document.body.classList.add("no-details")');
+  await start("Post");
+  await until("the caret is in the title on a phone", inTitle);
+  expect("the page list is out of the way", await run('return document.body.classList.contains("no-sidebar")'), true);
+  await type("From the train");
+  await enter();
+  await soon("a page from a phone", () => files().includes("posts/from-the-train.md"));
+} catch (error) {
+  failures.push(String(error.stack ?? error));
+  failures.push("toasts: " + await run('return document.querySelector("#toasts").textContent').catch(() => ""));
+}
+await end("New starts a page at once, keeps what is typed, and leaves nothing behind.");

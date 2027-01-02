@@ -236,7 +236,7 @@ try {
         if (await run("return document.getElementById('handle').hidden")) fail("editor", "no buttons beside the block under the mouse");
       },
       "both-panels": async () => { await page(); await run("document.body.classList.remove('no-sidebar', 'no-details')"); },
-      new: async () => { await page(); await run("document.getElementById('new').click()"); },
+      new: async () => { await page(); await run("document.getElementById('new-kind').click()"); },
       labels: async () => { await page(); await run("document.getElementById('labels').click()"); },
       menu: async () => { await page(); await run("document.getElementById('status').focus(); document.getElementById('status').click()"); },
       colors: async () => { await STATES.start(); await run("[...document.querySelectorAll('#welcome button')].at(-1).click()"); },

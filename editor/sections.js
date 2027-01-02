@@ -191,7 +191,7 @@ function sectionMenu(slug, button) {
   const at = movableSections().indexOf(slug);
   const others = app.site.sections.filter((section) => section.slug !== slug);
   openMenu([
-    { label: 'New page here', run: () => newDialog('doc', slug) },
+    { label: 'New page here', run: () => startPage('doc', slug) },
     { label: 'Rename…', run: () => renameSection(slug) },
     ...(slug ? [
       at > 0 ? { label: 'Move up', hint: hintKey('Alt+Shift+↑'), run: () => stepSection(slug, -1) } : null,

@@ -65,7 +65,12 @@ svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width:
 button, .button { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-height: var(--control); padding: 0 .75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; }
 button:hover, .button:hover { background: var(--hover); }
 /* One button in the color of the theme at a time: this one is always there, so only its sign has it. */
-#new { padding-left: .5rem; }
+#sidebar .split { display: flex; flex: none; }
+#new { padding: 0 .5rem; border-radius: var(--radius) 0 0 var(--radius); }
+#new-kind { width: 1.75rem; margin-left: -1px; border-color: var(--line); border-radius: 0 var(--radius) var(--radius) 0; background: var(--surface); }
+.split button:focus-visible { z-index: 1; }
+/* It is there for the keyboard, and not to be seen. Safari zooms in on smaller text. */
+.ahead { position: fixed; top: 0; left: 0; width: 1px; font-size: var(--t-l); opacity: 0; pointer-events: none; }
 #new svg { color: var(--accent); stroke-width: 2; }
 button:disabled { opacity: .4; cursor: default; }
 button.primary[aria-disabled="true"], button.primary[aria-disabled="true"]:hover { background: none; border-color: var(--line); color: var(--muted); cursor: default; }
@@ -95,7 +100,7 @@ input:is([type="checkbox"], [type="radio"]) { width: 1rem; height: 1rem; margin:
 
 #sidebar { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
 #sidebar > header { display: flex; align-items: center; gap: .5rem; height: var(--bar); padding: 0 .75rem 0 1rem; }
-#sidebar > header > div { flex: 1; min-width: 0; }
+#sidebar > header > div:first-child { flex: 1; min-width: 0; }
 #branch { display: flex; align-items: center; gap: .25rem; }
 #branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #branch svg { flex: none; width: .75rem; height: .75rem; }
@@ -451,7 +456,8 @@ dialog h2 { font-size: var(--t-l); letter-spacing: -.01em; }
   input[type="color"] { width: var(--control); height: var(--control); }
   #welcome:not(.wide) a:not(.button) { min-height: var(--control); }
   #tools button { min-height: var(--control); }
-  button.icon, #tools button { min-width: var(--control); }
+  button.icon:not(#new-kind), #tools button { min-width: var(--control); }
+  #new-kind { width: 2.5rem; }
   #handle:not(.narrow) button { width: var(--control); min-height: var(--control); }
   #tree .options { width: var(--control); min-height: var(--row); }
   .toast button { min-width: var(--control); }

@@ -1,0 +1,178 @@
+/// Pages that start without a title: naming their files, and taking away those that stayed empty.
+namespace redpen
+
+priv fn st_new(mut p: Preview, kind: str, section: str) -> str needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    value_str_or(ed_call(mut p, "POST", "/_redpen/api/new", "{\"kind\":\"$kind\",\"title\":\"\",\"untitled\":true,\"today\":\"2027-01-02\",\"section\":\"$section\"}").1, "path", "")
+}
+
+priv fn st_title(root: str, path: str, title: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.write_text("$root/$path", std.sys.Fs.read_text("$root/$path")?.replace("title: \"\"", "title: ${value_json(Value.Str(title.clone()))}"))?
+}
+
+priv fn st_name(mut p: Preview, root: str, path: str) -> (u16, Value) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
+    ed_call(mut p, "POST", "/_redpen/api/name", "{\"path\":\"$path\",\"base\":\"${source_hash(std.sys.Fs.read_text("$root/$path")?)}\"}")
+}
+
+test "editor start: a page without a title gets its file name from the title" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-start")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        mv_site(root)?
+        let p = Preview.open(root, true)
+        // Without the word that the title comes later, it is still asked for.
+        assert ed_call(mut p, "POST", "/_redpen/api/new", "{\"kind\":\"post\",\"title\":\"\"}").0 == 422u16
+        assert ed_call(mut p, "POST", "/_redpen/api/new", "{\"kind\":\"section\",\"title\":\"\",\"untitled\":true}").0 == 422u16
+        let path = st_new(mut p, "doc", "guide")
+        assert path == "content/docs/guide/untitled.md"
+        assert st_new(mut p, "doc", "guide") == "content/docs/guide/untitled-2.md"
+        // Nothing to go by yet.
+        assert value_str_or(st_name(mut p, root, "$path")?.1, "path", "") == path
+        st_title(root, path, "Two")?
+        let text = std.sys.Fs.read_text("$root/$path")?
+        let two = std.sys.Fs.read_text("$root/content/docs/guide/two.md")?
+        // Somebody else wrote in it, which has to be on the page first.
+        assert ed_call(mut p, "POST", "/_redpen/api/name", "{\"path\":\"$path\",\"base\":\"${source_hash("older")}\"}").0 == 409u16
+        assert std.sys.Fs.read_text("$root/$path")? == text
+        let (status, named) = st_name(mut p, root, "$path")?
+        assert status == 200u16
+        assert value_str_or(named, "path", "") == "content/docs/guide/two-2.md"
+        assert value_str_or(named, "url", "") == "/docs/guide/two-2/"
+        // The file is the same under its new name, without a redirect from one that nobody ever saw.
+        assert std.sys.Fs.read_text("$root/content/docs/guide/two-2.md")? == text
+        assert std.sys.Fs.read_text("$root/content/docs/guide/two.md")? == two
+        assert !std.sys.Fs.exists("$root/$path")?
+        // Its number is no reason to move it again.
+        assert value_str_or(st_name(mut p, root, "content/docs/guide/two-2.md")?.1, "path", "") == "content/docs/guide/two-2.md"
+        // A number that is part of the title goes with it.
+        let week = st_new(mut p, "post", "")
+        st_title(root, week, "Week 3")?
+        assert value_str_or(st_name(mut p, root, week)?.1, "path", "") == "content/posts/week-3.md"
+        std.sys.write_text("$root/content/posts/week-3.md", std.sys.Fs.read_text("$root/content/posts/week-3.md")?.replace("Week 3", "Week"))?
+        assert value_str_or(st_name(mut p, root, "content/posts/week-3.md")?.1, "path", "") == "content/posts/week.md"
+    }
+}
+
+test "editor start: pages in several languages never become translations of each other" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-start-languages")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        mv_site(root)?
+        std.sys.write_text("$root/site.yaml", "${std.sys.Fs.read_text("$root/site.yaml")?}\nlanguages:\n  - code: en\n  - code: de\n")?
+        pv_write(root, "posts/tea.md", "title: Tea\ndraft: true", "x")?
+        pv_write(root, "translations/de/posts/tea.md", "title: Tee\ndraft: true", "x")?
+        let p = Preview.open(root, true)
+        let german = "{\"kind\":\"post\",\"title\":\"\",\"untitled\":true,\"today\":\"2027-01-02\"}"
+        let main = st_new(mut p, "post", "")
+        let there = value_str_or(ed_call(mut p, "POST", "/_redpen/api/new?lang=de", german).1, "path", "")
+        assert main == "content/posts/untitled.md"
+        assert there == "content/translations/de/posts/untitled-2.md"
+        assert st_new(mut p, "post", "") == "content/posts/untitled-3.md"
+        // The title of a page in the main language, which this one is not about.
+        st_title(root, there, "Tea")?
+        assert value_str_or(st_name(mut p, root, there)?.1, "path", "") == "content/translations/de/posts/tea-2.md"
+        st_title(root, main, "Tea 2")?
+        assert value_str_or(st_name(mut p, root, main)?.1, "path", "") == "content/posts/tea-2-2.md"
+        // An original and its translation are connected by their names.
+        for path in ["content/posts/tea.md", "content/translations/de/posts/tea.md"] {
+            std.sys.write_text("$root/$path", "---\ntitle: Coffee\ndraft: true\n---\nx\n")?
+            assert value_str_or(st_name(mut p, root, path)?.1, "path", "") == path
+        }
+    }
+}
+
+test "editor start: what others can know by its name keeps it" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-start-kept")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        mv_site(root)?
+        pv_write(root, "posts/own.md", "title: Other\ndraft: true\nslug: mine", "x")?
+        pv_write(root, "docs/ref/index.md", "title: Reference\ndraft: true", "x")?
+        let p = Preview.open(root, true)
+        for path in ["content/docs/guide/one.md", "content/posts/p2.md", "content/posts/own.md", "content/docs/ref/index.md"] {
+            let before = std.sys.Fs.read_text("$root/$path")?
+            if path == "content/docs/guide/one.md" { std.sys.write_text("$root/$path", before.replace("title: One", "title: Another"))? }
+            assert value_str_or(st_name(mut p, root, "$path")?.1, "path", "") == path
+            assert std.sys.Fs.exists("$root/$path")?
+        }
+        for action in ["name", "discard"] {
+            for path in ["site.yaml", "../x.md", "content/docs/../../site.yaml"] { assert ed_call(mut p, "POST", "/_redpen/api/$action", "{\"path\":\"$path\"}").0 == 403u16 }
+        }
+    }
+}
+
+test "editor start: only an empty page that nobody touched goes away" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("redpen-start-empty")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        mv_site(root)?
+        let p = Preview.open(root, true)
+        let path = st_new(mut p, "post", "")
+        let made = std.sys.Fs.read_text("$root/$path")?
+        let base = source_hash(made)
+        // Text, a title, a description, or no draft any more: each keeps the file, also when its hash is known.
+        for text in ["${made}\nA thought\n", made.replace("title: \"\"", "title: \"T\""), made.replace("description: \"\"", "description: \"D\""), made.replace("draft: true", "draft: false"), "no frontmatter"] {
+            std.sys.write_text("$root/$path", text)?
+            assert !st_gone(mut p, path, base) && !st_gone(mut p, path, source_hash(text))
+            assert std.sys.Fs.read_text("$root/$path")? == text
+        }
+        // A detail such as a tag changes the hash.
+        std.sys.write_text("$root/$path", made.replace("tags: []", "tags: [tea]"))?
+        assert !st_gone(mut p, path, base)
+        // An empty draft with a name of its own is somebody's.
+        std.sys.write_text("$root/content/posts/plan.md", made)?
+        assert !st_gone(mut p, "content/posts/plan.md", base)
+        std.sys.write_text("$root/$path", made)?
+        assert st_gone(mut p, path, base)
+        assert !std.sys.Fs.exists("$root/$path")?
+        assert !st_gone(mut p, path, base)
+        assert value_len(value_get(ed_call(mut p, "GET", "/_redpen/api/trash", "").1, "items")) == 0u64
+    }
+}
+
+test "editor start: naming pages never loses or changes a file, across seeds"(seed: u64) {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let d = Dice { state: seed }
+        let tmp = std.r#test.TempDir.with_prefix("redpen-start-seeds")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().clone()
+        mv_site(root)?
+        let p = Preview.open(root, true)
+        let titles: Vec<str> = ["Two", "two", "Two 2", "Index", "Untitled", "Untitled 3", "🙂", "Ärger & \"Tee\"", "a/b", "..", "One", "P2", "  ", "Con", "# x"]
+        // Each text by what stands in it, wherever its file is.
+        let written: Vec<(str, str)> = Vec.new()
+        for i in 0u64..8u64 {
+            let path = st_new(mut p, d.pick(["post", "page", "doc"]), d.pick(["guide", "ref"]))
+            assert !path.is_empty()
+            st_title(root, path, d.pick(titles))?
+            let text = "${std.sys.Fs.read_text("$root/$path")?}\nText number $i.\n"
+            std.sys.write_text("$root/$path", text)?
+            let before = text_files(root)?
+            let (status, reply) = st_name(mut p, root, "$path")?
+            assert status == 200u16
+            let now = value_str_or(reply, "path", "")
+            let after = text_files(root)?
+            assert after.len() == before.len()
+            for (file, was) in before.entries() { if file != path { assert after.lookup(file) == .Some(was.clone()) } }
+            assert after.lookup(now) == .Some(text.clone())
+            written.push((now, text))
+        }
+        for (path, text) in written { assert std.sys.Fs.read_text("$root/$path")? == text }
+    }
+}
+
+priv fn st_gone(mut p: Preview, path: str, hash: str) -> bool needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    value_bool_or(ed_call(mut p, "POST", "/_redpen/api/discard", "{\"path\":\"$path\",\"base\":\"$hash\"}").1, "gone", false)
+}
+
+/// Every file of the content, with its text.
+priv fn text_files(root: str) -> Map<str, str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let names: Vec<str> = Vec.new()
+    list_tree("$root/content", "", mut names)
+    let out: Map<str, str> = Map.new()
+    for name in names { if name.ends_with(".md") { out.insert("content/$name", std.sys.Fs.read_text("$root/content/$name")?) } }
+    out
+}

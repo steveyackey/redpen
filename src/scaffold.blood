@@ -20,6 +20,8 @@ pub struct NewDocOptions {
     pub order: Option<u64>
     /// `YYYY-MM-DD`, or empty for today on this computer.
     pub date: str
+    /// The file name for a title that is empty.
+    pub name: str = ""
 }
 
 priv fn scaffold_write(root: str, rel: str, content: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -165,7 +167,7 @@ pub fn create_document_with(root: str, kind: str, title: str, opts: NewDocOption
     let rel_dir = if is_doc && !section.is_empty() { "$base_dir/$section" } else { base_dir.clone() }
     let slug = slugify(title)
     let fallback = if is_post { "post" } else if is_doc { "doc" } else { "page" }
-    let base = if slug.is_empty() { fallback.clone() } else { slug.clone() }
+    let base = if title.is_empty() && !opts.name.is_empty() { opts.name.clone() } else if slug.is_empty() { fallback.clone() } else { slug.clone() }
     let stem = base.clone()
     let suffix: u64 = 2u64
     let chosen = ""

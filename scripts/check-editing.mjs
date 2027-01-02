@@ -96,8 +96,10 @@ try {
 
   // ---- New pages start where you are ---------------------------------------
   await click('document.querySelector("#new")');
-  expect("the section of a new page", await until("the dialog", 'return document.querySelector("#dialog select")?.value'), "part-1");
-  await press("Escape", "Escape", 27);
+  await settled("content/docs/part-1/untitled.md");
+  await click(row("Chapter 1.1"));
+  await settled("content/docs/part-1/page-1.md");
+  await until("the empty page is gone", 'return ![...document.querySelectorAll("#tree a")].some((a) => a.textContent.includes("Untitled"))');
   // ---- Arranging docs ------------------------------------------------------
   const drag = async (from, to, below = true) => {
     const box = async (find) => until(find, `const e = ${find}; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + 40, y: r.y, h: r.height };`);
@@ -262,12 +264,11 @@ try {
   await run("window.fetch = realFetch");
 
   // ---- New, and the one Undo ---------------------------------------------------
-  await click(button("New", "#sidebar"));
-  await click(button("Doc", "#dialog"));
+  await click('document.querySelector("#new-kind")');
+  await click(button("Doc", "#menu"));
   await send("Input.insertText", { text: "Fresh page" });
-  await click(button("Create", "#dialog"));
-  await until("the new page", 'return /fresh-page/.test(document.querySelector("#where").title) && !document.querySelector("#dialog").open');
-  await sleep(300);
+  await press("Enter", "Enter", 13);
+  await until("the new page", 'return /fresh-page/.test(document.querySelector("#where").title)');
   await send("Input.insertText", { text: "First words" });
   await sleep(1300);
   const fresh = fs.readdirSync(path.join(site, "content"), { recursive: true }).find((f) => f.endsWith("fresh-page.md"));

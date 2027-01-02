@@ -11,6 +11,7 @@ const canvas = {
   onChange: () => {},
   onSelect: () => {},
   onTitle: () => {},
+  onTitleLeft: () => {},
   onSlash: () => {},
   onFiles: () => {},
   onOpenLink: () => {},
@@ -351,6 +352,8 @@ function bindTitles(titles) {
   for (const [node, field, label] of [[title, 'title', 'Untitled'], [lead, 'description', 'Description']]) {
     if (!node) continue;
     node.dataset.rpTitle = label;
+    // The name of the file is no title. What says so goes as soon as someone writes.
+    if (field === 'title' && isUntitled(app.doc)) node.textContent = '';
     node.dataset.rpField = field;
     node.setAttribute('contenteditable', 'plaintext-only');
     node.setAttribute('role', 'textbox');
@@ -1271,6 +1274,8 @@ function inlineShortcut(range) {
 function onInput(event) {
   if (clearing) return;
   const field = event.target.closest?.('[data-rp-field]');
+  // Browsers leave a line break behind in an emptied line, which hides the hint.
+  if (field && !field.textContent.trim()) field.replaceChildren();
   if (field) return canvas.onTitle(field.dataset.rpField, field.textContent.replace(/\s*\n\s*/g, ' '));
   const own = event.target.closest?.('[data-rp-text]');
   if (own) return onOwnText(own);
@@ -1800,6 +1805,7 @@ function listen() {
   });
   // Color the code again once the caret leaves it.
   page.addEventListener('focusout', (event) => {
+    if (event.target.dataset?.rpField === 'title') setTimeout(canvas.onTitleLeft);
     const code = event.target.closest?.('pre, figure.code-frame');
     if (code && root.contains(code)) refreshCode?.(code.closest('figure.code-frame') ?? code);
   });
