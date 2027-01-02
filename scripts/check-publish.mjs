@@ -3,6 +3,7 @@
 // push that is refused. Usage: node scripts/check-publish.mjs path/to/redpen   (CHROME=path/to/chrome for another)
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { freePort, sleep } from "./browser.mjs";
 import { editorCheck } from "./editor-check.mjs";
@@ -38,6 +39,18 @@ async function answer(word) {
 try {
   await size(1280, 800);
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
+  // Where the site is online. It is built only when this says so, and lets others read it only then.
+  const hosted = path.join(work, "hosted");
+  let readable = false;
+  const host = http.createServer((ask, reply) => {
+    const wanted = path.join(hosted, new URL(ask.url, "http://x").pathname), there = fs.existsSync(wanted) && fs.statSync(wanted).isFile();
+    reply.writeHead(there ? 200 : 404, readable && (there || readable === "all") ? { "Access-Control-Allow-Origin": "*" } : {});
+    reply.end(there ? fs.readFileSync(wanted) : "no");
+  });
+  await new Promise((done) => host.listen(0, "127.0.0.1", done));
+  host.unref();
+  const address = `http://127.0.0.1:${host.address().port}`;
+  fs.writeFileSync(path.join(site, "site.yaml"), fs.readFileSync(path.join(site, "site.yaml"), "utf8").replace("https://example.com", address));
   fs.writeFileSync(file("one.md"), post("One", "First.\n\nSecond."));
   fs.writeFileSync(file("idea.md"), post("Idea", "Not yet.", "draft: true\n"));
   git(work, "init", "--quiet", "--bare", online);
@@ -206,6 +219,51 @@ try {
   await says("Git was told to ignore these pages");
   expect("it is not said to go", [await run(`return !!${button("Put online", "#dialog")}`), fs.readFileSync(file("secret.md"), "utf8").includes("draft: true")], [false, true]);
   await close();
+
+  // ---- The editor says when readers can see it ----------------------------------------------------------------------
+  const deploy = () => { git(other, "fetch", "--quiet"); git(other, "reset", "--quiet", "--hard", "origin/main"); execFileSync(redpen, ["build", other, "-o", hosted], { stdio: "ignore" }); };
+  const clear = () => run('document.querySelector("#toasts").replaceChildren()');
+  const put = async (name, title, body, more) => {
+    await clear();
+    fs.writeFileSync(file(name), post(title, body, more));
+    await sleep(500);
+    await click(row(title));
+    await settled("content/posts/" + name);
+    await click(publish);
+    await says("Put online");
+    await click(button("Put online", "#dialog"));
+  };
+  const said = () => run('return document.querySelector("#toasts").textContent');
+  deploy();
+  await put("live.md", "Alive", "One.");
+  await toast("The site shows it as soon as it is built");
+  // The host doesn't say for a page that isn't there that it may be read, but for the home page it does.
+  readable = true;
+  await put("fresh.md", "Fresh", "A draft before.", "draft: true\n");
+  await toast("The editor tells you when “Fresh” is on the site.");
+  await clear();
+  await sleep(6000);
+  expect("nothing is said before the site is built", await said(), "");
+  deploy();
+  await until("it is said to be live", 'return document.querySelector("#toasts").textContent.includes("“Fresh” is live.")', 12000);
+  expect("the link leads to it", await run('return document.querySelector("#toasts a").href'), address + "/blog/fresh/");
+  await click('document.querySelector("#toasts button")');
+  expect("the message goes", await said(), "");
+  await put("fresh.md", "Fresh", "Changed.");
+  await toast("The editor tells you when “Fresh” is on the site.");
+  await clear();
+  await sleep(6000);
+  expect("the old text is not taken for the new one", await said(), "");
+  deploy();
+  await until("the change is said to be live", 'return document.querySelector("#toasts").textContent.includes("“Fresh” is live.")', 12000);
+  await put("fresh.md", "Fresh", "Changed.", "tags: [new]\n");
+  await toast("The site shows it as soon as it is built");
+
+  await put("fresh.md", "Fresh", "Changed again.");
+  await toast("The editor tells you when “Fresh” is on the site.");
+  await run("window.realNow = Date.now; Date.now = () => realNow() + 16 * 60 * 1000");
+  await until("after a long time it says that the page is not there", 'return document.querySelector("#toasts").textContent.includes("“Fresh” is still not on the site.")', 20000);
+  await run("Date.now = realNow");
 
   // ---- A site that doesn't build, and another remote -------------------------------------------------------------
   fs.writeFileSync(file("bad.md"), post("Bad", "x", "template: none.html\n"));

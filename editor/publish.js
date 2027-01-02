@@ -29,6 +29,52 @@ const draftAt = (path) => namedPages[path]?.draft;
 const waitAt = (path) => waits(namedPages[path]) ? 'Goes online ' + inShort(new Date(namedPages[path].publish_at)) : '';
 const nameOf = (path) => (namedPages[path] ?? app.site.docs.find((doc) => doc.path === path))?.title || path;
 
+/** How long a host may need to build the site before somebody should look there. */
+const PATIENCE = 15 * 60 * 1000;
+/** The text of a page on the site as redpen writes it for programs: empty when it is not there. Fails when the site does not let the editor read it. */
+const onSite = async (address) => {
+  const response = await fetch(address + 'index.md?' + Date.now(), { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(5000) });
+  return response.ok ? (await response.text()).trim() : '';
+};
+
+/** A page whose text shows that the site is built again, or null when none can. */
+async function whatToWatch(paths) {
+  const { live, at, docs } = app.site;
+  if (!live) return null;
+  const pages = [...new Set(paths)].map((path) => docs.find((doc) => doc.path === path)).filter((doc) => doc?.url?.endsWith('/') && !draftAt(doc.path)).slice(0, 3);
+  const texts = await Promise.all(pages.map((doc) => onSite(at + addressOf(doc))));
+  for (const [i, text] of texts.entries()) {
+    const address = live + addressOf(pages[i]);
+    // A host may leave the permission to read away from a page that is not there yet, so the home page is asked too.
+    const before = text && await onSite(address).catch(() => onSite(live + '/').then(() => ''));
+    // A new tag or date is not in that text, so it would show nothing.
+    if (text && before !== text) return { title: pages[i].title, address, text, before };
+  }
+  return null;
+}
+
+/** The page that the editor looks for on the site. A later Publish takes its place. */
+let watched = null;
+async function untilLive(seen) {
+  const alone = !watched, from = Date.now();
+  watched = seen;
+  const say = (...message) => {
+    watched = null;
+    const note = toast(message, null, true);
+    note.append(h('button', { onclick: () => note.remove() }, 'Close'));
+  };
+  const link = (words, href) => h('a', { href, target: '_blank', rel: 'noopener' }, words);
+  for (;;) {
+    await new Promise((done) => setTimeout(done, Date.now() - from < 60000 ? 5000 : 15000));
+    if (watched !== seen) return;
+    const now = await onSite(seen.address).catch(() => '');
+    if (watched !== seen) return;
+    // Another version of redpen, or a hook, may write the text in another way there.
+    if (now && (now === seen.text || alone && now !== seen.before)) return say('“' + seen.title + '” is live. ', link('See it', seen.address));
+    if (Date.now() - from > PATIENCE) return say('“' + seen.title + '” is still not on the site. Look at what the last build says where the site is published.');
+  }
+}
+
 /** The window that puts the site online. With a draft open, that one is published too. */
 async function publishDialog() {
   const dialog = $('dialog');
@@ -94,7 +140,9 @@ async function publishDialog() {
         if (!same(list, next)) return ended({ end: 'moved' });
         ({ token } = next);
       }
-      ended(await publishJob({ token }));
+      // What goes online is the text of now. Somebody may write on meanwhile.
+      const seen = whatToWatch([app.doc?.path, ...list.files.filter((one) => one.state !== 'gone').map((one) => one.path)]).catch(() => null);
+      ended(await publishJob({ token }), await seen);
     } catch (error) { stopped(error); }
   }
 
@@ -121,10 +169,11 @@ async function publishDialog() {
       h('div', { className: 'actions' }, go));
   }
 
-  function ended({ end, files, why, ...more }) {
+  function ended({ end, files, why, ...more }, seen) {
     if (end === 'online') {
       if (here()) dialog.close();
-      return toast('It is on its way. The site shows it as soon as it is built where it is published.');
+      if (seen) untilLive(seen);
+      return toast(seen ? 'It is on its way. The editor tells you when “' + seen.title + '” is on the site.' : 'It is on its way. The site shows it as soon as it is built where it is published.');
     }
     if (!here()) return toast(end === 'unsure' ? plainWords(why) : end === 'kept' || end === 'failed' ? 'Not online yet. ' + plainWords(why) : 'Choose Publish to see how it ended.');
     if (end === 'moved') return look(h('p', { role: 'alert' }, 'Something changed since you saw the list. This is the new one.'));

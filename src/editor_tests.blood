@@ -370,3 +370,9 @@ test "editor: a footnote is a piece of its paragraph, and its note a block" {
     assert value_json(edit_blocks_beside("B[^one]", ["one"], false, ts)).contains("data-rp-note")
     assert !value_json(edit_blocks("B[^one]", false, ts)).contains("data-rp-note")
 }
+
+test "editor: only the site itself may be asked whether a page is live" {
+    for (base, want) in [("https://example.com", "https://example.com"), ("https://example.com/docs/", "https://example.com"), ("http://127.0.0.1:8080", "http://127.0.0.1:8080"), ("", ""), ("example.com", ""), ("https://", ""), ("https://a.b; script-src *", ""), ("https://a.b *", ""), ("https://a.b\r\nX: y", ""), ("https://me@a.b", ""), ("https://a.b?x", ""), ("javascript:x//", "")] {
+        std.test.assert_eq(base, live_origin(base), want)
+    }
+}

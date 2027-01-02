@@ -263,6 +263,7 @@ From then on **Publish** is always in the top bar:
 - **Someone else was faster:** the editor brings their changes in, tells you which pages they are about, and lets you look before you publish again. If you both changed the same text, nothing goes online and your files stay as they were. Ask Claude to bring the changes together, or run `git pull`.
 - **No connection, or no permission:** your changes are committed, and the editor shows what Git said. **Try again** pushes them later.
 - **You can close the editor meanwhile.** Publishing goes on by itself.
+- **The editor tells you when the page is live.** *New in 0.41.* After **Put online** it looks at your site until the new text is there, and then gives you the link. After 15 minutes without it, it says so, and your host's last build tells why. This works when `base_url` is the real address of the site, with [Markdown copies](../reference/site-config.md) on, and when the host lets the editor read them, as GitHub Pages does. Otherwise you get the message that it is on its way.
 
 The editor never forces a push, changes earlier commits, or touches Git's settings. Git signs in the way it does in your terminal, but can't ask for a password, so `git push` has to work there without one. Git hooks of the repository run as usual, except for the commit that brings in the changes of others.
 
