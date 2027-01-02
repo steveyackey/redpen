@@ -342,6 +342,8 @@ function drawDetails() {
 let drawnFor;
 /** Whether the details are drawn again when the press on them ends. */
 let detailsWait = false;
+/** The details are still those of the same page when its file gets another name. */
+const detailsMoved = (from, to) => { if (drawnFor === from) drawnFor = to; };
 let stale = false;
 $('details').addEventListener('change', (event) => { if (stale) event.stopPropagation(); }, true);
 

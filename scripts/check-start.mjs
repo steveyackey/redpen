@@ -145,6 +145,23 @@ try {
   await soon("what is typed after a second click", () => files().includes("posts/clicked-twice.md"));
   await works();
 
+  // ---- Published in the details, while the file gets its name -----------------------------
+  await run('document.body.classList.remove("no-details"); return 1');
+  await slow("name", 500);
+  await start("Post");
+  await until("an empty page", inTitle);
+  await type("Two words");
+  await soon("the title of two words", () => title("posts/untitled.md") === "Two words");
+  const online = await run('const r = [...document.querySelectorAll("#details .segments button")].find((one) => one.textContent === "Published").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }');
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", ...online, button: "left", clickCount: 1 });
+  // In Safari a button that is pressed has no focus.
+  await run("document.activeElement.blur(); return 1");
+  await soon("the file has its name during the press", () => files().includes("posts/two-words.md"));
+  await sleep(400);
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...online, button: "left", clickCount: 1 });
+  await soon("the press publishes the new page", () => !/^draft: true$/m.test(read("posts/two-words.md")));
+  await works();
+
   // ---- A thought now, and its title later ----------------------------------------------
   await home();
   await start("Post");

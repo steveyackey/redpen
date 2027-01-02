@@ -188,6 +188,7 @@ const freshPages = {
         if (own) {
           fresh.path = own.path;
           Object.assign(doc, { path: own.path, hash: own.hash, url: done.url });
+          detailsMoved(path, own.path);
           if (this.doc === doc && this.mode === 'visual' && this.onFrame(path)) frame.contentWindow.history.replaceState(null, '', '/_redpen/edit/page?path=' + encodeURIComponent(own.path));
         }
         return { hash: doc.hash };

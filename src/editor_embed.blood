@@ -5537,6 +5537,8 @@ function drawDetails() {
 let drawnFor;
 /** Whether the details are drawn again when the press on them ends. */
 let detailsWait = false;
+/** The details are still those of the same page when its file gets another name. */
+const detailsMoved = (from, to) => { if (drawnFor === from) drawnFor = to; };
 let stale = false;
 $('details').addEventListener('change', (event) => { if (stale) event.stopPropagation(); }, true);
 
@@ -8902,6 +8904,7 @@ const freshPages = {
         if (own) {
           fresh.path = own.path;
           Object.assign(doc, { path: own.path, hash: own.hash, url: done.url });
+          detailsMoved(path, own.path);
           if (this.doc === doc && this.mode === 'visual' && this.onFrame(path)) frame.contentWindow.history.replaceState(null, '', '/_redpen/edit/page?path=' + encodeURIComponent(own.path));
         }
         return { hash: doc.hash };
@@ -9817,6 +9820,7 @@ const app = {
       this.address();
     } else if (own) {
       if (this.fresh?.isOpen()) this.fresh.path = own.path;
+      detailsMoved(this.doc.path, own.path);
       Object.assign(this.doc, { path: own.path, hash: own.hash });
     }
     return own;

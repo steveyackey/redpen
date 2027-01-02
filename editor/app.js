@@ -696,6 +696,7 @@ const app = {
       this.address();
     } else if (own) {
       if (this.fresh?.isOpen()) this.fresh.path = own.path;
+      detailsMoved(this.doc.path, own.path);
       Object.assign(this.doc, { path: own.path, hash: own.hash });
     }
     return own;
