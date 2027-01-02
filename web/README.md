@@ -26,7 +26,7 @@ To put it online, run the workflow "web editor" on `main`. It needs, once:
 1. A GitHub App with "Contents: read and write", expiring user tokens, no webhook, and the callback address
    `https://edit.use-redpen.dev/auth/callback`. Its name in addresses and its client ID go in `signin/wrangler.toml`.
 2. The secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` of this repository. The token may edit Workers
-   Scripts, and Workers Routes of `use-redpen.dev`.
+   Scripts, and Workers Routes of `use-redpen.dev`. `pages.yml` uses the same one for the docs, with Cloudflare Pages.
 3. After the first run, a client secret of the app as the secret `CLIENT_SECRET` of the Worker `redpen-editor` at
    Cloudflare (Settings, Variables and Secrets). It is needed nowhere else. Until then the editor says that it is missing.
 
