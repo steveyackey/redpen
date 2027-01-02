@@ -19,6 +19,7 @@ function h(tag, props = {}, ...children) {
 
 const ICONS = {
   plus: 'M8 3v10M3 8h10',
+  down: 'm4.5 6.5 3.5 3.5 3.5-3.5',
   more: 'M3.5 8v.01M8 8v.01M12.5 8v.01',
   grip: 'M6 4v.01M10 4v.01M6 8v.01M10 8v.01M6 12v.01M10 12v.01',
   sidebar: 'M2.5 3.5h11v9h-11zM6 3.5v9',
@@ -187,6 +188,10 @@ function menuKey(event) {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     menu.at = count ? (menu.at + (event.key === 'ArrowDown' ? 1 : count - 1)) % count : 0;
     markMenu();
+  } else if (event.key === 'Tab' && menu.takesFocus) {
+    // From a button, Tab goes on to the next one. While somebody writes, it takes what is suggested.
+    closeMenu();
+    return false;
   } else if ((event.key === 'Enter' || event.key === 'Tab') && count) {
     pickMenu(menu.at);
   } else if (event.key === 'Escape') {
@@ -340,8 +345,9 @@ function drawAll(panel, doc) {
   // A page that went online by itself has the date of that day.
   const timed = !!fields.draft && state === 'Published';
   const status = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Status' },
-    ...['Draft', kind === 'post' || state === 'Scheduled' ? 'Scheduled' : '', 'Published'].filter(Boolean).map((label) => h('button', { 'aria-pressed': String(state === label), onclick: () => {
+    ...['Draft', kind === 'post' || state === 'Scheduled' ? 'Scheduled' : '', 'Published'].filter(Boolean).map((label) => h('button', { 'aria-pressed': String(state === label), onclick: async () => {
       if (label === state) return;
+      if (label !== 'Draft' && !await app.readyForOthers()) return;
       if (label === 'Scheduled') app.schedule(firstTime()); else app.setDraft(label === 'Draft');
       drawDetails();
       if (label === 'Scheduled') $('details').querySelector('[data-field="publish_at"] input')?.focus();
@@ -912,58 +918,20 @@ function ask(title, content, action, submit, options = {}) {
   form.querySelector('input, textarea, select')?.focus();
 }
 
-/** Starts out with the kind and the section of the open page. */
-function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path === app.doc?.path)?.section ?? '') {
-  const hasDocs = app.site.docs.some((doc) => doc.kind === 'doc');
-  const hasPosts = app.site.docs.some((doc) => doc.kind === 'post');
-  if (kind === 'post' && !hasPosts && hasDocs) kind = 'doc';
-  // The docs are the same in all languages, so they start in the main one.
-  if (app.language && kind !== 'page') kind = 'post';
-  const title = h('input', { type: 'text', required: true, placeholder: 'What is it about?' });
-  const section = h('select', {}, h('option', { value: '' }, topLevel()), app.site.sections.filter((one) => one.slug).map((one) => h('option', { value: one.slug, selected: one.slug === folder }, one.title)));
-  const sections = labelled('Section', section);
-  const older = h('p', { className: 'muted' });
-  const place = () => {
-    const isDoc = kind === 'doc' || kind === 'section' || kind === 'api';
-    older.textContent = app.language ? 'It is only in ' + languageName(app.language) + '. A page that you want in several languages starts in ' + languageName('') + '.' : app.docs && isDoc ? 'It goes into the docs of version ' + app.docs + '.' : '';
-    older.hidden = !older.textContent;
-  };
-  const kinds = h('div', { className: 'segments wide', role: 'group', 'aria-label': 'Kind' }, [['post', 'Post'], ['page', 'Page'], ['doc', 'Doc'], ['section', 'Docs section'], ['api', 'API docs']].filter(([value]) => !app.language || value === 'post' || value === 'page').map(([value, label]) => h('button', { type: 'button', value, 'aria-pressed': String(value === kind), onclick: () => {
-    kind = value;
-    for (const button of kinds.children) button.setAttribute('aria-pressed', String(button.value === kind));
-    sections.hidden = kind !== 'doc';
-    about.hidden = kind !== 'section';
-    drawApi();
-    place();
-    (kind === 'api' ? spec : title).focus();
-  } }, label)));
-  sections.hidden = kind !== 'doc';
-  const about = h('p', { className: 'muted', hidden: kind !== 'section' }, 'It starts as a draft with a first page. Until you publish that page, the site takes the name of the section from its folder and puts it last.');
-  const spec = specInput();
-  const named = labelled('Title', title);
-  const chosen = labelled('OpenAPI file', spec);
-  const pages = h('p', { className: 'muted' }, 'Each endpoint in the file gets a page. They start as drafts, together with a first page for your introduction.');
-  // A field that is not shown must not keep the window from closing.
-  const drawApi = () => {
-    named.hidden = kind === 'api';
-    chosen.hidden = pages.hidden = kind !== 'api';
-    title.required = kind !== 'api';
-    spec.required = kind === 'api';
-  };
-  drawApi();
-  place();
-  ask('New page', [kinds, named, chosen, pages, sections, about, older], 'Create', async () => {
+/** What needs to be known before there is a page: the name of a section, which is a folder, or the file of an API. */
+function newDialog(kind) {
+  const isApi = kind === 'api';
+  const field = isApi ? specInput() : h('input', { type: 'text', placeholder: 'Getting started' });
+  field.required = true;
+  const older = app.docs ? h('p', { className: 'muted' }, 'It goes into the docs of version ' + app.docs + '.') : null;
+  ask(isApi ? 'New API docs' : 'New docs section', [labelled(isApi ? 'OpenAPI file' : 'Title', field), h('p', { className: 'muted' }, isApi
+    ? 'Each endpoint in the file gets a page. They start as drafts, together with a first page for your introduction.'
+    : 'It starts as a draft with a first page. Until you publish that page, the site takes the name of the section from its folder and puts it last.'), older].filter(Boolean), 'Create', async () => {
     try {
-      if (kind === 'api') {
-        const made = await api('new', { kind, name: spec.files[0].name, text: await textOf(spec.files[0]) });
-        await app.loadSite();
-        await app.open(made.path);
-        app.siteError(made.error);
-        return;
-      }
-      const made = await api('new', { kind, title: title.value, today: today(), section: kind === 'doc' ? section.value : '' });
+      const made = await api('new', isApi ? { kind, name: field.files[0].name, text: await textOf(field.files[0]) } : { kind, title: field.value, today: today(), section: '' });
       await app.loadSite();
       await app.open(made.path);
+      if (isApi) return void app.siteError(made.error);
     } catch (error) { return error.message; }
     return () => {
       if (!root) return;
@@ -971,7 +939,6 @@ function newDialog(kind = 'post', folder = app.site.docs.find((doc) => doc.path 
       enterBlock(blocksIn(root)[0]);
     };
   });
-  title.focus();
 }
 
 /** Rename, merge and remove labels on every page at once, and group tags into topics. */

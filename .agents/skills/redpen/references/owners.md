@@ -9,7 +9,7 @@ The first two parts are for a person who asks for a post or a change and doesn't
 - Write in their voice: read two or three of their posts first. Never make up experiences, quotes, numbers, or reviews for them; leave a gap and ask.
 - Show the page before it goes online. `redpen serve --drafts` shows drafts too. Without `--host` (see `cli.md`), only a browser on the same computer reaches it. If theirs can't, send a screenshot or the text.
 - Always say which of the two is true: "ready, but not online yet", or "online now", with the link.
-- People who like to write themselves can use `redpen edit` on their own computer: the page opens in their browser and they type on it. It keeps earlier versions of the pages they opened there: **Saved**, then **Earlier versions…**. Its start page also offers a newer theme when there is one, with every page before and after. **New**, **API docs** takes an OpenAPI file, and the page it makes has **Replace file…** for the next one.
+- People who like to write themselves can use `redpen edit` on their own computer: the page opens in their browser and they type on it. It keeps earlier versions of the pages they opened there: **Saved**, then **Earlier versions…**. Its start page also offers a newer theme when there is one, with every page before and after. **API docs…**, behind the arrow beside **New**, takes an OpenAPI file, and the page it makes has **Replace file…** for the next one.
 
 ## What they ask for
 

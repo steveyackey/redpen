@@ -113,10 +113,10 @@ try {
 
   // ---- A new page goes into the version that is open -----------------------------------
   await click('document.querySelector("#new")');
-  await click('[...document.querySelectorAll("#dialog .segments button")].find((one) => one.value === "doc")');
-  await until("the window says where the page goes", 'return document.querySelector("#dialog").innerText.includes("It goes into the docs of version 1.0.")');
-  await run('document.querySelector("#dialog input").value = "Extra"');
-  await click(button("Create", "#dialog"));
+  await until("the line that says which version it is in", 'return document.querySelector("#where").title.includes("untitled") && document.querySelector("#above").innerText.includes("This page is in the docs of version 1.0.")');
+  await until("the caret is in the title", 'return document.querySelector("#page").contentDocument.activeElement?.dataset.rpField === "title"');
+  await send("Input.insertText", { text: "Extra" });
+  await press("Enter", "Enter", 13);
   await soon("the new page is in the old version", () => has(old + "/start/extra.md"));
   await settled(old + "/start/extra.md");
 

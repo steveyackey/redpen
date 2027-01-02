@@ -41,6 +41,7 @@ async function request(action, options = {}) {
 const api = (action, body) => request(action, { method: 'POST', body: JSON.stringify(body) });
 
 const app = {
+  ...freshPages,
   site: null,
   doc: null,
   mode: 'visual',
@@ -324,11 +325,12 @@ const app = {
     const turn = ++this.turn;
     this.opening = true;
     if (innerWidth <= 760 && !stay) document.body.classList.add('no-sidebar');
-    let doc;
+    let doc, left = null;
     try {
       if (path !== this.doc?.path) await this.leave();
       while (changing) await changing;
       if (this.doc && this.dirty && !await this.save()) throw null;
+      if (path !== this.doc?.path) left = await this.leaveFresh();
       await this.followHeading();
       doc = await request('doc?path=' + encodeURIComponent(path));
     } catch (error) {
@@ -347,6 +349,7 @@ const app = {
     }
     try { await this.show(doc); } catch (error) { this.notice(error.message, h('button', { onclick: () => this.open(path, stay) }, 'Try again')); }
     if (turn === this.turn) this.opening = false;
+    if (this.doc?.path === path) await this.dropFresh(left);
   },
 
   /** List the version and the language that a file is in. Returns whether that is another one than before. */
@@ -381,6 +384,7 @@ const app = {
     await this.leave();
     if (this.doc && this.dirty && !await this.save()) return this.address();
     await this.followHeading();
+    const left = await this.leaveFresh();
     if (turn !== this.turn) return;
     this.forget();
     // An endpoint is no list, but it is in a version and a language like one.
@@ -402,6 +406,7 @@ const app = {
     drawTree();
     drawDetails();
     welcome();
+    await this.dropFresh(left);
   },
 
   /** Let go of the page. Nothing can be written to it from here on. */
@@ -480,7 +485,7 @@ const app = {
 
   titles() {
     const { title, description, summary } = this.doc.fields;
-    return { title: String(title ?? this.site.docs.find((doc) => doc.path === this.doc.path)?.title ?? ''), description: String(description ?? summary ?? '') };
+    return { title: String(title || (this.site.docs.find((doc) => doc.path === this.doc.path)?.title ?? '')), description: String(description ?? summary ?? '') };
   },
 
   drawMode() {
@@ -498,6 +503,7 @@ const app = {
     leaveNote();
     if (this.dirty && !await this.save()) return;
     await this.followHeading();
+    await this.nameFile();
     this.mode = mode;
     const doc = await request('doc?path=' + encodeURIComponent(this.doc.path));
     await this.show(doc);
@@ -680,7 +686,10 @@ const app = {
     if (own?.path.startsWith('.redpen-trash/')) {
       this.forget();
       this.address();
-    } else if (own) Object.assign(this.doc, { path: own.path, hash: own.hash });
+    } else if (own) {
+      if (this.fresh?.isOpen()) this.fresh.path = own.path;
+      Object.assign(this.doc, { path: own.path, hash: own.hash });
+    }
     return own;
   },
 
@@ -885,6 +894,7 @@ const app = {
       }
       if (this.doc === doc) { this.refreshPage(); this.drawChanges(); if (this.mode === 'visual') drawNotes(); }
       if (!fields.length && change.source === undefined) this.findBroken();
+      setTimeout(() => this.titleLeft());
       if (!this.heading && this.mode === 'visual' && !this.dirty) setTimeout(() => this.followHeading());
       return !this.dirty;
     } catch (error) {
@@ -1297,6 +1307,7 @@ function drawBar() {
   button.textContent = done ? 'Published' : 'Publish';
   button.setAttribute('aria-disabled', String(done));
   button.classList.toggle('over', false);
+  $('new').title = 'New ' + KINDS[kindOfNew()].toLowerCase();
   $('visual').parentElement.hidden = !doc;
   drawAbove();
 }
@@ -1885,6 +1896,7 @@ canvas.onChange = () => {
 };
 // A box that someone writes in stays, also when the page changes from outside.
 canvas.onSelect = () => { drawDetails(); if (!linking) hideTools(); };
+canvas.onTitleLeft = () => app.titleLeft();
 canvas.onTitle = (field, text) => {
   app.set(field, text || null);
   const input = [...$('details').querySelectorAll('label.field')].find((label) => label.firstChild.textContent === words(field))?.querySelector('input, textarea');
@@ -1997,7 +2009,8 @@ $('undo').onclick = undoLatest;
 $('redo').onclick = redoLatest;
 $('visual').onclick = () => app.setMode('visual');
 $('markdown').onclick = () => app.setMode('markdown');
-$('publish').onclick = () => {
+$('publish').onclick = async () => {
+  if (stateOf(app.doc?.fields ?? {}) === 'Draft' && !await app.readyForOthers()) return;
   if (online.on) return publishDialog();
   if (app.published) return;
   app.setDraft(false);
@@ -2008,7 +2021,9 @@ $('publish').onclick = () => {
 $('skip').onclick = () => { ($('welcome').hidden ? app.mode === 'visual' ? frame : $('source') : $('welcome').querySelector('input, button')).focus(); };
 $('replace').onclick = () => replaceDialog($('filter').value.trim());
 $('as-list').onclick = () => { location.hash = listLink({ show: 'All pages', q: $('filter').value.trim() }); };
-$('new').onclick = () => newDialog(app.doc?.kind ?? { Pages: 'page', Docs: 'doc' }[app.listing?.show]);
+$('new').onclick = () => startPage();
+$('new-kind').append(icon('down'));
+$('new-kind').onclick = () => newMenu();
 $('labels').onclick = () => labelsDialog();
 $('trash').onclick = () => trashDialog();
 $('broken').onclick = () => brokenDialog();
@@ -2056,7 +2071,7 @@ $('add-block').onclick = () => {
   placeCaret(p);
   page.execCommand('insertText', false, '/');
 };
-$('source').onchange = () => app.sourceLeft();
+$('source').onchange = () => { app.sourceLeft(); setTimeout(() => app.titleLeft()); };
 $('source').oninput = () => { app.change(); $('visual').disabled = false; };
 let leavingSource = false;
 $('source').onkeydown = (event) => {
@@ -2084,7 +2099,8 @@ $('status').onclick = () => openMenu([
 addEventListener('hashchange', () => {
   const listing = listingAt(location.hash) ?? endpointAt(location.hash);
   if (listing) { if (innerWidth <= 760) document.body.classList.add('no-sidebar'); return void app.close(listing); }
-  const path = addressed();
+  // A page that was left empty is no longer there.
+  const path = app.gone.has(addressed()) ? '' : addressed();
   if (!path) { if (app.doc || app.opening || app.listing || app.endpoint) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
 });
 addEventListener('resize', () => { hideTools(); placeHandle(); });

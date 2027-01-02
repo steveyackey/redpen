@@ -86,7 +86,7 @@ With `page_script` or `playground`, this is a button that copies. Without them, 
 
 ## In the visual editor
 
-In [`redpen edit`](editor.md), choose **New**, then **API docs**, and pick the file. redpen keeps a copy of it next to the new page, such as `content/docs/api/openapi.yaml`. Everything starts as a draft: publish the page, and its endpoints are online with it.
+In [`redpen edit`](editor.md), choose **API docs…** behind the arrow beside **New**, and pick the file. redpen keeps a copy of it next to the new page, such as `content/docs/api/openapi.yaml`. Everything starts as a draft: publish the page, and its endpoints are online with it.
 
 - **A newer file:** open the page and choose **Replace file…** in the side panel. Before anything changes, you see which endpoints are new, changed, and gone, and which of your pages link to those that are gone. **Undo** brings the old file back.
 - **Try it** has a switch there, and each language of the examples a box to tick.
