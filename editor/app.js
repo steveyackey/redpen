@@ -1370,12 +1370,13 @@ const key = (keys) => mac ? keys.replace('Mod+', '⌘').replace('Alt+', '⌥').r
 /** The same as a hint in a menu. Phones have no such keys. */
 const hintKey = (keys) => matchMedia('(max-width: 760px), (pointer: coarse)').matches ? '' : key(keys);
 
-function hideTools() { $('tools').hidden = true; }
+function hideTools() { $('tools').hidden = true; dockTools(); }
 
 function placeTools(box, content, alongLeft = false) {
   const tools = $('tools');
   tools.replaceChildren(...content.filter(Boolean));
   tools.hidden = false;
+  if (onPhone()) return dockTools();
   const { width, height } = tools.getBoundingClientRect();
   const area = $('canvas').getBoundingClientRect();
   const above = box.top - height - 8;
@@ -1391,11 +1392,13 @@ let pointerDown = false;
 let linking = false;
 
 function drawTools() {
-  if (linking || pointerDown || menu) return;
+  if (linking || pointerDown || menu && !onPhone()) return;
   const range = root?.isConnected && !frame.hidden && caretRange();
+  if (picked && onPhone() && !page.activeElement?.dataset.rpField) return drawPhoneTools(blockAt(picked), false);
   if (!range || picked) return hideTools();
   const element = elementAt(range.startContainer);
   const block = blockAt(element);
+  if (block && onPhone()) return drawPhoneTools(block, !element.closest('pre'));
   if (!block || element.closest('pre')) return hideTools();
   const link = element.closest('a[href]');
   const cell = element.closest('td, th');
@@ -1467,7 +1470,7 @@ function editLink() {
     if (!input.value.trim()) return closeMenu(true);
     const address = /^([a-z]+:|\/|#|\.)/i.test(input.value);
     const found = address ? [] : findPages(input.value, (doc) => doc.url && doc.path !== app.doc.path).slice(0, 7);
-    return openMenu(found.map((doc) => ({ label: doc.title, hint: placeOf(doc) + (waits(doc) ? ' · Scheduled' : doc.draft ? ' · Draft' : ''), run: () => finish(linkTo(doc)) })), $('tools').getBoundingClientRect(), { empty: 'Press Enter to use this address', full: true });
+    return openMenu(found.map((doc) => ({ label: doc.title, hint: placeOf(doc) + (waits(doc) ? ' · Scheduled' : doc.draft ? ' · Draft' : ''), run: () => finish(linkTo(doc)) })), $('tools').getBoundingClientRect(), { empty: 'Press Enter to use this address', full: true, low: true });
   };
   input.addEventListener('input', suggest);
   input.addEventListener('keydown', (event) => {
@@ -1742,6 +1745,7 @@ canvas.onSlash = (block, range) => {
   const slash = textBefore(block, range).length;
   openMenu(insertItems(), inWindow({ left: shown.left, right: shown.left, top: shown.top, bottom: shown.bottom, width: 0, height: shown.height }), {
     slash: block,
+    low: true,
     typed: () => {
       const now = caretRange();
       if (!now || blockAt(now.startContainer) !== block) return null;
@@ -1798,13 +1802,16 @@ function placeHandle() {
 function blockMenu(block) {
   const turns = block.matches(TURNABLE) ? [['p', 'Text'], ['h2', 'Heading'], ['h3', 'Smaller heading'], ['ul', 'Bulleted list'], ['ol', 'Numbered list'], ['todo', 'Checklist'], ['quote', 'Quote'], ['code', 'Code']]
     .map(([kind, label]) => ({ label, group: 'Turn into', run: () => turnInto(block, kind) })) : [];
+  const more = phoneActions();
+  const group = more.length ? 'Block' : undefined;
   openMenu([
-    { label: 'Edit as Markdown', hint: '', run: () => editMarkdown(block) },
-    { label: 'Duplicate', hint: hintKey('Mod+D'), run: () => duplicateBlock(block) },
-    { label: 'Move up', hint: hintKey('Alt+Shift+↑'), run: () => moveBlock(block, -1) }, { label: 'Move down', hint: hintKey('Alt+Shift+↓'), run: () => moveBlock(block, 1) },
-    { label: 'Delete', danger: true, run: () => removeBlock(block) },
+    ...more,
+    { label: 'Edit as Markdown', group, hint: '', run: () => editMarkdown(block) },
+    { label: 'Duplicate', group, hint: hintKey('Mod+D'), run: () => duplicateBlock(block) },
+    { label: 'Move up', group, hint: hintKey('Alt+Shift+↑'), run: () => moveBlock(block, -1) }, { label: 'Move down', group, hint: hintKey('Alt+Shift+↓'), run: () => moveBlock(block, 1) },
+    { label: 'Delete', group, danger: true, run: () => removeBlock(block) },
     ...turns,
-  ], $('grip').getBoundingClientRect());
+  ], $('grip').getBoundingClientRect(), { low: true });
 }
 
 function editMarkdown(block) {
@@ -2067,14 +2074,25 @@ $('tree').addEventListener('focusin', (event) => { if (event.target.matches('a, 
 new ResizeObserver(() => document.body.style.setProperty('--foot', ($('selection').offsetHeight || document.querySelector('#sidebar > footer').offsetHeight) + 'px')).observe($('tree'));
 $('grip').onpointerdown = startDrag;
 $('grip').onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); blockMenu(handled); } };
-$('add-block').onclick = () => {
-  const p = isEmpty(handled) ? handled : emptyParagraph();
-  if (p !== handled) handled.after(p);
+/** Start a block below `block`, or in it when it is empty, and ask which kind. */
+function addBelow(block) {
+  // A second press takes the first one back.
+  if (menu?.slash) {
+    const asked = menu.slash;
+    closeMenu();
+    if (asked.textContent !== '/') return;
+    asked.replaceChildren(page.createElement('br'));
+    placeCaret(asked);
+    return changed();
+  }
+  const p = isEmpty(block) ? block : emptyParagraph();
+  if (p !== block) block.after(p);
   frame.contentWindow.focus();
   pick(null);
   placeCaret(p);
   page.execCommand('insertText', false, '/');
-};
+}
+$('add-block').onclick = () => addBelow(handled);
 $('source').onchange = () => { app.sourceLeft(); setTimeout(() => app.titleLeft()); };
 $('source').oninput = () => { app.change(); $('visual').disabled = false; };
 let leavingSource = false;
@@ -2087,7 +2105,8 @@ $('source').onkeydown = (event) => {
   event.preventDefault();
   document.execCommand('insertText', false, '  ');
 };
-$('status').onclick = () => openMenu([
+const barMenu = ({ currentTarget }) => openMenu([
+  ...(app.doc && !$('visual').checkVisibility() ? [app.mode === 'visual' ? { label: 'Edit as Markdown', run: () => app.setMode('markdown') } : { label: 'Edit on the page', run: () => app.setMode('visual') }] : []),
   // Narrow windows have no room for the buttons.
   ...[['undo', undoLatest], ['redo', redoLatest]].filter(([id]) => !$(id).hidden && !$(id).disabled && !$(id).checkVisibility()).map(([id, run]) => ({ label: $(id).title, run })),
   ...(!$('view').hidden && !$('view').checkVisibility() ? [{ label: 'View the page', run: () => window.open($('view').href, '_blank') }] : []),
@@ -2099,7 +2118,9 @@ $('status').onclick = () => openMenu([
     if (app.autosave && app.dirty) app.save(); else app.status();
   } },
   { label: 'Editor colors…', run: () => colorsDialog() },
-], $('status').getBoundingClientRect());
+], currentTarget.getBoundingClientRect());
+for (const id of ['status', 'more']) $(id).onclick = barMenu;
+$('more').append(icon('more'));
 addEventListener('hashchange', () => {
   const listing = listingAt(location.hash) ?? endpointAt(location.hash);
   if (listing) { if (innerWidth <= 760) document.body.classList.add('no-sidebar'); return void app.close(listing); }
@@ -2107,7 +2128,7 @@ addEventListener('hashchange', () => {
   const path = app.gone.has(addressed()) && !app.site.docs.some((doc) => doc.path === addressed()) ? '' : addressed();
   if (!path) { if (app.doc || app.opening || app.listing || app.endpoint) app.close(); } else if (path !== app.doc?.path || app.opening) app.open(path);
 });
-addEventListener('resize', () => { hideTools(); placeHandle(); });
+addEventListener('resize', () => { fitKeyboard(); if (!onPhone()) hideTools(); placeHandle(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && app.autosave) app.headingLeft();
   if (document.hidden) stopListening(); else listenOutside();

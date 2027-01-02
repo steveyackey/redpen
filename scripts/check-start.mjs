@@ -276,7 +276,7 @@ try {
   await sleep(400);
   await type(" idea");
   await until("what was typed is not lost", 'return document.querySelector("#toasts").textContent.includes("You typed: My great idea")');
-  expect("no page was made", files().filter((file) => /untitled|great/.test(file)), []);
+  await soon("no page was made", () => !files().some((file) => /untitled|great/.test(file)));
   await works();
 
   // ---- On a phone ----------------------------------------------------------------------

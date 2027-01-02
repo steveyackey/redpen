@@ -26,6 +26,8 @@ const canvas = {
 
 const PAGE_STYLE = `
   [data-rp-root] { outline: none; min-height: 40vh; caret-color: #d3202f; }
+  /* Above the keyboard of a phone there is no room for a header that stays. */
+  @media (max-height: 26rem) { body > header { position: static !important; } }
   [data-rp-root] [contenteditable] { outline: none; }
   [data-rp-title] { outline: none; caret-color: #d3202f; }
   [data-rp-title]:empty::before { content: attr(data-rp-title); opacity: .4; }
