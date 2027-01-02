@@ -16,6 +16,9 @@ on:
       - scripts/build-web-signin.sh
       - scripts/check-web-editor.mjs
       - scripts/browser.mjs
+      - scripts/design-audit.js
+      - site/static/pen.svg
+      - site/static/favicon.svg
       - .github/workflows/web-editor.yml
       - package.blood
       - flake.lock

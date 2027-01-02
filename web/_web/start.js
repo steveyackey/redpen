@@ -31,8 +31,8 @@ const ask = async (action, body) => {
 
 /** The repository that is chosen in the list, or typed where there is none. */
 const chosen = () => ($('#typed input') ?? list.querySelector(':checked'))?.value ?? '';
-/** What there is to open: the site of before, or a list. */
-const layout = () => { $('#sites').hidden = old.hidden && form.hidden; };
+/** What there is to open: the site of before, or a list, or nothing yet. */
+const layout = () => { $('#sites').hidden = old.hidden && form.hidden && $('#again').hidden; };
 
 /** The site that is open in this browser already. */
 let place = { open: false };
@@ -49,15 +49,21 @@ async function showOld() {
   state.classList.toggle('waits', !!place.changes);
   // Not under the hands of somebody who began to type.
   if (!form.matches(':focus-within') && !asked.has('repo') && $('#typed input')?.value === '') for (const name of ['repo', 'branch', 'dir']) form.elements[name].value = place[name];
-  const close = old.querySelector('button'), keep = $('#keep');
-  let sure = !place.changes;
-  const show = (asks) => { close.textContent = asks ? 'Really delete what is not published' : place.changes ? 'Give the changes up…' : 'Close it'; close.classList.toggle('sure', asks); keep.hidden = !asks; };
-  show(false);
-  keep.onclick = () => { sure = false; show(false); close.focus(); };
-  close.onclick = async () => {
-    if (!sure) { sure = true; show(true); return; }
-    try { await ask('close', { seen: place.seen }); await showOld(); } catch (error) { await showOld(); failed(error); }
+  const close = $('#close'), keep = $('#keep'), really = $('#really');
+  const asks = (is) => { close.hidden = is; keep.hidden = really.hidden = !is; };
+  const give = async () => { try { await ask('close', { seen: place.seen }); await showOld(); } catch (error) { await showOld(); failed(error); } };
+  close.textContent = place.changes ? 'Give the changes up…' : 'Close it';
+  asks(false);
+  close.onclick = () => {
+    if (!place.changes) return give();
+    asks(true);
+    // Who clicks twice, or holds a key, has not read the question.
+    really.disabled = true;
+    setTimeout(() => { really.disabled = false; }, 700);
+    keep.focus();
   };
+  keep.onclick = () => { asks(false); close.focus(); };
+  really.onclick = give;
 }
 const oldShown = showOld().catch(failed);
 
@@ -74,7 +80,7 @@ function choose() {
 function filter() {
   const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
   let some = false;
-  for (const row of list.children) { const fits = words.every((word) => row.dataset.name.includes(word)); some ||= fits; row.hidden = !fits && !row.querySelector(':checked'); }
+  for (const row of list.children) { const fits = words.every((word) => row.dataset.name.includes(word)); row.classList.toggle('fits', fits); some ||= fits; row.hidden = !fits && !row.querySelector(':checked'); }
   list.hidden = ![...list.children].some((row) => !row.hidden);
   $('#none').hidden = some;
   if (!some) $('#none').textContent = list.children.length ? `No repository has “${find.value.trim()}” in its name.` : 'None yet. Choose at GitHub which repositories redpen can open, and come back.';
@@ -84,16 +90,19 @@ find.onkeydown = (event) => {
   if (event.key !== 'Enter') return;
   // Enter takes the first one, and doesn’t open what was chosen before.
   event.preventDefault();
-  list.querySelector('li:not([hidden]) input[name=repo]:not(:checked)')?.click();
-  list.querySelector(':checked')?.focus();
+  const first = list.querySelector('.fits [name=repo]');
+  if (!first?.checked) first?.click();
+  first?.focus();
 };
 
 let listed = '';
+/** The repository that the address asked for, until it is there or another one is chosen. */
+let pending = asked.get('repo') ?? '';
 function showList(sites) {
   // Who comes back to this page finds it as it was.
   const now = JSON.stringify(sites);
   if (now === listed) return;
-  const first = !listed, wanted = (first ? asked.get('repo') : chosen()) || '', had = list.contains(document.activeElement);
+  const wanted = pending || chosen(), at = list.contains(document.activeElement) ? document.activeElement : null, caret = at?.type === 'text' ? [at.selectionStart, at.selectionEnd] : null;
   listed = now;
   $('#typed')?.remove();
   form.append($('#open'));
@@ -107,56 +116,67 @@ function showList(sites) {
   }));
   const take = sites.some((one) => one.name === wanted) ? wanted : sites.length === 1 && !place.open ? sites[0].name : '';
   // The branch and the folder are those of another site.
-  if (wanted ? take !== wanted : place.open) forget();
+  if (take && take === pending) { for (const name of ['branch', 'dir']) form.elements[name].value = asked.get(name) ?? ''; pending = ''; } else if (wanted ? take !== wanted : place.open) forget();
   const radio = [...list.querySelectorAll('[name=repo]')].find((one) => one.value === take);
-  if (radio) { radio.checked = true; if (had) radio.focus(); }
+  if (radio) radio.checked = true;
   find.hidden = sites.length < 7;
+  if (find.hidden) find.value = '';
   choose(); filter();
-  return wanted;
+  // Who writes in a field goes on there.
+  if (caret) { at.focus(); at.setSelectionRange(...caret); } else if (at) (at.name === 'repo' ? radio : at)?.focus();
 }
 const forget = () => { form.elements.branch.value = form.elements.dir.value = ''; };
 list.onchange = (event) => {
   if (event.target.name !== 'repo') return;
+  pending = '';
   forget();
   if (place.open && chosen() === place.repo) for (const name of ['branch', 'dir']) form.elements[name].value = place[name];
   choose(); filter(); say('');
 };
 
+let told = '';
+/** What the account has to say, only when it is new: it is asked again whenever somebody comes back to this page. */
+const tell = (text) => { if (text !== told) say(told = text, true); };
 /** Sign in, or choose a repository. Where the editor runs without its sign-in, a token is pasted. */
 async function showAccount() {
   const { signin, signed, install, repositories, person, why } = await ask('account', { api });
+  // A site opens meanwhile, and this page ends.
+  if (button.disabled) return;
   $('#wait').hidden = true;
   $('#in').hidden = !signin || signed;
   $('#signed').hidden = !signed;
   $('#token').hidden = signin;
   form.hidden = signin && !repositories;
-  layout();
   $('#more').hidden = !signed;
   $('#again').hidden = !signed || !!repositories;
-  say(why ?? '', true);
+  layout();
+  $('#who').replaceChildren();
   if (person) {
     const picture = h('img', { alt: '', width: 28, height: 28 });
     picture.onerror = () => picture.remove();
     if (person.picture) picture.src = person.picture;
     $('#who').replaceChildren(...person.picture ? [picture] : [], h('span', {}, person.name));
   }
-  if (!repositories) return;
+  if (!repositories) { tell(why ?? ''); return; }
   $('#more').href = install;
-  const wanted = showList(repositories.sites);
+  showList(repositories.sites);
   // What the address asked for is not left out without a word.
-  say([repositories.why, asked.get('repo') === wanted && wanted && chosen() !== wanted && `redpen can’t open ${wanted}. Choose it at GitHub with the link above, or sign in as somebody who may change it.`].filter(Boolean).join(' '), true);
+  tell([repositories.why, pending && `redpen can’t open ${pending}. Choose it at GitHub with the link above, or sign in as somebody who may change it.`].filter(Boolean).map((one) => /[.!?]$/.test(one) ? one : one + '.').join(' '));
 }
 /** A Publish ends as the person who began it, so signing out waits for it. */
 const leave = async (then) => { say($('#signed').hidden ? 'Going to GitHub…' : 'Signing out. What is going online now comes first…'); try { await ask('out', {}); then(); } catch (error) { failed(error); } };
 $('#in button').onclick = () => leave(() => { sessionStorage.setItem('asked', asked); location.href = '/auth/start'; });
 $('#out').onclick = () => leave(() => { location.href = '/_web/'; });
-const accountShown = () => showAccount().catch((error) => { $('#wait').hidden = true; failed(error); $('#again').hidden = false; });
+const accountShown = () => showAccount().catch((error) => { if (button.disabled) return; $('#wait').hidden = true; $('#again').hidden = false; layout(); tell(error.message); });
 $('#again').onclick = accountShown;
 // Somebody may come back from GitHub with another repository.
 oldShown.then(accountShown).then(() => {
   if (ENDS[end]) say(ENDS[end], true);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#signed').hidden && !button.disabled) accountShown(); });
 });
+
+// Safari brings a page back as it was left, here in the middle of opening a site.
+addEventListener('pageshow', ({ persisted }) => { if (persisted) location.reload(); });
 
 /** While a site opens, nothing else can be chosen. */
 const busy = (is) => { button.disabled = form.inert = is; bar.hidden = !is; bar.removeAttribute('value'); button.textContent = is ? 'Opening…' : 'Open'; };

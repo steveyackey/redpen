@@ -544,7 +544,11 @@ try {
   await page.getByText("that are not published yet").waitFor();
   await page.goto(home + "/_web/");
   await page.getByText("2 files are not published yet.").waitFor();
-  await page.click("#old button"); await page.click("#old button");
+  // Who clicks twice has not read the question.
+  await page.dblclick("#close"); await sleep(1000);
+  expect("a double click gives nothing up", [await page.locator("#old .state").textContent(), (await ask("publish", {})).result.files.length], ["2 files are not published yet.", 1]);
+  if (await page.locator("#close").isVisible()) await page.click("#close");
+  await page.click("#keep"); await page.click("#close"); await page.click("#really");
   await page.locator("#old").waitFor({ state: "hidden" });
   await sign("good"); await page.waitForURL("**/_redpen/edit*");
   await page.locator("#branch + select option", { hasText: "new-look" }).waitFor({ state: "attached" });
@@ -633,7 +637,7 @@ try {
     visitor = "me"; await enter();
     await page.locator("#list").waitFor();
     await shot("signed-in");
-    expect("an organization that closed itself to redpen is named, and hides nothing else", await page.locator("[role=status]").textContent(), "GitHub does not show what closed has: This installation has been suspended");
+    expect("an organization that closed itself to redpen is named, and hides nothing else", await page.locator("[role=status]").textContent(), "GitHub does not show what closed has: This installation has been suspended.");
     expect("then a list of what may be changed, with what the address asked for", [await listed(), await page.inputValue("#list :checked"), await page.inputValue("[name=dir]"), await visible("#token"), await page.locator("#more").getAttribute("href"), new URL(page.url()).search.includes("signin")], [["me/site", "me/another"], "me/site", "site", false, "https://github.com/apps/redpen-test/installations/new", false]);
     expect("who is signed in is shown", await page.locator("#who").textContent(), "me");
 
@@ -643,6 +647,13 @@ try {
     await page.locator("#find").waitFor();
     expect("what was chosen stays while the list grows", [(await listed()).length, await page.inputValue("#list :checked"), await page.inputValue("[name=dir]")], [10, "me/site", "site"]);
     const shown = () => page.locator("#list li:visible b").allTextContents();
+    // Somebody pushes, or adds a repository, while this person writes.
+    await page.evaluate(() => { document.querySelector("details").open = true; }); await page.fill("[name=branch]", "new-");
+    letIn.me.push("me/more"); await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.locator("#list [value='me/more']").waitFor(); await page.keyboard.type("look");
+    expect("who writes goes on while the list changes", await page.inputValue("[name=branch]"), "new-look");
+    await page.fill("#find", "me/site"); await page.press("#find", "Enter");
+    expect("Enter keeps the chosen one when it fits", [await page.inputValue("#list :checked"), await page.inputValue("[name=branch]")], ["me/site", "new-look"]);
     await page.fill("#find", "team 5");
     expect("the words of a search may be anywhere, and the chosen one stays", await shown(), ["site", "website-number-5"]);
     await page.press("#find", "Enter");
@@ -765,6 +776,16 @@ try {
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await page.locator("#list li").waitFor();
     expect("and a repository that they add on GitHub", await listed(), ["you/first"]);
+    await page.goto(`${home}/_web/?api=${encodeURIComponent(api)}&repo=you%2Fsecond&dir=docs`);
+    const cannot = page.getByText("redpen can’t open you/second."), again = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await cannot.waitFor(); await again(); await sleep(300);
+    expect("what the address asked for is still missing after coming back", await cannot.count(), 1);
+    letIn.you.push("you/second"); await again(); await page.locator("#list [value='you/second']").waitFor();
+    expect("and chosen once it is there, with its folder", [await page.inputValue("#list :checked"), await page.inputValue("[name=dir]"), await cannot.count()], ["you/second", "docs", 0]);
+    expect("the name is that of this person", await page.locator("#who").textContent(), "you");
+    trap = { on: /^GET .user$/, refuse: [403, { message: "Not now" }] };
+    await again(); await page.getByText("GitHub does not say who you are: Not now.").waitFor();
+    expect("and nobody's when GitHub doesn't say it", [await page.locator("#who").textContent(), (await listed()).length], ["", 2]);
   }
   if (process.env.SIGNIN) {
     for (const name of ["CLIENT_SECRET", "CLIENT_ID"]) {

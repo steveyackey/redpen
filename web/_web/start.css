@@ -42,8 +42,9 @@ button:hover { background: var(--hover); }
 .primary:hover { background: var(--press); }
 .quiet { border-color: transparent; background: none; color: var(--muted); }
 .quiet:hover { color: var(--text); }
-.quiet.sure, .quiet.sure:hover { border-color: currentColor; color: var(--red); }
+.danger { border-color: currentColor; color: var(--red); }
 button:disabled { cursor: default; }
+.danger:disabled { opacity: .5; }
 input:not([type="radio"]) { display: block; width: 100%; min-height: var(--control); padding: .25rem .75rem; border: 1px solid var(--field); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
 ::placeholder { color: var(--muted); opacity: 1; }
 label { display: block; font-size: var(--t-s); font-weight: 600; }

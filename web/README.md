@@ -1,6 +1,6 @@
 # The editor in a browser, without `redpen edit`
 
-In development: it is not online, and no release has it. redpen's own code as WebAssembly (`src/web_editor.blood`) answers
+In development, at https://edit.use-redpen.dev. No release has it. redpen's own code as WebAssembly (`src/web_editor.blood`) answers
 what `redpen edit` answers, and GitHub's API takes the place of Git. `docs/architecture.md` says how it holds together.
 
 To try it on your own computer, in the Nix dev shell:
