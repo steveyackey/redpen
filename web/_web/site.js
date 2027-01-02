@@ -44,6 +44,11 @@ async function nameOf(bytes) {
 const isTrash = (path) => path.startsWith(TRASH);
 /** When the files of these changes were written. An older editor didn't store it. */
 const timesOf = (changes) => [...changes].filter(([, { bytes, at }]) => bytes && at).map(([path, { at }]) => [path, at]);
+/** Keep with the site when pages were written that are no change any more, so that the lists keep their order. */
+function noteTimes(place, times) {
+  const all = [...Object.entries(place.written ?? {}), ...times].filter(([path]) => path.endsWith('.md') && place.files.has(path));
+  place.written = Object.fromEntries(all.sort(([, a], [, b]) => a - b).slice(-1000));
+}
 const entryOf = (bytes) => ({ bytes, stamp: crypto.randomUUID(), at: Date.now() });
 let compiled = null;
 
@@ -331,8 +336,7 @@ export class Site {
     for (const entry of [...this.changes.values()]) if (entry.bytes) ids.set(entry, await nameOf(entry.bytes));
     const place = this.place = { ...this.place, ...next, sent: undefined };
     const done = [...this.changes].filter(([path, entry]) => entry.bytes ? !isTrash(path) && ids.has(entry) && ids.get(entry) === place.files.get(path)?.sha : !place.files.has(path));
-    // What was written last stays first on the start page, which shows no more than this.
-    place.written = Object.fromEntries([...Object.entries(place.written ?? {}).filter(([path]) => place.files.has(path)), ...timesOf(done)].sort(([, a], [, b]) => a - b).slice(-50));
+    noteTimes(place, timesOf(done));
     for (const [path] of done) this.changes.delete(path);
     await this.stored((changes) => ({ put: [['place', place], ...pairs], gone: done.filter(([path, { stamp }]) => changes.get(path)?.stamp === stamp).map(([path]) => 'change:' + path) }));
   }
@@ -373,6 +377,8 @@ export class Site {
       if (this.turn !== turn) continue;
       this.turn++;
       this.place = { ...place, head, ...next, sent: undefined };
+      // One that is the same on both sides was written here, and the answer about it got lost.
+      noteTimes(this.place, [...result].filter(([path, bytes]) => bytes && ids.get(path) === next.files.get(path)?.sha).map(([path, bytes]) => { const mine = this.changes.get(path); return [path, mine?.at && mine.bytes && same(mine.bytes, bytes) ? mine.at : Date.now()]; }));
       for (const [path, bytes] of result) {
         this.set(path, bytes);
         const link = next.files.get(path)?.mode === '120000';

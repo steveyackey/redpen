@@ -571,6 +571,12 @@ try {
     await everything(); expect("and after a Publish", await begun(), last);
     await cdp.send("ServiceWorker.stopAllWorkers");
     expect("and when it is stopped then", await begun(), last);
+    // Somebody else writes in one of them, which comes in with the next Publish.
+    theirs(made[0], (text) => text + "\nAnd theirs.\n"); await save(file, (text) => text + "\nBrings it in.\n"); await everything(); await everything();
+    const joined = [0, 2, 1].map((i) => `${made[i]}: Begins as ${["Zulu", "Alpha", "Middle"][i]}.`);
+    expect("what somebody else wrote last is first", await begun(), joined);
+    await cdp.send("ServiceWorker.stopAllWorkers");
+    expect("and stays so", await begun(), joined);
     for (const path of made) await ask("trash", { path });
   }
   await everything();
