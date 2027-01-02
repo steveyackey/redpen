@@ -224,7 +224,7 @@ const host = http.createServer(async (req, res) => {
   const name = path.join(app, new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html"));
   if (!fs.existsSync(name)) { res.writeHead(404); return res.end(); }
   const type = TYPES[path.extname(name)] ?? "text/plain";
-  res.writeHead(200, { ...sure, "Content-Type": type }); res.end(added(name.endsWith("/sw.js") ? fs.readFileSync(name, "utf8").replace(/^const BUILD = .*/m, (line) => served ? `const BUILD = '${served}';` : line).replace(served === "kept" ? "await caches.delete(name)" : /$^/, "0") : fs.readFileSync(name), type));
+  res.writeHead(200, { ...sure, "Content-Type": type }); res.end(added(served === "mixed" && name.endsWith("/redpen.wasm") ? Buffer.concat([fs.readFileSync(name), Buffer.from([0])]) : name.endsWith("/sw.js") ? fs.readFileSync(name, "utf8").replace(/^const BUILD = .*/m, (line) => served ? `const BUILD = '${served}';` : line).replace(served === "kept" ? "await caches.delete(name)" : /$^/, "0") : fs.readFileSync(name), type));
 });
 const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", () => done("http://127.0.0.1:" + server.address().port)));
 const api = await listen(github), home = await listen(host);
@@ -601,7 +601,7 @@ try {
     await page.waitForFunction(() => document.querySelector("#branch + select")?.selectedOptions[0].textContent === "main" && !document.querySelector("#branch + select").disabled);
   });
   const p = canvas().locator("[contenteditable] p, p[contenteditable]").first(); await p.click(); await page.keyboard.type("Wrong place. ");
-  await page.getByText("Another site or branch was opened in this browser").first().waitFor();
+  await page.getByText("Another site or branch, or a newer editor, was opened in this browser").first().waitFor();
   expect("a page of another branch says so, and writes nothing", [(await page.locator("button", { hasText: "Keep mine" }).count()), await tab(async () => { await page.goto(home + "/_redpen/edit"); return (await publish()).files; })], [0, []]);
   await sign(""); await page.waitForURL("**/_redpen/edit*", { waitUntil: "commit" });
   expect("opening a site again keeps its token", (await publish()).end, "listed");
@@ -678,7 +678,7 @@ try {
 
   // A newer editor. The browser would show the older one until all tabs are closed, and then once more.
   await view.close();
-  const inUse = () => page.evaluate(() => caches.keys()), waits = () => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting), until = async (name) => { for (let i = 0; i < 100 && String(await inUse().catch(() => "")) !== "redpen-" + name; i++) await sleep(100); await page.waitForLoadState(); return inUse().catch(inUse); };
+  const inUse = () => page.evaluate(() => caches.keys()), waits = () => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting), until = async (name) => { for (let i = 0; i < 100 && String(await inUse().catch(() => "")) !== "redpen-" + name; i++) await sleep(100); for (;;) try { return await inUse(); } catch { await sleep(200); } };
   await openPage(file); await save(file, (text) => text + "\nWritten in the older editor.\n");
   await page.goto("about:blank"); served = "newer";
   await page.goto(home + "/_web/");
@@ -686,14 +686,23 @@ try {
   await page.locator("#old, form").first().waitFor({ state: "attached" });
   await openPage(file);
   expect("with what was written in the older one", (await publish()).files.map((one) => one.path), [file]);
-  const second = await context.newPage(); await second.goto(home + "/_redpen/edit"); served = "newest";
-  await page.goto(home + "/_web/"); for (let i = 0; i < 100 && !await waits().catch(() => false); i++) await sleep(100); await page.reload(); await page.waitForLoadState(); await sleep(1000);
-  expect("but not while another tab has the older one", [(await inUse()).includes("redpen-newer"), await waits()], [true, true]);
+  const coming = async (name) => { served = name; await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update().catch(() => {}); }); for (let i = 0; i < 100 && !await waits().catch(() => false); i++) await sleep(100); };
+  const shown = (one) => one.frameLocator("#page").locator("main h1, article h1").first().waitFor();
+  await openPage(file); await page.evaluate(() => { globalThis.changed = 0; navigator.serviceWorker.addEventListener("controllerchange", () => { changed++; }); });
+  served = "mixed"; await page.evaluate(async () => { const all = await navigator.serviceWorker.getRegistration(), end = new Promise((done) => all.addEventListener("updatefound", () => { const one = all.installing; one.addEventListener("statechange", () => done()); })); await all.update().catch(() => {}); await end; });
+  expect("a version whose files are not all its own is not used", await waits(), false);
+  await coming("newest");
+  const second = await context.newPage(); second.setDefaultTimeout(15000); await second.goto(`${home}/_redpen/edit#${encodeURIComponent(index)}`); await shown(second); await sleep(1500);
+  expect("but not while another tab has the older one", [await page.evaluate(() => changed), (await inUse()).includes("redpen-newer"), await waits()], [0, true, true]);
+  await save(file, (text) => text + "\nAlso in the older editor.\n"); await page.reload(); await shown(page); await second.reload(); await shown(second);
+  await page.goto(home + "/_web/"); await page.locator("#version").filter({ hasText: "Version newer" }).waitFor(); await sleep(1000);
+  expect("also when the other one shows the page for opening a site", [(await inUse()).includes("redpen-newer"), await waits()], [true, true]);
+  await shown(second);
   // WebKit counts the tab a little longer.
-  await second.close(); await sleep(1000);
+  await second.close(); await sleep(3000);
   await page.goto(`${home}/_redpen/edit#${encodeURIComponent(file)}`);
   expect("then the next page that is loaded brings it", await until("newest"), ["redpen-newest"]);
-  await canvas().getByText("Written in the older editor.").waitFor();
+  await canvas().getByText("Also in the older editor.").waitFor();
   expect("and it is the page that was asked for", new URL(page.url()).hash, "#" + encodeURIComponent(file));
   await page.goto(home + "/_web/");
   expect("the page says which version it is", await page.locator("#version").filter({ hasText: /./ }).textContent(), "Version newest");

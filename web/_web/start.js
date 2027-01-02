@@ -14,11 +14,18 @@ const ENDS = { old: 'That sign-in took too long, or began in another window. Try
 for (const name of ['repo', 'branch', 'dir']) if (asked.has(name)) form.elements[name].value = asked.get(name);
 form.querySelector('details').open = asked.has('branch') || asked.has('dir');
 
-/** Look for a newer editor. It takes over at once when only this page is open, and this page is then loaded again, unless somebody did something here already. */
+/** Look for a newer editor, and load this page again with it, unless somebody did something here already or another tab is open. */
 let touched = !!end;
 for (const name of ['pointerdown', 'keydown']) addEventListener(name, () => { touched = true; }, { once: true });
 function newest(worker) {
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!touched) location.reload(); }, { once: true });
+  worker.addEventListener('updatefound', () => {
+    const newer = worker.installing;
+    newer?.addEventListener('statechange', () => {
+      if (newer.state !== 'installed' || touched) return;
+      navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+      newer.postMessage('take over');
+    });
+  });
   worker.update().catch(() => {});
 }
 

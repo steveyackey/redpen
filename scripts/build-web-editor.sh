@@ -28,5 +28,10 @@ cp site/static/pen.svg site/static/favicon.svg "$OUT/_web"
 cp "$TMP/redpen.wasm" "$OUT/_web/redpen.wasm"
 # The browser takes a new version when this name changes.
 BUILD=$(cat web/sw.js "$OUT"/_web/* "$OUT/_headers" | (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-16)
-sed "s/^const BUILD = .*/const BUILD = '$BUILD';/" web/sw.js > "$OUT/sw.js"
+SUMS=
+# Without the page itself: Cloudflare may add to it, and the editor must work then too.
+for name in start.css start.js pen.svg favicon.svg edit.js redpen.wasm; do
+  SUMS="$SUMS'/_web/$name': 'sha256-$(openssl dgst -sha256 -binary "$OUT/_web/$name" | openssl base64 -A)', "
+done
+sed "s/^const BUILD = .*/const BUILD = '$BUILD';/; s|^const SUMS = .*|const SUMS = { $SUMS};|" web/sw.js > "$OUT/sw.js"
 printf 'the editor for browsers is in %s\n' "$OUT"
