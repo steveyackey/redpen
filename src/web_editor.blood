@@ -219,3 +219,18 @@ pub fn web_usable(at: u64, config: [u8]) {
         })
     }
 }
+
+/// The files in a pack of Git: of each its length in four bytes, the lowest first, and then the file. Nothing at all
+/// means that the pack can't be read.
+@export("rp_unpack")
+pub fn web_unpack(_at: u64, pack: [u8]) {
+    provide { WebHost } {
+        let .Some(files) = unpack(pack) else { return }
+        let out: Vec<u8> = Vec.new()
+        for file in files {
+            for i in 0u64..4u64 { out.push(((file.len() >> (8u64 * i)) & 255u64).to_u8()) }
+            out.push_bytes(file)
+        }
+        WebHost.take(out)
+    }
+}

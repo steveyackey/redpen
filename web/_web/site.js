@@ -3,10 +3,12 @@
 import { Engine } from './engine.js';
 import { GitHub } from './github.js';
 import { attributes, ignoring } from './rules.js';
-import { allChanges, asset, blobKeys, get, put, step } from './store.js';
+import { allChanges, asset, blobKeys, get, getAll, putAll, step } from './store.js';
 
 const LATER = /\.(png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp4|webm|mov|mp3|wav|pdf|zip)$/i;
 const TRASH = '.redpen-trash/';
+/** From how many files on they are asked for together, and how many at once. */
+const FEW = 10, MANY = 1000;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const hex = (bytes) => new Uint8Array(bytes).toHex();
 const same = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
@@ -27,11 +29,12 @@ export function marked(bytes) {
 }
 
 const names = new WeakMap();
-/** The name that Git gives a file. */
+const hashOf = async (bytes) => hex(await crypto.subtle.digest('SHA-1', await new Blob([`blob ${bytes.length}\0`, bytes]).arrayBuffer()));
+/** The name that Git gives a file, or the one that a picture’s mark stands for. */
 async function nameOf(bytes) {
   const known = marked(bytes) ?? names.get(bytes);
   if (known) return known;
-  const name = hex(await crypto.subtle.digest('SHA-1', await new Blob([`blob ${bytes.length}\0`, bytes]).arrayBuffer()));
+  const name = await hashOf(bytes);
   names.set(bytes, name);
   return name;
 }
@@ -86,17 +89,29 @@ export class Site {
 
   /** The bytes of files in the repository, `[path, sha]` each, from this browser where it has them. */
   async bytes(wanted, at, say = () => {}) {
-    const found = new Map(), queue = [...wanted].values();
-    let done = 0;
-    await Promise.all(Array.from({ length: 16 }, async () => {
-      for (const [path, sha] of queue) {
-        let bytes = await get('blob:' + sha);
-        if (!bytes) { bytes = await this.github.blob(sha, at, path); await put('blob:' + sha, bytes); }
-        found.set(path, bytes);
-        if (++done % 20 === 0) say(`Loading ${done} of ${wanted.length} files…`);
+    const pathOf = new Map(wanted.map(([path, sha]) => [sha, path])), shas = [...pathOf.keys()], here = new Map();
+    (await getAll(shas.map((sha) => 'blob:' + sha))).forEach((bytes, i) => { if (bytes) here.set(shas[i], bytes); });
+    const missing = shas.filter((sha) => !here.has(sha));
+    // What is stored stays for the next try, when a later part does not come.
+    const store = async (files, asked) => {
+      // Only what has the name that was asked for is the file that GitHub has.
+      const some = new Map(await Promise.all(files.map(async (bytes) => [await hashOf(bytes), bytes])));
+      if (some.size !== asked.length || !asked.every((sha) => some.has(sha))) throw new Error('GitHub did not send the files as it has them. Try again.');
+      await putAll([...some].map(([sha, bytes]) => ['blob:' + sha, bytes]));
+      for (const [sha, bytes] of some) here.set(sha, bytes);
+      if (missing.length > FEW) say(`Loading ${missing.filter((sha) => here.has(sha)).length} of ${missing.length} files…`);
+    };
+    if (missing.length > FEW) {
+      const reader = await Engine.start(await compiled);
+      for (let i = 0; i < missing.length; i += MANY) {
+        const asked = missing.slice(i, i + MANY), pack = await this.github.pack(asked);
+        if (!pack) break;
+        await store(reader.unpack(pack), asked);
       }
-    }));
-    return found;
+    }
+    const queue = missing.filter((sha) => !here.has(sha)).values();
+    await Promise.all(Array.from({ length: 16 }, async () => { for (const sha of queue) await store([await this.github.blob(sha, at, pathOf.get(sha))], [sha]); }));
+    return new Map(wanted.map(([path, sha]) => [path, here.get(sha)]));
   }
 
   /** What redpen gets for `paths` of the commit `head`, whose files are `files`: texts as they are, and a mark for the rest. */
