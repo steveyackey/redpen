@@ -33,6 +33,7 @@ To put it online, run the workflow "web editor" on `main`. It needs, once:
 | File | What it does |
 | --- | --- |
 | `sw.js` | Answers the editor and the pages of the site |
+| `_headers` | Lets no script from elsewhere run where the sign-in is kept, also not the statistics that Cloudflare adds |
 | `_web/site.js` | The working copy: what is changed, publishing, and bringing in what others changed |
 | `_web/store.js` | What is kept in the browser |
 | `_web/github.js` | The requests to GitHub |

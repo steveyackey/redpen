@@ -1,0 +1,5 @@
+# Cloudflare reads this. No script from elsewhere may run where the sign-in is kept, also not the visitor statistics
+# that Cloudflare adds to pages by itself: `no-transform` keeps them out.
+/*
+  Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+  Cache-Control: public, max-age=0, must-revalidate, no-transform

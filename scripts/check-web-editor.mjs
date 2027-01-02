@@ -172,6 +172,9 @@ const github = http.createServer(async (req, res) => {
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
 /** The Worker with the sign-in and the editor's files, once it runs, and answers of it that are held back. */
 let signin = null, options, holdBack = {};
+/** What `_headers` says, and a script that somebody adds to the page on the way, as Cloudflare does with its statistics. */
+const sure = Object.fromEntries([...fs.readFileSync(path.join(app, "_headers"), "utf8").matchAll(/^  ([\w-]+): (.*)$/gm)].map(([, name, value]) => [name.toLowerCase(), value]));
+const added = (bytes, type) => type?.includes("html") ? Buffer.from(bytes + '<script src="data:text/javascript,document.documentElement.dataset.added=1"></script>') : bytes;
 const host = http.createServer(async (req, res) => {
   if (down) return cut(req, res);
   if (signin) {
@@ -180,12 +183,14 @@ const host = http.createServer(async (req, res) => {
     const reply = await signin.dispatchFetch("https://" + req.headers.host + req.url, { method: req.method, redirect: "manual", headers: { ...req.headers, cookie: (req.headers.cookie ?? "").replace(/redpen-/g, "__Host-redpen-") } });
     const bytes = Buffer.from(await reply.arrayBuffer());
     await holdBack[req.url]?.();
-    res.writeHead(reply.status, { ...Object.fromEntries(reply.headers), "set-cookie": reply.headers.getSetCookie().map(plain) });
-    return res.end(bytes);
+    const { "content-length": _, ...given } = Object.fromEntries(reply.headers);
+    res.writeHead(reply.status, { ...given, ...(req.url.startsWith("/auth/") ? {} : sure), "set-cookie": reply.headers.getSetCookie().map(plain) });
+    return res.end(added(bytes, given["content-type"]));
   }
   const name = path.join(app, new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html"));
   if (!fs.existsSync(name)) { res.writeHead(404); return res.end(); }
-  res.writeHead(200, { "Content-Type": TYPES[path.extname(name)] ?? "text/plain" }); res.end(fs.readFileSync(name));
+  const type = TYPES[path.extname(name)] ?? "text/plain";
+  res.writeHead(200, { ...sure, "Content-Type": type }); res.end(added(fs.readFileSync(name), type));
 });
 const listen = (server) => new Promise((done) => server.listen(0, "127.0.0.1", () => done("http://127.0.0.1:" + server.address().port)));
 const api = await listen(github), home = await listen(host);
@@ -562,6 +567,11 @@ try {
     await view.goto(home + where);
     expect("no script of the site runs: " + where + " (N3)", [(await view.content()).includes("dataset.stolen"), await view.evaluate(() => document.documentElement.dataset.stolen ?? null)], [true, null]);
   }
+  for (const where of ["/_web/", "/_web/?again"]) {
+    await view.goto(home + where);
+    expect("no script runs that was added on the way: " + where + " (N3)", [(await view.content()).includes("dataset.added"), await view.evaluate(() => document.documentElement.dataset.added ?? null)], [true, null]);
+  }
+  expect("Cloudflare is told to add none", /no-transform/.test(sure["cache-control"]), true);
   expect("nothing answers without the header (N4)", await page.evaluate(async () => [(await fetch("/_web/api/place")).status, (await fetch("/_redpen/api/publish", { method: "POST", body: "{}" })).status]), [403, 403]);
 
   // Signing in, with the Worker as Cloudflare runs it, in a browser that knows nothing yet.
