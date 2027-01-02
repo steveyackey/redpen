@@ -68,7 +68,7 @@ updated: "2026-12-30"
 | --- | --- | --- |
 | `search_index` | `true` | Write `/search-index.json` and list it in `llms.txt` tools |
 | `search_ui` | `false` | Emit `/search/` using `templates/search.html` with one small inline script. `true` in `redpen new` scaffolds and examples |
-| `page_script` | `false` | Add the page script: instant search in a panel and copy buttons. See [Search on every page](../guides/search.md#search-on-every-page) |
+| `page_script` | `false` | Add the page script: instant search in a panel, copy buttons, and [a link to edit a page](../guides/performance.md#your-own-link-to-edit-a-page) that only you see (new in 0.41). See [Search on every page](../guides/search.md#search-on-every-page) |
 | `allowed_scripts` | `[]` | Scripts of your own that `redpen audit` accepts: files as `/js/tabs.js`, or full `https://` addresses. See [Allow your own scripts](audit.md#allow-your-own-scripts) |
 | `fingerprint` | not set | By default, pages load static files with a version, such as `/style.css?v=726a6ec954`. `true` loads them under content-hashed names in `/_assets/`, `false` by their plain addresses, as sites without this setting did before 0.27. See [Caching](../guides/performance.md#caching) |
 | `phone_images` | `true` | Make smaller copies of wide images for phones. See [Smaller images for phones](../guides/performance.md#smaller-images-for-phones). New in 0.39 |

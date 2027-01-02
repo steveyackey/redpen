@@ -29,6 +29,8 @@
     return answer;
   };
   const place = await request('place');
+  // Only the page script can show the link back, and only it takes this out of the address again.
+  forMe = (address) => app.site.page_script ? address + '#redpen-edit:' + new URLSearchParams({ repo: place.repo, branch: place.branch, ...place.dir ? { dir: place.dir } : {} }) : address;
   const select = h('select', { 'aria-label': 'Branch of ' + place.repo, title: 'Branch of ' + place.repo }, new Option(place.branch));
   const fresh = new Option('New branch…', ' new'), other = new Option('Open another site…', '');
   select.append(fresh, other);

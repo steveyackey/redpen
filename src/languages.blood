@@ -301,6 +301,7 @@ priv fn script_in(script: str, ui: Map<str, str>) -> str {
         ("say(last, \"Copy\", \"Copy code\")", "copy copy_code", ""),
         ("say(copy, \"Copied\", \"Copied\")", "copied copied", ""),
         ("say(copy, \"Not copied\", \"Not copied\")", "not_copied not_copied", ""),
+        ("\"Edit this page\"", "edit_page", ""),
         ("\"Results did not load. Press Enter to open the search page.\"", "results_failed", ""),
         ("\"Loading…\"", "loading", ""),
         ("\"Nothing found. Check the spelling or try another word.\"", "nothing_found", ""),
@@ -348,7 +349,11 @@ priv fn script_text(word: str, values: str) -> str {
 }
 
 /// The scripts of a language, or those of redpen as they are.
-priv fn page_script_for(cfg: SiteConfig) -> str { script_for(cfg, PAGE_JS) }
+priv fn page_script_for(cfg: SiteConfig) -> str {
+    let script = script_for(cfg, PAGE_JS)
+    // All languages of a site share what the script keeps in the browser, so it must know where the site begins.
+    if cfg.lang.is_empty() { script } else { script.replace("\"_assets/\"", "\"${cfg.lang}/_assets/\"") }
+}
 priv fn search_panel_for(cfg: SiteConfig) -> str { script_for(cfg, SEARCH_PANEL_JS) }
 priv fn script_for(cfg: SiteConfig, script: str) -> str { if cfg.languages.is_empty() || cfg.ui == english_words() { script.clone() } else { script_in(script, cfg.ui) } }
 
