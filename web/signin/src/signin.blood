@@ -36,7 +36,7 @@ priv fn back(end: str) -> web.worker.Reply {
 }
 
 priv fn ask(c: web.auth.OAuthConfig, form: str) -> web.worker.Step {
-    .call(.Fetch(web.worker.FetchOptions { method: "POST", url: c.token_url.clone(), headers: [web.worker.Header.new("content-type", "application/x-www-form-urlencoded"), web.worker.Header.new("accept", "application/json")], body: std.bytes.of_str(form), timeout_ms: 10000u32, max_bytes: 16384u32 }))
+    .call(.Fetch(web.worker.FetchOptions { method: "POST", url: c.token_url.clone(), headers: [web.worker.Header.new("content-type", "application/x-www-form-urlencoded"), web.worker.Header.new("accept", "application/json"), web.worker.Header.new("user-agent", "redpen-editor")], body: std.bytes.of_str(form), timeout_ms: 10000u32, max_bytes: 16384u32 }))
 }
 
 pub fn on_fetch(move e: web.worker.FetchEvent) -> (Wait, web.worker.Step) {
@@ -90,10 +90,10 @@ struct Tokens {
 
 pub fn on_resume(mut w: Wait, move answer: web.worker.Outcome) -> web.worker.Step {
     let login = w.asked is .Some(.Login)
-    let .Fetch(reply) = answer else { return lost(login) }
-    if reply.status < 200u16 || reply.status >= 300u16 { return lost(login) }
+    let .Fetch(reply) = answer else { return lost(login, 0u16) }
+    if reply.status < 200u16 || reply.status >= 300u16 { return lost(login, reply.status) }
     let found: Option<Tokens> = try std.json.decode<Tokens>(std.text.from_utf8_lossy(reply.body))
-    let .Some(t) = found else { return lost(login) }
+    let .Some(t) = found else { return lost(login, reply.status) }
     if t.refresh_token.is_empty() || t.access_token.is_empty() {
         if login { return .reply(back("failed")) }
         // Only this answer means that the sign-in has ended. Any other is a mistake in how this is set up.
@@ -105,7 +105,12 @@ pub fn on_resume(mut w: Wait, move answer: web.worker.Outcome) -> web.worker.Ste
     return .reply(web.worker.Reply.json(200u16, "{\"token\":\"${t.access_token}\",\"seconds\":${t.expires_in}}").with_header("set-cookie", keep).with_header("cache-control", "no-store"))
 }
 
-priv fn lost(login: bool) -> web.worker.Step { if login { .reply(back("lost")) } else { no(502u16, "GitHub does not answer.").1 } }
+/// GitHub gave no tokens and no reason that we know. `status` is what it answered, and 0 when nothing came in time.
+priv fn lost(login: bool, status: u16) -> web.worker.Step {
+    if login { return .reply(back("lost&why=$status")) }
+    let why = if status == 0u16 { "GitHub does not answer." } else if status == 429u16 { "GitHub gets too many requests now. Try again in a few minutes." } else if status < 300u16 { "GitHub gave an answer that redpen does not understand." } else { "GitHub answered with error $status." }
+    no(502u16, why).1
+}
 
 @export("bw_worker_call")
 pub fn bw_worker_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 {
