@@ -45,6 +45,7 @@ try {
     for (const control of document.querySelectorAll("#bar button, #bar a")) {
       if (!control.checkVisibility()) continue;
       const r = control.getBoundingClientRect();
+      if (r.right > box("bar").right + .5 || r.left < box("bar").left - .5) problems.push("#" + control.id + " is partly outside of the bar");
       if (!control.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) problems.push("#" + control.id + " cannot be clicked");
     }
     return { list, details, problems };`);
@@ -55,6 +56,8 @@ try {
   const note = (width, how, { list, details, problems }) => {
     for (const problem of problems) failures.push(`${width} px, ${how}, list ${list ? "open" : "closed"}, details ${details ? "open" : "closed"}: ${problem}`);
   };
+
+  const fill = () => run('document.getElementById("publish").hidden = false; document.getElementById("status").textContent = "Not saved"');
 
   for (const width of WIDTHS.sort((a, b) => a - b)) {
     await size(width);
@@ -70,8 +73,26 @@ try {
     }
     // The fullest bar: a draft with unsaved text.
     await set(false, false);
-    await run('document.getElementById("publish").hidden = false; document.getElementById("status").textContent = "Not saved"');
+    await fill();
     note(width, "a draft", await measure());
+    if (width > 760) { await set(true, false); note(width, "a draft", await measure()); }
+  }
+  // Fingers need larger buttons, on tablets too. Only Chrome can be told to have a touch screen.
+  if (!process.env.ENGINE) {
+    await send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await send("Emulation.setDeviceMetricsOverride", { width: 768, height: 800, deviceScaleFactor: 1, mobile: true });
+    await load();
+    if (!await run('return matchMedia("(pointer: coarse)").matches')) failures.push("the browser doesn't pretend to have a touch screen");
+    await fill();
+    for (let width = 320; width <= 1100; width += 12) for (const list of [false, true]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
+      await set(list && width > 760, false);
+      note(width, "a draft, with fingers", await measure());
+      await run('document.getElementById("publish").classList.add("over")');
+      note(width, "published, with fingers", await measure());
+      await run('document.getElementById("publish").classList.remove("over")');
+    }
+    await send("Emulation.setTouchEmulationEnabled", { enabled: false });
   }
   // A window that was wide and becomes narrow keeps its panels.
   await size(1280);

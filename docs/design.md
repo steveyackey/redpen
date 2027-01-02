@@ -1,6 +1,6 @@
 # Design rules
 
-The rules for everything redpen shows: the default theme (`theme/`), which is also what new sites get, use-redpen.dev (`site/`), and the editor (`editor/`), with the page where one signs in to it in a browser (`web/_web/start.css`). Each has its own look. They share these rules, and the same names for sizes. The colors of the editor can be chosen, so a new color token in `editor/app.css` also needs a line in `themeColors` of `editor/colors.js`, and red stays for what is wrong or deletes something: what is chosen or can be pressed is `--accent`. On a middle tone, only a very dark or very light red can be read, so the words must say what a red button does. What lies on the page uses the `--page-` tokens, because the page follows the computer.
+The rules for everything redpen shows: the default theme (`theme/`), which is also what new sites get, use-redpen.dev (`site/`), and the editor (`editor/`), with the page where one signs in to it in a browser (`web/_web/start.css`). Each has its own look. They share these rules, and the same names for sizes. The colors of the editor can be chosen, so a new color token in `editor/app.css` also needs a line in `themeColors` of `editor/colors.js`. A ready theme there has the colors of its makers in light and dark, and `themeColors` moves only those that can't be read. Red stays for what is wrong or deletes something: what is chosen or can be pressed is `--accent`. On a middle tone, only a very dark or very light red can be read, so the words must say what a red button does. What lies on the page uses the `--page-` tokens, because the page follows the computer.
 
 ## Tokens
 
@@ -11,9 +11,10 @@ Set colors, text sizes, corners, and control heights once, in `:root` at the top
 | `--t-xs` to `--t-2xl` | Text sizes. `--t-m` is body text, `--t-code` is code blocks |
 | `--measure` | Width of the column of text in docs, 80 to 85 characters. Posts and pages use `--wrap`, which is as wide in the default theme |
 | `--wrap`, `--gutter` | Width of the page, and the space beside it. The top bar, docs columns, and footer all use them |
-| `--control` | Height of buttons and fields: 44 px on sites; 30 px in the editor, 44 px for touch |
+| `--control` | Height of buttons and fields: 44 px on sites; 32 px in the editor, 44 px for touch |
+| `--control-s` | In the editor, height of small buttons: 28 px, 44 px for touch. `--row` is the height of rows in the page list: 28 px, 40 px for touch. Buttons have no other heights, except inside of a field |
 | `--radius-s`, `--radius`, `--radius-l`, `--pill` | Corners: of small things, boxes, large panels, and tags |
-| `--page`, `--bar` | In the default theme, the width of the top bar and home page, and the height of the top bar |
+| `--page`, `--bar` | In the default theme, the width of the top bar and home page, and the height of the top bar. In the editor, `--bar` is the height of its bar, with room around the buttons |
 | `--field` | Edge of a text field. `--border` is for lines that only decorate |
 
 Margins, padding, and gaps are multiples of 2 px. In the default theme, keep the token names: people override them, in `theme.tokens` and in CSS of their own. A color has a value for light and one for dark mode in one place, with `light-dark()`.
@@ -44,6 +45,7 @@ Margins, padding, and gaps are multiples of 2 px. In the default theme, keep the
 - **Navigation on small screens:** one plain button with three lines at the far right of the top bar opens a sheet at the bottom of a phone, near the thumb, or a card on a tablet. It has the links of the top bar and the whole page list. It is a popover, so it needs no JavaScript, closes with Escape or a tap outside, and gives the focus back. The sheet may scroll by itself; the page behind it does not.
 - **Options before templates:** what people often want to change is a setting in `theme` in `site.yaml`, checked in `src/look.blood` and applied in `partials/look.html`. A setting changes tokens where it can. Every setting has to keep the limits above.
 - **Chosen items** need more than a background color, which forced colors remove.
+- **The editor has one filled button in view** where it can: what finishes the work, such as Publish or Create. What is always there, such as New, has an outline.
 - **Menus** opened from a button take the focus and give it back when they close. Menus opened by typing leave the focus in the text and say the current choice.
 - **Choices that replace someone's work** offer Undo.
 - **Messages** say what happened and what to do next, near where it happened ([NN/g](https://www.nngroup.com/articles/error-message-guidelines/)).

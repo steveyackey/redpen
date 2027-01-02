@@ -216,6 +216,13 @@ try {
     const loaded = `!!${frame}?.querySelector("[contenteditable]")`;
     let nth = 0;
     const page = async () => { await open(`${editor}?n=${++nth}#content/posts/hello-world.md`, loaded); await sleep(100); };
+    // Two heights, that of a row in the list, and that of a switch inside of its box. What lies in a field, a heading, or a picture of a theme has its own.
+    const heights = async (where) => {
+      for (const odd of await run(`
+        const rem = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) * 16;
+        const fine = [rem("--control"), rem("--control-s"), rem("--row"), rem("--control") - 4];
+        return [...document.querySelectorAll("button, .button, input:not([type=checkbox], [type=radio], [type=color]), select")].filter((e) => e.checkVisibility() && !e.closest(".chips, th, td, .themes, #handle, .toast, .page.full")).map((e) => [e.offsetHeight, e]).filter(([height]) => !fine.includes(height)).map(([height, e]) => height + " px: " + (e.id || e.textContent.trim() || e.className));`)) fail(where, "a button or field with a height of its own, " + odd);
+    };
     const STATES = {
       start: async () => { await open(`${editor}?n=${++nth}`, "!document.getElementById('welcome').hidden"); },
       page,
@@ -259,22 +266,29 @@ try {
       await sleep(150);
       const where = `editor ${state} ${width} ${dark ? "dark" : "light"}`;
       await measure(where);
+      await heights(where);
       await shoot(`editor-${state}-${width}-${dark ? "dark" : "light"}`);
       if (width === 1280 && !dark && ["start", "page", "new", "labels", "colors"].includes(state)) await walk(where, 45);
     }
     // The chosen colors of the editor: the ready themes, and pairs that are hard to read as they are.
-    for (const colors of ["light", "dark", "Paper", "Sage", "Midnight", "Forest", "Plum", ["#777777", "#777777"], ["#ffff00", "#ffffff"], ["#0000ff", "#ff0000"], ["#ffffff", "#ffff00"]]) {
-      await scheme(colors !== "dark");
+    const themes = ["", "Flexoki", "Everforest", "Nord", "Tokyo Night", "Catppuccin", "Rosé Pine"].flatMap((theme) => ["light", "dark"].map((mode) => ({ theme, mode })));
+    for (const colors of [...themes, ["#777777", "#777777"], ["#ffff00", "#ffffff"], ["#0000ff", "#ff0000"], ["#ffffff", "#ffff00"]]) {
+      const name = colors.mode ? `${colors.theme || "Redpen"} ${colors.mode}` : String(colors);
+      await scheme(colors.mode !== "dark");
       await size(1280);
       await run(`localStorage.setItem("redpen.colors", ${JSON.stringify(JSON.stringify(colors))})`);
       for (const state of ["start", "both-panels", "new", "labels", "menu", "markdown", "colors"]) {
         await STATES[state]();
         await sleep(150);
-        await measure(`editor ${state} in ${colors}`);
-        await shoot(`editor-${state}-${String(colors).replace(/[#,]/g, "")}`);
+        await measure(`editor ${state} in ${name}`);
+        await shoot(`editor-${state}-${name.replace(/[#, ]/g, "")}`);
       }
     }
     await run('localStorage.removeItem("redpen.colors")');
+    // Forced colors drop gradients, and with them the arrow of a list to choose from.
+    await scheme(false, [{ name: "forced-colors", value: "active" }]);
+    await STATES.list();
+    if (await run('return getComputedStyle(document.querySelector("#welcome select")).appearance') === "none") fail("editor", "a list to choose from has no arrow in forced colors");
   }
 } catch (error) {
   fail("the check", error.stack ?? String(error));
