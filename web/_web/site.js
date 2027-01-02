@@ -9,6 +9,8 @@ const LATER = /\.(png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp4|webm|mov|mp3|wa
 const TRASH = '.redpen-trash/';
 /** From how many files on they are asked for together, and how many at once. */
 const FEW = 10, MANY = 1000;
+/** How many go in one request straight to GitHub, and how few when that is too much for it. */
+const SOME = 100, LEAST = 25;
 /** As many files can be asked for one by one before GitHub, which allows 900 requests a minute, would stop answering. */
 const SINGLE = 600;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
@@ -132,14 +134,37 @@ export class Site {
       const reader = await Engine.start(await compiled);
       for (let i = 0; i < missing.length; i += MANY) {
         const asked = missing.slice(i, i + MANY), pack = await this.github.pack(asked);
-        if (!pack && missing.length > SINGLE && await this.github.key()) throw new Error(`This site has ${missing.length} files to load. GitHub allows so many only through the editor’s own server, and there is none here.`);
         if (!pack) break;
         await store(reader.unpack(pack), asked);
       }
     }
-    const queue = missing.filter((sha) => !here.has(sha)).values();
+    const rest = missing.filter((sha) => !here.has(sha));
+    if (rest.length > FEW && await this.github.key()) await this.texts(rest, store);
+    const single = missing.filter((sha) => !here.has(sha)), queue = single.values();
+    if (single.length > SINGLE && await this.github.key()) throw new Error(`GitHub gives ${single.length} files of this site only one by one, and does not allow so many requests.`);
     await Promise.all(Array.from({ length: 16 }, async () => { for (const sha of queue) await store([await this.github.blob(sha, at, pathOf.get(sha))], [sha]); }));
     return new Map(wanted.map(([path, sha]) => [path, here.get(sha)]));
+  }
+
+  /** Load what GitHub gives as text. Any file that is missing after that has to be asked for by itself. */
+  async texts(shas, store) {
+    const load = async (group) => {
+      let answer;
+      try { answer = await this.github.texts(group); } catch (error) {
+        if (!error.much || group.length <= LEAST) throw error;
+        const half = Math.ceil(group.length / 2);
+        await load(group.slice(0, half));
+        return load(group.slice(half));
+      }
+      // A text that is not the file byte for byte, such as one in an old encoding, is no use.
+      const right = (await Promise.all(answer.found.map(async ([sha, bytes]) => await hashOf(bytes) === sha && [sha, bytes]))).filter(Boolean);
+      if (right.length) await store(right.map(([, bytes]) => bytes), right.map(([sha]) => sha));
+      if (answer.left.length && answer.left.length < group.length) await load(answer.left);
+    };
+    const groups = [];
+    for (let i = 0; i < shas.length; i += SOME) groups.push(shas.slice(i, i + SOME));
+    const queue = groups.values();
+    await Promise.all(Array.from({ length: 4 }, async () => { for (const group of queue) await load(group); }));
   }
 
   /** What redpen gets for `paths` of the commit `head`, whose files are `files`: texts as they are, and a mark for the rest. */

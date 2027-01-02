@@ -105,13 +105,13 @@ git(other, "checkout", "-q", "-b", "main"); git(other, "add", "-A"); git(other, 
 git(other, "push", "-q", "origin", "main:refs/heads/new-look");
 
 /** What happens to the next request that fits: `before` runs first, `lose` breaks the connection after the work, `drop` gets it in the place of GitHub, `refuse` answers. */
-let trap = null, offline = false, down = false, packs = "", server = true, served = "";
+let trap = null, offline = false, down = false, packs = "", batches = "", server = true, served = "";
 const calls = [];
 /** Break the connection. In Playwright's WebKit for Linux its network process sometimes crashes from that, so there it is an answer that means the same. */
 const cut = (req, res, begun) => { if (engine !== "webkit" || begun) return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
 /** GitHub's side of signing in: who may come in next, and the tokens that count now. */
 const people = new Map(), letIn = { me: ["me/another", "me/only-read", "me/site"], you: [] };
-let visitor = "me", instead = null, renewals = 0, live = "", count = 0;
+let visitor = "me", instead = null, refusals = 0, renewals = 0, live = "", count = 0;
 function login(req, send, body) {
   const url = new URL(req.url, "http://x"), form = new URLSearchParams(body);
   if (url.pathname === "/login/oauth/authorize") {
@@ -120,6 +120,7 @@ function login(req, send, body) {
     if (visitor) to.searchParams.set("code", visitor); else to.searchParams.set("error", "access_denied");
     return send.to(to.href);
   }
+  if (refusals && refusals--) return send(429, "Too many requests");
   if (instead) return send(...instead);
   if (form.get("client_secret") !== "s3cr&t") return send(200, { error: "incorrect_client_credentials" });
   const old = form.get("grant_type") === "refresh_token";
@@ -137,6 +138,7 @@ function gitItself(req, res, body) {
   if (packs === "old") { packs = ""; people.clear(); }
   if (packs === "ended" || token !== "Bearer good" && !people.has(token)) { res.writeHead(401, { "WWW-Authenticate": "Basic" }); return res.end("Bad credentials"); }
   if (packs === "down") { res.writeHead(502); return res.end(); }
+  if (packs === "once") { packs = ""; res.writeHead(429); return res.end("Too many requests"); }
   if (packs === "busy") { res.writeHead(429, { "Retry-After": "600" }); return res.end("Too many requests"); }
   if (packs === "closed") { res.writeHead(403); return res.end("The organization closed this to apps."); }
   if (packs === "moved") { res.writeHead(301, { Location: "https://example.com/" }); return res.end(); }
@@ -169,6 +171,23 @@ const github = http.createServer(async (req, res) => {
   if (at === "/user/installations") return send(200, { installations: [{ id: 7, account: { login: "me" } }, { id: 8, account: { login: "closed" } }] });
   if (at.startsWith("/user/installations/8/")) return send(403, { message: "This installation has been suspended" });
   if (at.startsWith("/user/installations/")) return send(200, { repositories: (letIn[who] ?? []).map((full_name) => ({ full_name, private: full_name === "me/site", pushed_at: full_name === "me/site" ? "2026-12-01T00:00:00Z" : "2020-01-01T00:00:00Z", permissions: { push: full_name !== "me/only-read" } })) });
+  if (at === "/graphql") {
+    // As GitHub does it: no bytes, no long texts, and only a part of the answer when it is too much.
+    const asked = [...body.query.matchAll(/(f\d+): object\(oid: "(\w+)"\)/g)];
+    if (batches === "down" || batches === "less" && asked.length > 30) return send(502, {});
+    if (batches === "none") return send(200, { data: { repository: null }, errors: [{ type: "FORBIDDEN", message: "Resource not accessible by integration" }] });
+    if (batches === "full") return send(200, { data: { repository: Object.fromEntries(asked.map(([, name]) => [name, null])) }, errors: [{ type: "RESOURCE_LIMITS_EXCEEDED", message: "Resource limits for this query exceeded." }] });
+    if (batches === "soon") return send(403, { message: "You have exceeded a secondary rate limit." });
+    if (batches === "limit") return send(200, { data: null, errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] });
+    const all = spawnSync("git", ["cat-file", "--batch"], { cwd: bare, input: asked.map(([, , sha]) => sha + "\n").join(""), maxBuffer: 1e9 }).stdout, repository = {};
+    let from = 0;
+    for (const [, name] of asked) {
+      const line = all.indexOf(10, from), size = Number(all.toString("utf8", from, line).split(" ")[2]), bytes = all.subarray(line + 1, line + 1 + size), isBinary = bytes.includes(0);
+      from = line + 2 + size;
+      repository[name] = Object.keys(repository).length < 90 ? { isBinary, isTruncated: size > 512000, text: isBinary ? null : bytes.toString("utf8", 0, 512000).replace(/^\uFEFF/, "") } : null;
+    }
+    return send(200, { data: { repository }, errors: asked.length > 90 ? [{ type: "RESOURCE_LIMITS_EXCEEDED" }] : undefined });
+  }
   const env = { ...process.env, GIT_INDEX_FILE: path.join(work, "index" + calls.length), GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@t" };
   const run = (args, input) => execFileSync("git", args, { cwd: bare, env, input, maxBuffer: 1e9, stdio: ["pipe", "pipe", "ignore"] });
   const line = (...all) => run(...all).toString().trim();
@@ -612,7 +631,7 @@ try {
   const clock = (time) => page.evaluate((time) => new Date(Math.ceil(time / 60000) * 60000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), time), ends = Math.ceil(Date.now() / 1000) + 1500, limits = [];
   for (const refuse of [[403, { message: "API rate limit exceeded" }, undefined, { "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": ends }], [403, { message: "You have exceeded a secondary rate limit." }, undefined, { "X-RateLimit-Remaining": "4000", "X-RateLimit-Reset": ends }],
     [429, { message: "Slow down" }, undefined, { "Retry-After": "600" }]]) { trap = { on: /./, refuse }; const { token } = await publish(); limits.push([(await publish({ token })).why, await clock(Date.now() + 600000)]); }
-  expect("each of GitHub's limits is named, with when it ends", [limits[0][0], limits[1][0], limits[2][0].replace(limits[2][1], "TIME")], ["GitHub’s limit for one hour is reached. All your apps and tools at GitHub share it. Try again after " + await clock(ends * 1000) + ".", "GitHub got too many requests within a short time. Try again in a few minutes.", "GitHub got too many requests within a short time. Try again after TIME."]);
+  expect("each of GitHub's limits is named, with when it ends", [limits[0][0], limits[1][0], limits[2][0].replace(limits[2][1], "TIME")], ["GitHub’s limit for one hour is reached. Try again after " + await clock(ends * 1000) + ".", "GitHub got too many requests within a short time. Try again in a few minutes.", "GitHub got too many requests within a short time. Try again after TIME."]);
 
   trap = { on: /^PATCH/, refuse: [403, { message: "Changes must be made through a pull request." }, undefined, { "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": ends }] };
   expect("and is not blamed for what GitHub refuses for another reason", (await publish({ token: (await publish()).token })).why, "GitHub refused this: Changes must be made through a pull request.");
@@ -787,37 +806,44 @@ try {
   git(other, "add", "-A"); git(other, "commit", "-qm", "many"); git(other, "push", "-q", "-f", "origin", "large"); git(other, "checkout", "-q", "main");
   const change = async (branch) => page.evaluate(async (branch) => { const from = performance.now(), reply = await fetch("/_web/api/branch", { method: "POST", headers: { "X-Redpen-Edit": "1" }, body: JSON.stringify({ branch }) }); return [reply.status, performance.now() - from, (await reply.json()).error]; }, branch);
   const forget = () => page.evaluate(() => new Promise((done) => { const ask = indexedDB.open("redpen-editor"); ask.onsuccess = () => { const change = ask.result.transaction("kept", "readwrite"); change.objectStore("kept").delete(IDBKeyRange.bound("blob:", "blob;")); change.oncomplete = () => { ask.result.close(); done(); }; }; }));
-  const counted = () => [calls.filter((one) => one.startsWith("git")).length, calls.filter((one) => one.startsWith("GET /git/blobs/")).length];
+  const counted = () => [calls.filter((one) => one.startsWith("git")).length, calls.filter((one) => one.startsWith("GET /git/blobs/")).length, calls.filter((one) => one.endsWith("/graphql")).length];
   await page.goto(home + "/_web/"); await everything();
   // The person reads what went wrong, what is open stays, and no flood of single requests follows. A few files, such as
   // `.gitignore`, are asked for by themselves.
-  for (const [mode, words] of [["down", "GitHub does not answer"], ["cut", "GitHub does not answer"], ["silent", "GitHub does not answer"], ["moved", "another name or owner now"], ["full", "The editor’s own server does not work now (error 429)"], ["busy", "within a short time. Try again after "], ["ended", "does not accept the access token"],
+  for (const [mode, words] of [["down", "GitHub does not answer"], ["cut", "GitHub does not answer"], ["silent", "GitHub does not answer"], ["moved", "another name or owner now"], ["ended", "does not accept the access token"],
     ["closed", "GitHub refused this: The organization closed this to apps."], ["unknown", "GitHub refused this: upload-pack: not our ref"], ["fewer", "did not send the files as it has them"], ["damaged", "did not send the files as it has them"]]) {
     await forget(); calls.length = 0; packs = mode;
     const [status, , why] = await change("large");
     packs = "";
     expect("many files at once, " + mode, [status, why.includes(words) || why, counted()[0], counted()[1] < 4, (await publish()).files], [409, true, 1, true, []]);
   }
-  for (const mode of ["", "no server"]) {
+  // GitHub refuses the address of the editor's server: the files come straight from GitHub, or the person reads why not.
+  for (const [mode, words] of [["down", "GitHub does not answer"], ["soon", "Try again in a few minutes"], ["limit", "limit for one hour"], ["none", "GitHub refused this: Resource not accessible"], ["full", "Resource limits"]]) {
+    await forget(); calls.length = 0; packs = "busy"; batches = mode;
+    const [status, , why] = await change("large");
+    packs = batches = "";
+    expect("nor straight from GitHub, " + mode, [status, why.includes(words) || why, counted()[1] < 4, counted()[2] < 30, (await publish()).files], [409, true, true, true, []]);
+  }
+  for (const mode of ["", "busy", "full", "less", "no server"]) {
     await change("main"); await forget();
-    calls.length = 0; server = !mode;
-    const [status, took] = await change("large"), [many, single] = counted();
-    server = true;
+    calls.length = 0; server = mode !== "no server"; packs = { busy: "busy", full: "full", less: "busy" }[mode] ?? ""; batches = mode === "less" ? "less" : "";
+    const [status, took] = await change("large"), [many, single, straight] = counted();
+    server = true; packs = batches = "";
     const wrong = await page.evaluate(async ([odd, posts]) => {
       const wrong = [];
       for (const [name, bytes] of Object.entries(odd)) if (String(new Uint8Array(await (await fetch("/" + name)).arrayBuffer())) !== String(bytes)) wrong.push(name);
       for (const [path, text] of Object.entries(posts)) if ((await (await fetch("/_redpen/api/doc?path=" + path, { headers: { "X-Redpen-Edit": "1" } })).json()).source !== text) wrong.push(path);
       return wrong;
     }, [Object.fromEntries(Object.entries(odd).map(([name, bytes]) => [name, [...bytes]])), texts]);
-    console.log(`     opening ${posts} posts more took ${Math.round(took)} ms, ${many} requests for many files and ${single} for one`);
-    expect("many files are the ones at GitHub" + (mode && ", also one by one"), [status, wrong, (await publish()).files, mode ? many === 0 : many === 1 && single < 4], [200, [], [], true]);
+    console.log(`     opening ${posts} posts more took ${Math.round(took)} ms, ${many} requests for Git, ${straight} straight to GitHub, and ${single} for one file`);
+    expect("many files are the ones at GitHub" + (mode && ", also straight from there: " + mode), [status, wrong, (await publish()).files, single < 12, mode ? straight > 0 && many < 2 : many === 1 && !straight], [200, [], [], true, true]);
   }
-  git(other, "checkout", "-q", "-B", "larger", "origin/main"); for (let i = 0; i < 650; i++) fs.writeFileSync(inSite(`static/many-${i}.txt`), "" + i);
+  git(other, "checkout", "-q", "-B", "larger", "origin/main"); for (let i = 0; i < 650; i++) fs.writeFileSync(inSite(`static/many-${i}.txt`), Buffer.from([0, i >> 8, i & 255]));
   git(other, "add", "-A"); git(other, "commit", "-qm", "x"); git(other, "push", "-q", "-f", "origin", "larger"); git(other, "checkout", "-q", "main");
   await forget(); calls.length = 0; server = false;
   const [tooMany, , reason] = await change("larger");
   server = true;
-  expect("GitHub is not asked for very many files one by one", [tooMany, reason.includes("GitHub allows so many only through the editor’s own server"), counted()[1] < 4], [409, true, true]);
+  expect("GitHub is not asked for very many files one by one", [tooMany, reason.includes("only one by one"), counted()[1] < 4], [409, true, true]);
   git(other, "checkout", "-q", "-B", "like-a-mark", "origin/large"); fs.writeFileSync(inSite("static/x.txt"), "redpen: this file is at GitHub, as " + "a".repeat(40));
   git(other, "add", "-A"); git(other, "commit", "-qm", "x"); git(other, "push", "-q", "-f", "origin", "like-a-mark"); git(other, "checkout", "-q", "main");
   await forget();
@@ -918,14 +944,18 @@ try {
     expect("each sign-in has a state of its own, in a cookie that no script and no other website gets", [state !== other, /^__Host-redpen-way=.*; Path=\/; Secure; HttpOnly; SameSite=Lax/.test(way)], [true, true]);
     const cookie = way.split(";")[0];
     expect("a sign-in that began elsewhere is refused", [(await server("callback?code=me&state=" + other, { headers: { cookie } }))[1], (await server("callback?code=me&state=" + state))[1], count], ["/_web/?signin=old", "/_web/?signin=old", 0]);
+    // GitHub refuses two addresses of the server, and takes the third.
+    refusals = 2;
     const ended = await server("callback?code=me&state=" + state, { headers: { cookie } }), kept = ended[2].find((one) => one.startsWith("__Host-redpen-in="));
     expect("the long-lived part is only in a cookie", [ended[1], /Secure; HttpOnly; SameSite=Strict/.test(kept)], ["/_web/?signin=done", true]);
+    expect("a sign-in goes on from another address when GitHub refuses one", [refusals, count], [0, 1]);
     const mine = { cookie: kept.split(";")[0] };
     expect("another website gets no token, and signs nobody out", [(await server("token", { method: "POST", headers: mine }))[0], (await server("out", { method: "POST", headers: mine })).filter((_, i) => i !== 1)], [403, [403, []]]);
     expect("and no method but POST", (await server("token", { headers: { ...mine, "x-redpen-edit": "1" } }))[0], 404);
     const given = await server("token", { method: "POST", headers: { ...mine, "x-redpen-edit": "1" } });
     const passed = async (where, method = "POST", headers = { "x-redpen-edit": "1", authorization: "Bearer ghu_old" }) => { calls.length = 0; return [(await server("git/" + where, { method, headers: { ...mine, ...headers }, ...method === "POST" && { body: "0000" } }))[0], calls.length]; };
     expect("another website gets no files through the Worker, and nobody anything but reading (N4)", [await passed("me/site", "POST", {}), await passed("me/site", "GET"), await passed("me/site.git/git-receive-pack"), await passed("me/..%2f..%2flogin"), await passed("me"), await passed("me/site", "POST", { "x-redpen-edit": "1", authorization: "" })], [[403, 0], [403, 0], [404, 0], [404, 0], [404, 0], [401, 0]]);
+    packs = "once"; expect("files come from another address when GitHub refuses one", await passed("me/site", "POST", { "x-redpen-edit": "1", authorization: "Bearer good" }), [200, 2]);
     expect("and GitHub gets no cookie of the sign-in (N2)", [await passed("me/site"), "cookie" in seen], [[401, 1], false]);
     expect("the editor does, and the cookie moves on", [JSON.parse(given[1]).token, given[2][0].startsWith(mine.cookie)], ["ghu_2", false]);
     offline = true;
@@ -957,8 +987,8 @@ try {
     const renewed = [], asks = { method: "POST", headers: { cookie: given[2][0].split(";")[0], "x-redpen-edit": "1" } };
     for (instead of [[429, "Too many requests"], [503, "A page with an error. ".repeat(9000)], [200, "<html>"]]) { const [status, body, cookies] = await server("token", asks); renewed.push([status, JSON.parse(body).error, cookies.length]); }
     instead = null;
-    expect("nor does a renewal hide it, and the cookie stays", renewed, [[502, "GitHub gets too many requests now. Try again in a few minutes.", 0], [502, "GitHub answered with error 503.", 0], [502, "GitHub gave an answer that redpen does not understand.", 0]]);
-    visitor = "me"; for (const [answer, words] of [[[429, "Too many requests"], "GitHub gets too many requests now."], [[500, "Oops"], "GitHub answered with error 500."]]) { instead = answer; await enter(); await page.getByText("You are not signed in: " + words).waitFor(); }
+    expect("nor does a renewal hide it, and the cookie stays", renewed, [[502, "GitHub refuses the editor's server for a moment. Try again in a minute.", 0], [502, "GitHub answered with error 503.", 0], [502, "GitHub gave an answer that redpen does not understand.", 0]]);
+    visitor = "me"; for (const [answer, words] of [[[429, "Too many requests"], "GitHub refuses the editor’s server for a moment."], [[500, "Oops"], "GitHub answered with error 500."]]) { instead = answer; await enter(); await page.getByText("You are not signed in: " + words).waitFor(); }
     instead = null; await enter();
     await page.locator("#list").waitFor();
     await shot("signed-in");
