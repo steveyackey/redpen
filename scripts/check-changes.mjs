@@ -33,10 +33,10 @@ try {
   execFileSync(redpen, ["new", site], { stdio: "ignore" });
   fs.mkdirSync(path.dirname(file), { recursive: true });
   write(start);
-  await reach(["request"]);
+  await reach(["request", "app", "stopListening", "listenOutside"]);
   // What the server tells on its own comes a little later than its answers, as it can on a slow connection.
   await send("Page.enable");
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: "const listen = EventSource.prototype.addEventListener; EventSource.prototype.addEventListener = function (type, does) { return listen.call(this, type, (event) => setTimeout(does, 60, event)); };" });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "const listen = EventSource.prototype.addEventListener; EventSource.prototype.addEventListener = function (type, does) { return listen.call(this, type, (event) => setTimeout(does, window.late ?? 60, event)); };" });
   await open(site, "content/docs/page.md");
   await settled("content/docs/page.md");
   expect("events come later than answers", await run('return EventSource.prototype.addEventListener.toString().includes("setTimeout")'), true);
@@ -55,6 +55,36 @@ try {
     write(read().replace(/An agent was here[^\n]*/, `An agent was here, ${i} times.`));
     await run('return inside.request("stash", { method: "POST", body: JSON.stringify({ path: "content/docs/index.md", source: null }) }).then(() => 1)');
     await until(`what it wrote for the ${i}. time is on the page`, `${inPage} return root.children[0].textContent === "An agent was here, ${i} times."`);
+  }
+
+  const agentSays = (words) => write(read().replace(/An agent was here[^\n]*/, `An agent was here, ${words}.`));
+  const shows = (words) => until(`"${words}" is on the page`, `${inPage} return root.children[0].textContent === "An agent was here, ${words}."`);
+
+  // ---- While a slow request of the editor runs -------------------------------------------------------
+  await sleep(300);
+  await run(`window.real = window.fetch; window.fetch = async (...all) => String(all[0]).includes("/optimize") ? new Response("{}", { headers: { "X-Redpen-Before": String(inside.app.version), "X-Redpen-Version": String(inside.app.version + 1) } }) : real(...all); return 1`);
+  agentSays("during a slow request");
+  await run('return inside.request("optimize", { method: "POST", body: "{}" }).then(() => 1)');
+  await shows("during a slow request");
+
+  // ---- While the connection is gone for longer than the editor asks again -----------------------------
+  await sleep(300);
+  await run('window.tries = 0; window.fetch = (...all) => { window.tries++; return Promise.reject(new TypeError("no connection")); }; return 1');
+  agentSays("without a connection");
+  await sleep(7000);
+  expect("the editor asked several times", await run("return window.tries") > 5, true);
+  await run("window.fetch = window.real; inside.stopListening(); inside.listenOutside(); return 1");
+  await shows("without a connection");
+
+  // ---- Its own changes alone cause no second look, whichever of the answer and the event is first -----
+  await sleep(500);
+  for (const late of [0, 60]) {
+    const [looks, versions] = await run(`window.late = ${late}; let looks = 0; const was = inside.app.version;
+      window.fetch = (...all) => { if (/\\/api\\/site/.test(String(all[0]))) looks++; return real(...all); };
+      for (let i = 0; i < 4; i++) { await inside.request("stash", { method: "POST", body: JSON.stringify({ path: "content/docs/page.md", source: i % 2 ? null : inside.app.doc.source + "More." }) }); await new Promise((done) => setTimeout(done, 250)); }
+      window.fetch = real; window.late = 60; return [looks, inside.app.version - was]`);
+    expect(`looks after its own changes, with events ${late} ms late`, looks, 0);
+    expect(`its own changes were counted, with events ${late} ms late`, versions >= 4, true);
   }
 
   // ---- An agent writes to other paragraphs while someone types without a pause (CA2) -----------

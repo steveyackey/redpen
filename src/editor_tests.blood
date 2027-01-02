@@ -201,7 +201,10 @@ test "editor: a change by somebody else is not taken for one by a request" {
         // A question changes nothing, and leaves what others wrote to be noticed.
         pv_write(root, "posts/p3.md", "title: Post 3\ndate: 2026-01-03\ntags: [a, t3]", "More words of somebody else.")?
         assert ed_counts(mut p, "/_redpen/api/render", "{\"markdown\":\"x\"}") == ("${first + 2u64}", "${first + 2u64}")
-        assert Preview.refresh(mut p) == .Pages
+        // The look at an update changes no file, but notices what others wrote.
+        p.trial.dir = "$root-trial"
+        defer std.sys.Fs.remove_tree("$root-trial") ?? ()
+        assert ed_counts(mut p, "/_redpen/api/trial", "{}") == ("${first + 3u64}", "${first + 3u64}")
     }
 }
 

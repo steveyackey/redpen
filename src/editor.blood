@@ -563,9 +563,9 @@ priv fn new_doc(mut p: Preview, input: Value) -> Reply needs { std.sys.Fs, std.s
     json_reply(200u16, m)
 }
 
-/// Whether this request changes nothing in the site.
+/// Whether this request changes no file, and doesn't look for changes either.
 priv fn only_asks(r: EditRequest) -> bool {
-    for asking in ["render", "links", "compare", "trial", "places", "newer"] { if r.path == "$EDIT_API$asking" { return true } }
+    for asking in ["render", "links", "compare", "places", "newer"] { if r.path == "$EDIT_API$asking" { return true } }
     false
 }
 
@@ -573,7 +573,7 @@ priv fn only_asks(r: EditRequest) -> bool {
 /// stays in memory, and some requests only ask.
 priv fn asks_for_hooks(r: EditRequest, reply: Reply) -> bool {
     if r.method != "POST" || reply.status != 200u16 { return false }
-    if only_asks(r) || r.path == "${EDIT_API}stash" { return false }
+    if only_asks(r) || r.path == "${EDIT_API}stash" || r.path == "${EDIT_API}trial" { return false }
     r.path != "${EDIT_API}headings" || !std.text.from_utf8_lossy(reply.body).contains("\"files\":[]")
 }
 
