@@ -20,7 +20,7 @@ redpen edit my-site -p 9000 --no-open
 
 - It starts a post, or a doc next to the one that is open. The arrow beside **New** has the rest: a page, a section of the docs, or the [docs of an API](#docs-of-an-api).
 - The file gets its name from the title. Until you publish the page or close the editor, it follows when you change the title. A name that is taken gets a number, such as `quick-idea-2.md`.
-- For an idea that is only a few words, the title is enough. It waits under **Drafts** on the start page. The draft that you wrote in last comes first, with its description, or else the beginning of its text, below the title.
+- For an idea that is only a few words, the title is enough. It waits under **Drafts** on the start page, which opens with the name of the site at the top left and has **View the site** too. The draft that you wrote in last comes first, with its description, or else the beginning of its text, below the title.
 - When you leave a page without writing anything, its file goes away again.
 
 ## Write

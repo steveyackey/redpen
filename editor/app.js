@@ -2035,6 +2035,8 @@ $('filter').before(icon('search'));
 const panels = () => { for (const name of ['sidebar', 'details']) $('toggle-' + name).setAttribute('aria-expanded', String(!document.body.classList.contains('no-' + name))); };
 new MutationObserver(panels).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 panels();
+// On a phone the list lies over the start page, also over one that is there already.
+$('site-title').onclick = () => { if (innerWidth <= 760) document.body.classList.add('no-sidebar'); };
 $('toggle-sidebar').onclick = () => document.body.classList.toggle('no-sidebar');
 $('toggle-details').onclick = () => document.body.classList.toggle('no-details');
 $('undo').onclick = undoLatest;
