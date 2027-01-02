@@ -111,7 +111,7 @@ const calls = [];
 const cut = (req, res, begun) => { if (engine !== "webkit" || begun) return req.socket.destroy(); res.writeHead(502, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH" }); res.end("{}"); };
 /** GitHub's side of signing in: who may come in next, and the tokens that count now. */
 const people = new Map(), letIn = { me: ["me/another", "me/only-read", "me/site"], you: [] };
-let visitor = "me", renewals = 0, live = "", count = 0;
+let visitor = "me", instead = null, renewals = 0, live = "", count = 0;
 function login(req, send, body) {
   const url = new URL(req.url, "http://x"), form = new URLSearchParams(body);
   if (url.pathname === "/login/oauth/authorize") {
@@ -120,6 +120,7 @@ function login(req, send, body) {
     if (visitor) to.searchParams.set("code", visitor); else to.searchParams.set("error", "access_denied");
     return send.to(to.href);
   }
+  if (instead) return send(...instead);
   if (form.get("client_secret") !== "s3cr&t") return send(200, { error: "incorrect_client_credentials" });
   const old = form.get("grant_type") === "refresh_token";
   if (old && form.get("refresh_token") !== live) return send(200, { error: "bad_refresh_token" });
@@ -908,6 +909,10 @@ try {
     expect("no answer has the secret, a long-lived token that a script can read, or the access token where it is not asked for (N2)",
       [holding("s3cr", (one) => one), holding("-me", (one) => one.slice(0, 2)), holding("ghu_", (one) => one), holding("-me", (one) => one[2])], [[], [], ["given"], ["ended", "given"]]);
 
+    const answers = [];
+    for (instead of [[429, "Too many requests"], [503, "A page with an error. ".repeat(9000)], [200, "<html>"]]) answers.push((await server("callback?code=me&state=" + state, { headers: { cookie } }))[1]);
+    instead = null; offline = true; answers.push((await server("callback?code=me&state=" + state, { headers: { cookie } }))[1]); offline = false;
+    expect("a sign-in that GitHub does not finish says what it answered", answers, [429, 503, 200, engine === "webkit" ? 502 : 0].map((why) => "/_web/?signin=lost&why=" + why));
     await context.close(); fs.rmSync(profile, { recursive: true, force: true }); await launch();
     const enter = async () => { await page.getByRole("button", { name: "Sign in with GitHub" }).click(); await page.waitForURL("**/_web/**"); };
     const visible = (what) => page.locator(what).isVisible(), listed = () => page.locator("#list [name=repo]").evaluateAll((all) => all.map((one) => one.value));
@@ -918,7 +923,12 @@ try {
     expect("without a sign-in there is only its button", [await visible("form"), await visible("#token"), await visible("#out")], [false, false, false]);
     visitor = ""; await enter();
     await page.getByText("You did not let redpen in at GitHub").waitFor();
-    visitor = "me"; await enter();
+    const renewed = [], asks = { method: "POST", headers: { cookie: given[2][0].split(";")[0], "x-redpen-edit": "1" } };
+    for (instead of [[429, "Too many requests"], [503, "A page with an error. ".repeat(9000)], [200, "<html>"]]) { const [status, body, cookies] = await server("token", asks); renewed.push([status, JSON.parse(body).error, cookies.length]); }
+    instead = null;
+    expect("nor does a renewal hide it, and the cookie stays", renewed, [[502, "GitHub gets too many requests now. Try again in a few minutes.", 0], [502, "GitHub answered with error 503.", 0], [502, "GitHub gave an answer that redpen does not understand.", 0]]);
+    visitor = "me"; for (const [answer, words] of [[[429, "Too many requests"], "GitHub gets too many requests now."], [[500, "Oops"], "GitHub answered with error 500."]]) { instead = answer; await enter(); await page.getByText("You are not signed in: " + words).waitFor(); }
+    instead = null; await enter();
     await page.locator("#list").waitFor();
     await shot("signed-in");
     expect("an organization that closed itself to redpen is named, and hides nothing else", await page.locator("#said p").textContent(), "GitHub does not show what closed has: This installation has been suspended.");
